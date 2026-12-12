@@ -76,6 +76,8 @@ cargo test --workspace
 
 To drive the whole gesture without speaking, set `TRICE_REPLAY_WAV` to a recording: Trice then uses it in place of the microphone.
 
+CI also runs both gestures on a Windows desktop: dictation into Notepad with an edit that comes back as a reaction, and a question whose answer, streamed by a stand-in model, goes into Notepad. Those tests press keys and take the foreground, so they run only where `TRICE_E2E_WAV` names a recording, never on a desktop someone is working at.
+
 ## License
 
 Apache-2.0. The license choice is still a proposal; see [ADR 0004](docs/adr/0004-apache-2-license.md).
