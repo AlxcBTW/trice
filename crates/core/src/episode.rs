@@ -1,0 +1,51 @@
+use serde::{Deserialize, Serialize};
+
+/// What the user did with an outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reaction {
+    /// Kept as it was.
+    Accepted,
+    /// Kept after changing it.
+    Edited,
+    /// Reversed.
+    Undone,
+}
+
+/// How an episode ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "detail")]
+pub enum Outcome {
+    /// The text landed where the user was working.
+    Inserted,
+    /// Nothing was recognised, so nothing happened.
+    Empty,
+    /// The key was let go too soon to be a gesture.
+    Aborted,
+    /// Something failed; the detail says what.
+    Failed(String),
+}
+
+/// One gesture from key press to outcome, plus the user's reaction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Episode {
+    /// When the key went down, in milliseconds since the Unix epoch.
+    pub started_at_ms: u64,
+    /// How long the key was held.
+    pub held_ms: u64,
+    /// From key release to the outcome.
+    pub latency_ms: u64,
+    /// What the user said, as recognised.
+    pub text: String,
+    /// How the episode ended.
+    pub outcome: Outcome,
+    /// What the user did with the outcome, once known.
+    pub reaction: Option<Reaction>,
+}
+
+impl Episode {
+    /// How many words the user said.
+    pub fn words(&self) -> usize {
+        self.text.split_whitespace().count()
+    }
+}

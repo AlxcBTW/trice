@@ -1,0 +1,108 @@
+//! The Trice desktop app.
+//!
+//! `trice` runs the gesture: hold the key, speak, release, and the text lands
+//! where you are working. `trice report` summarises the local log, and
+//! `trice transcribe <file.wav>` benchmarks speech recognition on a file.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use trice_core::{Log, Summary};
+use trice_voice::{Audio, MODEL_NAME, Transcriber, ensure_model};
+
+mod gesture;
+
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+
+const USAGE: &str = "usage: trice [report | transcribe <file.wav>]";
+
+/// Where Trice keeps its files.
+pub struct Paths {
+    model: PathBuf,
+    log: PathBuf,
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let paths = paths();
+    let result = match args.as_slice() {
+        [] => gesture::run(&paths),
+        [command] if command == "report" => report(&paths),
+        [command, file] if command == "transcribe" => transcribe(&paths, Path::new(file)),
+        _ => Err(USAGE.into()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("trice: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn paths() -> Paths {
+    let root = dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Trice");
+    Paths {
+        model: root.join("models").join(MODEL_NAME),
+        log: root.join("log.jsonl"),
+    }
+}
+
+/// Downloads the model if needed and loads it, saying what takes time.
+fn load_model(paths: &Paths) -> Result<Transcriber> {
+    ensure_model(&paths.model, |name, size| {
+        println!("Downloading {name} ({} MB)…", size / 1_000_000);
+    })?;
+    let started = Instant::now();
+    let transcriber = Transcriber::load(&paths.model)?;
+    println!("Speech model loaded in {}.", seconds(started.elapsed()));
+    Ok(transcriber)
+}
+
+fn report(paths: &Paths) -> Result {
+    let episodes = Log::read(&paths.log)?;
+    println!("{}", Summary::of(&episodes));
+    println!("Log: {}", paths.log.display());
+    Ok(())
+}
+
+/// Transcribes a file once cold and five times warm, and reports the speed.
+fn transcribe(paths: &Paths, file: &Path) -> Result {
+    let audio = Audio::from_wav(file)?;
+    let mut transcriber = load_model(paths)?;
+
+    let started = Instant::now();
+    let text = transcriber.transcribe(&audio)?;
+    let cold = started.elapsed();
+
+    let mut warm: Vec<Duration> = (0..5)
+        .map(|_| {
+            let started = Instant::now();
+            transcriber.transcribe(&audio).map(|_| started.elapsed())
+        })
+        .collect::<std::result::Result<_, _>>()?;
+    warm.sort_unstable();
+    let median = warm[warm.len() / 2];
+
+    println!("{text}");
+    println!(
+        "Audio {} · first run {} · warm median {} · {:.0}x real time",
+        seconds(audio.duration()),
+        millis(cold),
+        millis(median),
+        audio.duration().as_secs_f64() / median.as_secs_f64().max(1e-9),
+    );
+    Ok(())
+}
+
+fn seconds(d: Duration) -> String {
+    format!("{:.1} s", d.as_secs_f64())
+}
+
+fn millis(d: Duration) -> String {
+    format!("{} ms", d.as_millis())
+}

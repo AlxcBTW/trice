@@ -1,0 +1,19 @@
+[package]
+name = "trice"
+version = "0.0.0"
+description = "Hold a key, say what you want, release: it happens where you are working"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+dirs = "7"
+enigo = "0.6"
+global-hotkey = "0.11"
+trice-core = { path = "../core" }
+trice-voice = { path = "../voice" }
+winit = "0.30"

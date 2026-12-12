@@ -1,0 +1,19 @@
+[package]
+name = "trice-voice"
+version = "0.0.0"
+description = "Microphone capture during a gesture and on-device speech recognition"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[dependencies]
+cpal = "0.18"
+hound = "3.5"
+# Release candidates of ort change their API, so pin the exact one.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls"] }
+ureq = "3"

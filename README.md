@@ -4,7 +4,7 @@
 
 Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
 
-> Pre-alpha: there is nothing to install yet, and Trice is a working name.
+> Pre-alpha: Trice runs from source and only does dictation so far. Trice is a working name.
 
 ## Principles
 
@@ -17,17 +17,45 @@ Open-source personal AI for Mac and Windows. Hold a key, say what you want, and 
 
 | Path | Contents |
 | --- | --- |
-| `crates/core` | Domain rules shared by every shell and verb host |
+| `crates/core` | Domain rules shared by every shell and verb host: episodes, the log, action classes |
+| `crates/voice` | Microphone capture during a gesture and on-device speech recognition |
+| `crates/app` | The desktop app: the gesture loop and the command line |
 | `CONTEXT.md` | The project's vocabulary |
 | `docs/adr` | Decisions that are hard to reverse, and why we made them |
 
-## Build
+## Try it
 
-Requires Rust 1.85 or newer.
+Requires Rust 1.92 or newer. On Windows, use the MSVC toolchain, because ONNX Runtime has no GNU build.
 
 ```sh
+cargo run --release -p trice
+```
+
+The first start downloads the speech model (670 MB). Then hold Ctrl+Shift+Space, speak, and let go: the text is typed where your cursor is. Set `TRICE_HOTKEY` to use another key, for example `ctrl+alt+space`. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
+
+Every gesture is written to a local log. `trice report` summarises it, and `trice transcribe <file.wav>` measures recognition speed on a recording.
+
+## Speed
+
+Transcription time on an AMD Ryzen AI 9 365 laptop CPU, with the model loaded:
+
+| Recording | Time |
+| --- | --- |
+| 4.6 s, English | 194 ms |
+| 7.6 s, German | 314 ms |
+| 24 s, English | 929 ms |
+
+End to end, the 4.6 s recording was typed into a text field 231 ms after the key came up.
+
+## Develop
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+To drive the whole gesture without speaking, set `TRICE_REPLAY_WAV` to a recording: Trice then uses it in place of the microphone.
 
 ## License
 

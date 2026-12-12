@@ -1,6 +1,6 @@
 # Trice
 
-A personal AI driven by one gesture. This is the project's vocabulary; use these words in code, docs and conversation.
+Open-source personal AI for Mac and Windows. This is the project's vocabulary; use these words in code, docs and conversation.
 
 ## Interaction
 
@@ -19,6 +19,10 @@ _Avoid_: command, task, request
 **Episode**:
 One gesture from key press to outcome, together with the user's reaction to it.
 _Avoid_: interaction, turn, session
+
+**Outcome**:
+How an episode ended: the result landed, nothing was recognised, the press was too short to count, or something failed.
+_Avoid_: result, response, status
 
 **Reaction**:
 What the user did with an outcome: accepted it, edited it, or undid it.
