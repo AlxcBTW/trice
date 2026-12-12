@@ -91,8 +91,12 @@ What Trice gives the computer's own shell to do, carried out only after the user
 _Avoid_: script, terminal, shell (the shell is what runs it)
 
 **Look**:
-What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name.
+What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name, with what the user is dealing with first and cut to a budget of tokens; what is left out is counted and can be searched.
 _Avoid_: screenshot, snapshot, tree, DOM
+
+**Effect**:
+What an action changed in the app's window, which Trice reads once the window has settled and adds to the action's report: controls that appeared, went away or changed, or the whole new look when the window changed a lot.
+_Avoid_: result, diff, feedback
 
 **Reach**:
 How far clicking a control or pressing keys in an app may go beyond the user, judged by Trice from the control's own name: it stays with the user, reaches other people, or changes something for good.

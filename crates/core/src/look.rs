@@ -5,6 +5,12 @@ use crate::ActionClass;
 
 /// The most controls a look shows; past this the rest are counted.
 const SHOWN: usize = 600;
+/// The most a look tells the model, in tokens as a model counts them, about
+/// four characters each. The controls past it stay numbered; `find` reaches
+/// them.
+const BUDGET: usize = 3_500;
+/// The most controls a search of a look lists.
+const FOUND: usize = 40;
 /// The most characters of a name or a value a look shows.
 const NAME: usize = 100;
 const VALUE: usize = 200;
@@ -144,30 +150,113 @@ pub struct Look {
     pub title: String,
     /// The controls shown, in reading order.
     pub controls: Vec<Control>,
-    /// How many controls were left out past the most a look shows.
+    /// How many controls were left out past the most a look keeps.
     pub more: usize,
 }
 
 impl Look {
     /// The look as the model reads it: a heading, then one control a line,
-    /// indented by depth and numbered.
+    /// indented by depth and numbered, up to a budget of tokens. What does
+    /// not fit is counted at the end; `find` reaches it.
     pub fn text(&self) -> String {
-        let mut text = match self.title.trim() {
-            "" => self.app.clone(),
-            title => format!("{}, window “{}”", self.app, cut(title, NAME)),
-        };
+        let mut text = self.heading();
         if self.controls.is_empty() {
             text.push_str(&format!("\n{} shows no controls Trice can read.", self.app));
         }
+        let mut used = text.chars().count();
+        let mut shown = 0;
         for (i, control) in self.controls.iter().enumerate() {
-            text.push('\n');
-            text.push_str(&"  ".repeat(control.depth));
-            text.push_str(&format!("[{}] {}", i + 1, control.line()));
+            let line = format!("\n{}", self.numbered(i, control));
+            used += line.chars().count();
+            if used > BUDGET * 4 {
+                break;
+            }
+            text.push_str(&line);
+            shown += 1;
         }
-        if self.more > 0 {
-            text.push_str(&format!("\n… and {} more controls.", self.more));
+        let left = self.controls.len() - shown + self.more;
+        if left > 0 {
+            text.push_str(&format!(
+                "\n… and {left} more controls, left out to keep this short. \
+                 Search for one with find."
+            ));
         }
         text
+    }
+
+    /// The controls whose sort, name or value holds every word of `query`,
+    /// ignoring case and accents, each with its number and the named
+    /// control it sits in.
+    pub fn find(&self, query: &str) -> String {
+        let words: Vec<String> = fold(query).split_whitespace().map(str::to_owned).collect();
+        let matches: Vec<usize> = (0..self.controls.len())
+            .filter(|&i| {
+                let control = &self.controls[i];
+                let value = control.value.as_deref().unwrap_or_default();
+                let hay = fold(&format!("{} {} {value}", control.line_kind(), control.name));
+                !words.is_empty() && words.iter().all(|word| hay.contains(word.as_str()))
+            })
+            .collect();
+        let mut text = self.heading();
+        if matches.is_empty() {
+            text.push_str(&format!(
+                "\nNo control among {} matches “{}”.",
+                self.controls.len(),
+                cut(query, NAME)
+            ));
+            return text;
+        }
+        let mut used = text.chars().count();
+        let mut listed = 0;
+        for &i in matches.iter().take(FOUND) {
+            let mut line = format!("\n{}", self.numbered(i, &self.controls[i]).trim_start());
+            if let Some(container) = self.container(i) {
+                line.push_str(&format!(" — in {}", container.called()));
+            }
+            used += line.chars().count();
+            if used > BUDGET * 4 {
+                break;
+            }
+            text.push_str(&line);
+            listed += 1;
+        }
+        if listed < matches.len() {
+            text.push_str(&format!(
+                "\n… and {} more matches; search for more words to narrow them.",
+                matches.len() - listed
+            ));
+        }
+        text
+    }
+
+    /// The nearest named control that holds control `i`.
+    fn container(&self, i: usize) -> Option<&Control> {
+        let mut depth = self.controls[i].depth;
+        self.controls[..i].iter().rev().find(|above| {
+            let holds = above.depth < depth;
+            if holds {
+                depth = above.depth;
+            }
+            holds && !above.name.trim().is_empty()
+        })
+    }
+
+    /// The app and the window's title, as a look begins.
+    fn heading(&self) -> String {
+        match self.title.trim() {
+            "" => self.app.clone(),
+            title => format!("{}, window “{}”", self.app, cut(title, NAME)),
+        }
+    }
+
+    /// Control `i` on a line of its own: indented by depth and numbered.
+    pub(crate) fn numbered(&self, i: usize, control: &Control) -> String {
+        format!(
+            "{}[{}] {}",
+            "  ".repeat(control.depth),
+            i + 1,
+            control.line()
+        )
     }
 
     /// The control the model calls `number`, counting from 1.
@@ -196,17 +285,29 @@ impl Control {
         }
     }
 
-    /// The control on one line, without its number: kind, name, value and
-    /// what is notable about its state.
-    fn line(&self) -> String {
-        let kind = match (self.kind, self.role.trim()) {
+    /// What sort of control it is, in the app's own word where it has one.
+    fn line_kind(&self) -> String {
+        match (self.kind, self.role.trim()) {
             (Kind::Other, role) if !role.is_empty() => cut(role, 30),
             (kind, _) => kind.word().to_owned(),
-        };
-        let mut line = kind;
+        }
+    }
+
+    /// The control on one line, without its number: kind, name, value and
+    /// what is notable about its state.
+    pub(crate) fn line(&self) -> String {
+        let mut line = self.line_kind();
         if !self.name.trim().is_empty() {
             line.push_str(&format!(" “{}”", cut(self.name.trim(), NAME)));
         }
+        line.push_str(&self.details());
+        line
+    }
+
+    /// What a line says after the name: the value and the notable state,
+    /// as ` = “lofi” (focused)`; empty when there is neither.
+    pub(crate) fn details(&self) -> String {
+        let mut line = String::new();
         match &self.value {
             _ if self.state.secret => {}
             Some(value) if !value.is_empty() && value.trim() != self.name.trim() => {
@@ -243,6 +344,30 @@ impl Control {
         }
         line
     }
+}
+
+/// `text` in lower case with its accents taken off, so that a search for
+/// "cafe" finds "Café" and "strasse" finds "Straße".
+fn fold(text: &str) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        match c {
+            '\u{300}'..='\u{36f}' => {}
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => folded.push('a'),
+            'ç' => folded.push('c'),
+            'è' | 'é' | 'ê' | 'ë' => folded.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => folded.push('i'),
+            'ñ' => folded.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => folded.push('o'),
+            'ù' | 'ú' | 'û' | 'ü' => folded.push('u'),
+            'ý' | 'ÿ' => folded.push('y'),
+            'ß' => folded.push_str("ss"),
+            'æ' => folded.push_str("ae"),
+            'œ' => folded.push_str("oe"),
+            c => folded.push(c),
+        }
+    }
+    folded
 }
 
 /// `text` on one line and at most `most` characters long, with an ellipsis
@@ -318,7 +443,81 @@ pub fn shown(found: &[Found]) -> (Vec<(usize, Control)>, usize) {
         ));
         around.push((item.depth, Some(name)));
     }
-    (shown, more)
+    (first(shown), more)
+}
+
+/// Whether controls of this kind hold others as a region of the window.
+fn is_region(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Group | Kind::Toolbar | Kind::List | Kind::Table | Kind::Menu | Kind::Window
+    )
+}
+
+/// `shown` with what the user is dealing with first: an open dialog, then
+/// the region that holds the control with the keyboard. Each moves whole
+/// and sits at depth 0 where it lands.
+fn first(shown: Vec<(usize, Control)>) -> Vec<(usize, Control)> {
+    let end = |i: usize| {
+        let depth = shown[i].1.depth;
+        (i + 1..shown.len())
+            .find(|&j| shown[j].1.depth <= depth)
+            .unwrap_or(shown.len())
+    };
+    let mut moved: Vec<(usize, usize)> = Vec::new();
+    // A window inside the window is a dialog.
+    if let Some(dialog) = (0..shown.len())
+        .rev()
+        .find(|&i| shown[i].1.kind == Kind::Window && end(i) > i + 1)
+    {
+        moved.push((dialog, end(dialog)));
+    }
+    if let Some(focus) = shown.iter().position(|(_, c)| c.state.focused) {
+        let mut depth = shown[focus].1.depth;
+        let region = (0..focus).rev().find(|&i| {
+            let above = shown[i].1.depth < depth;
+            if above {
+                depth = shown[i].1.depth;
+            }
+            above && is_region(shown[i].1.kind)
+        });
+        if let Some(start) = region {
+            let stop = end(start);
+            let apart = moved.iter().all(|&(s, e)| stop <= s || e <= start);
+            let everything = start == 0 && stop == shown.len();
+            let already = start == 0 && moved.is_empty();
+            if apart && !everything && !already {
+                moved.push((start, stop));
+            }
+        }
+    }
+    if moved.is_empty() {
+        return shown;
+    }
+    let mut taken = vec![false; shown.len()];
+    let mut order = Vec::with_capacity(shown.len());
+    for &(start, stop) in &moved {
+        let top = shown[start].1.depth;
+        for (i, taken) in taken.iter_mut().enumerate().take(stop).skip(start) {
+            *taken = true;
+            order.push((i, top));
+        }
+    }
+    order.extend((0..shown.len()).filter(|&i| !taken[i]).map(|i| (i, 0)));
+    order
+        .into_iter()
+        .map(|(i, top)| {
+            let (found, control) = &shown[i];
+            let depth = control.depth - top;
+            (
+                *found,
+                Control {
+                    depth,
+                    ..control.clone()
+                },
+            )
+        })
+        .collect()
 }
 
 /// What Trice is about to do in an app.
@@ -586,6 +785,7 @@ fn says(control: &Control, words: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effect;
 
     fn control(kind: Kind, name: &str) -> Control {
         Control {
@@ -652,7 +852,8 @@ mod tests {
              [4] item “Liked Songs” (selected)\n\
              [5] field “Password” (password)\n\
              [6] button “Shuffle” (off, disabled)\n\
-             … and 3 more controls."
+             … and 3 more controls, left out to keep this short. \
+             Search for one with find."
         );
         assert_eq!(
             look.control(4).map(|c| c.name.as_str()),
@@ -802,5 +1003,228 @@ mod tests {
         assert_eq!(press("backspace", Some(&field("Message"))), Reach::Own);
         assert_eq!(press("ctrl+n", None), Reach::Own);
         assert_eq!(press("tab", Some(&field("Message"))), Reach::Own);
+    }
+    fn plain(depth: usize, kind: Kind, name: &str) -> Control {
+        Control {
+            depth,
+            ..control(kind, name)
+        }
+    }
+
+    fn look_of(controls: Vec<Control>) -> Look {
+        Look {
+            app: "Spotify".into(),
+            title: "Home".into(),
+            controls,
+            more: 0,
+        }
+    }
+
+    fn names(look: &Look) -> Vec<(usize, &str)> {
+        look.controls
+            .iter()
+            .map(|c| (c.depth, c.name.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn an_open_dialog_and_the_focused_region_come_first_with_their_contents() {
+        let mut search = control(Kind::Field, "Search");
+        search.state.focused = true;
+        let all = [
+            found(0, control(Kind::Window, "Spotify")),
+            found(1, control(Kind::Button, "Home")),
+            found(1, control(Kind::Toolbar, "Top bar")),
+            found(2, search),
+            found(2, control(Kind::Button, "Clear")),
+            found(1, control(Kind::Button, "Queue")),
+            found(1, control(Kind::Window, "Update available")),
+            found(2, control(Kind::Button, "Later")),
+            found(2, control(Kind::Button, "Restart now")),
+        ];
+        let (shown, _) = shown(&all);
+        let look = look_of(shown.into_iter().map(|(_, c)| c).collect());
+        assert_eq!(
+            names(&look),
+            [
+                (0, "Update available"),
+                (1, "Later"),
+                (1, "Restart now"),
+                (0, "Top bar"),
+                (1, "Search"),
+                (1, "Clear"),
+                (0, "Home"),
+                (0, "Queue"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_without_dialog_or_region_keeps_its_reading_order() {
+        let mut search = control(Kind::Field, "Search");
+        search.state.focused = true;
+        let all = [
+            found(0, control(Kind::Window, "Spotify")),
+            found(1, control(Kind::Button, "Home")),
+            found(1, search),
+        ];
+        let (shown, _) = shown(&all);
+        let order: Vec<usize> = shown.iter().map(|(i, _)| *i).collect();
+        assert_eq!(order, [1, 2]);
+    }
+
+    #[test]
+    fn a_look_stops_at_its_budget_and_counts_what_it_left_out() {
+        let look = look_of(
+            (0..1_000)
+                .map(|i| {
+                    plain(
+                        0,
+                        Kind::Item,
+                        &format!("Song number {i} with a longer title"),
+                    )
+                })
+                .collect(),
+        );
+        let text = look.text();
+        assert!(text.chars().count() <= BUDGET * 4 + 200, "{}", text.len());
+        let last = text.lines().last().unwrap();
+        let left: usize = last
+            .trim_start_matches("… and ")
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let shown = text.lines().count() - 2;
+        assert_eq!(shown + left, 1_000);
+        assert!(last.ends_with("Search for one with find."));
+        // What was left out still has its number.
+        assert!(look.control(1_000).is_some());
+    }
+
+    #[test]
+    fn find_lists_matches_with_their_numbers_and_the_container_they_sit_in() {
+        let mut playlist = plain(1, Kind::Item, "Café Playlist");
+        playlist.value = Some("12 songs".into());
+        let look = look_of(vec![
+            plain(0, Kind::Button, "Home"),
+            plain(0, Kind::List, "Your Library"),
+            plain(1, Kind::Group, ""),
+            playlist,
+            plain(1, Kind::Item, "Liked Songs"),
+            plain(0, Kind::Field, "Search"),
+        ]);
+        assert_eq!(
+            look.find("CAFE playlist"),
+            "Spotify, window “Home”\n\
+             [4] item “Café Playlist” = “12 songs” — in list “Your Library”"
+        );
+        // Value and sort count; every word has to match.
+        assert!(look.find("12 songs").contains("[4]"));
+        assert!(look.find("field").contains("[6] field “Search”"));
+        assert!(!look.find("liked playlist").contains("[5]"));
+        assert_eq!(
+            look.find("podcast"),
+            "Spotify, window “Home”\nNo control among 6 matches “podcast”."
+        );
+        assert!(look.find("  ").contains("No control"));
+    }
+
+    #[test]
+    fn find_caps_what_it_lists() {
+        let look = look_of(
+            (0..100)
+                .map(|i| plain(0, Kind::Item, &format!("Song {i}")))
+                .collect(),
+        );
+        let text = look.find("song");
+        assert_eq!(text.lines().count(), 1 + FOUND + 1);
+        assert!(text.ends_with("… and 60 more matches; search for more words to narrow them."));
+    }
+
+    #[test]
+    fn an_effect_names_what_appeared_went_away_and_changed() {
+        let mut field = plain(0, Kind::Field, "Search");
+        let mut rest: Vec<Control> = (0..10)
+            .map(|i| plain(0, Kind::Button, &format!("Shelf {i}")))
+            .collect();
+        let mut first = vec![
+            plain(0, Kind::Button, "Home"),
+            field.clone(),
+            plain(0, Kind::Button, "Play"),
+            plain(0, Kind::Item, "Old song"),
+        ];
+        first.append(&mut rest.clone());
+        let before = look_of(first);
+        field.value = Some("lofi".into());
+        let mut next = vec![
+            plain(0, Kind::Button, "Home"),
+            field,
+            plain(0, Kind::Button, "Play"),
+            plain(0, Kind::Item, "Song 1"),
+        ];
+        next.append(&mut rest);
+        let mut after = look_of(next);
+        after.title = "Search".into();
+        assert_eq!(
+            effect(&before, &after),
+            "What changed in the window:\n\
+             The title is now “Search”, was “Home”.\n\
+             Appeared:\n\
+             [4] item “Song 1”\n\
+             Gone:\n\
+             item “Old song”\n\
+             Changed:\n\
+             [2] field “Search” = “lofi” — was plain\n\
+             All other numbers are as before."
+        );
+    }
+
+    #[test]
+    fn an_effect_says_when_numbers_moved_and_when_nothing_changed() {
+        let before = look_of(vec![
+            plain(0, Kind::Button, "Home"),
+            plain(0, Kind::Button, "Play"),
+            plain(0, Kind::Button, "Next"),
+            plain(0, Kind::Button, "Previous"),
+            plain(0, Kind::Button, "Volume"),
+            plain(0, Kind::Button, "Queue"),
+        ]);
+        assert_eq!(effect(&before, &before), "Nothing in the window changed.");
+        let mut after = before.clone();
+        after.controls.insert(1, plain(0, Kind::Button, "Banner"));
+        let told = effect(&before, &after);
+        assert!(told.contains("[2] button “Banner”"), "{told}");
+        assert!(told.contains("may have new numbers"), "{told}");
+        // A toggle that flipped is a change of state.
+        let mut flipped = before.clone();
+        flipped.controls[1].state.checked = Some(true);
+        let mut off = before.clone();
+        off.controls[1].state.checked = Some(false);
+        assert!(effect(&off, &flipped).contains("[2] button “Play” (on) — was (off)"));
+    }
+
+    #[test]
+    fn an_effect_longer_than_the_new_look_is_the_new_look() {
+        let before = look_of(
+            (0..8)
+                .map(|i| plain(0, Kind::Item, &format!("Old {i}")))
+                .collect(),
+        );
+        let after = look_of(
+            (0..8)
+                .map(|i| plain(0, Kind::Item, &format!("New {i}")))
+                .collect(),
+        );
+        let told = effect(&before, &after);
+        assert!(told.starts_with("The window changed a lot. It now reads:\nSpotify"));
+        assert!(told.contains("[8] item “New 7”"));
+        // Another app in front is a new window altogether.
+        let other = Look {
+            app: "Settings".into(),
+            ..after.clone()
+        };
+        assert!(effect(&before, &other).starts_with("The window changed a lot."));
     }
 }

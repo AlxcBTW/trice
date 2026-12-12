@@ -147,16 +147,18 @@ pub trait Desktop: Send + Sync {
         None
     }
 
-    /// Clicks the control the latest look numbers `number`. Fails, doing
-    /// nothing, when that place in the window now holds another control.
-    fn click(&self, number: u32) -> Result<(), String> {
+    /// Clicks the control the latest look numbers `number`, and returns the
+    /// window once it has settled, which is then the latest look; `None`
+    /// when it can no longer be read. Fails, doing nothing, when that place
+    /// in the window now holds another control.
+    fn click(&self, number: u32) -> Result<Option<Look>, String> {
         let _ = number;
         Err(NO_APPS.into())
     }
 
     /// Puts `text` into the field the latest look numbers `number`, which
-    /// is not a password field.
-    fn type_into(&self, number: u32, text: &str) -> Result<(), String> {
+    /// is not a password field, and returns the window as `click` does.
+    fn type_into(&self, number: u32, text: &str) -> Result<Option<Look>, String> {
         let _ = (number, text);
         Err(NO_APPS.into())
     }
@@ -169,8 +171,8 @@ pub trait Desktop: Send + Sync {
     }
 
     /// Presses `keys`, such as "enter" or "ctrl+n", in the window brought
-    /// forward.
-    fn press(&self, keys: &str) -> Result<(), String> {
+    /// forward, and returns the window as `click` does.
+    fn press(&self, keys: &str) -> Result<Option<Look>, String> {
         let _ = keys;
         Err(NO_APPS.into())
     }
@@ -1141,9 +1143,19 @@ fn valid_host(host: &str) -> bool {
         })
 }
 
+/// What an action changed in the window, on lines after its report: the
+/// effect of going from `before` to `after`, or that the window could not
+/// be read again.
+fn told(before: &Look, after: Option<Look>) -> String {
+    match after {
+        Some(after) => format!("\n{}", trice_core::effect(before, &after)),
+        None => "\nThe window could not be read afterwards; look at the app again.".into(),
+    }
+}
+
 impl Run {
     /// The control the latest look numbers `number`, and the app it is in.
-    fn seen(&self, number: u32) -> Result<(String, Control), String> {
+    fn seen(&self, number: u32) -> Result<(Look, Control), String> {
         let look = self.desktop.latest().ok_or(
             "Look at the app first: clicking and typing go by the numbers of the latest look.",
         )?;
@@ -1153,7 +1165,7 @@ impl Run {
                 look.app
             )
         })?;
-        Ok((look.app, control))
+        Ok((look, control))
     }
 
     /// Asks the user before `doing` in `app` where it may reach `reach`,
@@ -1227,15 +1239,20 @@ impl bindings::trice::verb::desktop::Host for Run {
         self.desktop.write(&text)
     }
 
-    fn look(&mut self, app: Option<String>) -> Result<String, String> {
+    fn look(&mut self, app: Option<String>, find: Option<String>) -> Result<String, String> {
         self.may(Permission::Look)?;
         let app = app.as_deref().map(str::trim).filter(|app| !app.is_empty());
-        Ok(self.desktop.look(app)?.text())
+        let look = self.desktop.look(app)?;
+        Ok(match find.as_deref().map(str::trim) {
+            Some(query) if !query.is_empty() => look.find(query),
+            _ => look.text(),
+        })
     }
 
     fn click(&mut self, control: u32) -> Result<String, String> {
         self.may(Permission::Click)?;
-        let (app, target) = self.seen(control)?;
+        let (before, target) = self.seen(control)?;
+        let app = before.app.clone();
         let called = target.called();
         let reach = trice_core::reach(Operation::Click(&target));
         let act = match target.name.trim() {
@@ -1243,8 +1260,11 @@ impl bindings::trice::verb::desktop::Host for Run {
             name => format!("Click {}", cut(name, ACT)),
         };
         self.consent(reach, &app, &format!("click {called}"), &act)?;
-        self.desktop.click(control)?;
-        Ok(format!("Clicked {called} in {app}."))
+        let after = self.desktop.click(control)?;
+        Ok(format!(
+            "Clicked {called} in {app}.{}",
+            told(&before, after)
+        ))
     }
 
     fn type_into(&mut self, control: u32, text: String) -> Result<String, String> {
@@ -1252,7 +1272,8 @@ impl bindings::trice::verb::desktop::Host for Run {
         if text.chars().count() > WRITE {
             return Err(format!("Trice types at most {WRITE} characters at once."));
         }
-        let (app, field) = self.seen(control)?;
+        let (before, field) = self.seen(control)?;
+        let app = before.app.clone();
         if field.state.secret {
             return Err("Trice does not type passwords; the user types them.".into());
         }
@@ -1265,8 +1286,12 @@ impl bindings::trice::verb::desktop::Host for Run {
                 capitalise(&field.called())
             ));
         }
-        self.desktop.type_into(control, &text)?;
-        Ok(format!("Typed into {} in {app}.", field.called()))
+        let after = self.desktop.type_into(control, &text)?;
+        Ok(format!(
+            "Typed into {} in {app}.{}",
+            field.called(),
+            told(&before, after)
+        ))
     }
 
     fn press(&mut self, keys: String) -> Result<String, String> {
@@ -1286,8 +1311,12 @@ impl bindings::trice::verb::desktop::Host for Run {
             None => format!("press {keys}"),
         };
         self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
-        self.desktop.press(&keys)?;
-        Ok(format!("Pressed {keys} in {}.", now.app))
+        let after = self.desktop.press(&keys)?;
+        Ok(format!(
+            "Pressed {keys} in {}.{}",
+            now.app,
+            told(&now, after)
+        ))
     }
 
     fn run_command(&mut self, command: String) -> Result<String, String> {
@@ -1547,6 +1576,9 @@ mod tests {
         trash_gone: Mutex<bool>,
         /// The latest look at an app.
         latest: Mutex<Option<Look>>,
+        /// What the window is after the next click, typing or keys; as it
+        /// was if not set.
+        after: Mutex<Option<Look>>,
     }
 
     /// Outlook with a mail open, as a look reads it.
@@ -1590,6 +1622,20 @@ mod tests {
         fn note(&self, what: String) {
             self.asked.lock().unwrap().push(what);
         }
+
+        /// The window after an action, which becomes the latest look.
+        fn acted(&self, was: Option<Look>) -> Option<Look> {
+            let now = self.after.lock().unwrap().clone().or(was);
+            *self.latest.lock().unwrap() = now.clone();
+            now
+        }
+    }
+
+    /// Outlook while the To field has the keyboard.
+    fn typing() -> Look {
+        let mut now = outlook();
+        now.controls[0].state.focused = true;
+        now
     }
 
     impl Desktop for Recorder {
@@ -1602,6 +1648,8 @@ mod tests {
             self.note(format!("app {name}"));
             if name.eq_ignore_ascii_case("calculator") {
                 Ok("Calculator".into())
+            } else if name.eq_ignore_ascii_case("outlook") {
+                Ok("Outlook".into())
             } else {
                 Err(format!("No app called {name} is installed."))
             }
@@ -1689,6 +1737,9 @@ mod tests {
 
         fn look(&self, app: Option<&str>) -> Result<Look, String> {
             self.note(format!("look {}", app.unwrap_or("where the user was")));
+            if app == Some("Calculator") {
+                return Err("Calculator has no window open.".into());
+            }
             *self.latest.lock().unwrap() = Some(outlook());
             Ok(outlook())
         }
@@ -1697,26 +1748,24 @@ mod tests {
             self.latest.lock().unwrap().clone()
         }
 
-        fn click(&self, number: u32) -> Result<(), String> {
+        fn click(&self, number: u32) -> Result<Option<Look>, String> {
             self.note(format!("click {number}"));
-            Ok(())
+            Ok(self.acted(self.latest()))
         }
 
-        fn type_into(&self, number: u32, text: &str) -> Result<(), String> {
+        fn type_into(&self, number: u32, text: &str) -> Result<Option<Look>, String> {
             self.note(format!("type {number} {text}"));
-            Ok(())
+            Ok(self.acted(self.latest()))
         }
 
         fn bring_forward(&self) -> Result<Look, String> {
             // The To field has the keyboard once the window is in front.
-            let mut now = outlook();
-            now.controls[0].state.focused = true;
-            Ok(now)
+            Ok(typing())
         }
 
-        fn press(&self, keys: &str) -> Result<(), String> {
+        fn press(&self, keys: &str) -> Result<Option<Look>, String> {
             self.note(format!("press {keys}"));
-            Ok(())
+            Ok(self.acted(Some(typing())))
         }
 
         fn shell(&self) -> Option<&'static str> {
@@ -2387,19 +2436,19 @@ mod tests {
         verbs.run("look-at-app", "{}").unwrap();
         assert_eq!(
             verbs.run("click", r#"{"control":3}"#).unwrap(),
-            "Clicked button “Attach file” in Outlook."
+            "Clicked button “Attach file” in Outlook.\nNothing in the window changed."
         );
         assert_eq!(
             verbs
                 .run("type-into", r#"{"control":1,"text":"anna@example.com"}"#)
                 .unwrap(),
-            "Typed into field “To” in Outlook."
+            "Typed into field “To” in Outlook.\nNothing in the window changed."
         );
         assert_eq!(
             verbs
                 .run("press-keys", r#"{"keys":"Ctrl+Shift+V"}"#)
                 .unwrap(),
-            "Pressed ctrl+shift+v in Outlook."
+            "Pressed ctrl+shift+v in Outlook.\nNothing in the window changed."
         );
 
         // What Trice may not do does not reach the app.
@@ -2440,6 +2489,77 @@ mod tests {
             .map(|c| c.name.clone())
             .collect();
         assert_eq!(looking, ["clock", "exchange", "look-at-app", "weather"]);
+    }
+
+    #[test]
+    fn an_action_reports_what_it_changed_in_the_window() {
+        let (verbs, desktop) = builtin();
+        verbs.run("look-at-app", r#"{"app":"Outlook"}"#).unwrap();
+        let mut crowded = outlook();
+        for i in 0..10 {
+            crowded.controls.push(Control {
+                name: format!("Shelf {i}"),
+                ..crowded.controls[1].clone()
+            });
+        }
+        *desktop.latest.lock().unwrap() = Some(crowded.clone());
+        // The message goes out: a notice appears, Send goes, the title changes.
+        let mut sent = crowded;
+        sent.title = "Sent".into();
+        sent.controls.remove(1);
+        sent.controls.push(Control {
+            kind: Kind::Text,
+            name: "Message sent".into(),
+            ..sent.controls[0].clone()
+        });
+        *desktop.after.lock().unwrap() = Some(sent.clone());
+        let told = verbs.run("click", r#"{"control":3}"#).unwrap();
+        assert_eq!(
+            told,
+            "Clicked button “Attach file” in Outlook.\n\
+             What changed in the window:\n\
+             The title is now “Sent”, was “Untitled - Message”.\n\
+             Appeared:\n\
+             [16] text “Message sent”\n\
+             Gone:\n\
+             button “Send”\n\
+             Controls below a change may have new numbers; those listed are current."
+        );
+        // The numbers go by the window as it is now: [2] is Attach file.
+        assert_eq!(desktop.latest().unwrap(), sent);
+        let again = verbs.run("click", r#"{"control":2}"#).unwrap();
+        assert!(again.starts_with("Clicked button “Attach file” in Outlook."));
+
+        // Keys are told against the window as it was when they were pressed.
+        *desktop.after.lock().unwrap() = None;
+        let pressed = verbs.run("press-keys", r#"{"keys":"tab"}"#).unwrap();
+        assert!(
+            pressed.starts_with("Pressed tab in Outlook.\n"),
+            "{pressed}"
+        );
+    }
+
+    #[test]
+    fn a_look_can_ask_for_matching_controls_only() {
+        let (verbs, desktop) = builtin();
+        let found = verbs
+            .run("look-at-app", r#"{"app":"Outlook","find":"ATTACH"}"#)
+            .unwrap();
+        assert_eq!(
+            found,
+            "Outlook, window “Untitled - Message”\n[3] button “Attach file”"
+        );
+        // The numbers of the whole look still hold for clicking.
+        let clicked = verbs.run("click", r#"{"control":3}"#).unwrap();
+        assert!(
+            clicked.starts_with("Clicked button “Attach file”"),
+            "{clicked}"
+        );
+        assert!(desktop.asked().contains(&"click 3".to_owned()));
+        let none = verbs
+            .run("look-at-app", r#"{"find":"nothing like it"}"#)
+            .unwrap();
+        assert!(none.contains("No control among 6 matches"), "{none}");
     }
 
     #[test]
@@ -2526,7 +2646,10 @@ mod tests {
             "The user chose not to click button “Send”, so Trice did nothing."
         );
         let yes = verbs.run_asking("click", r#"{"control":2}"#, answer(true));
-        assert_eq!(yes.said.unwrap(), "Clicked button “Send” in Outlook.");
+        assert_eq!(
+            yes.said.unwrap(),
+            "Clicked button “Send” in Outlook.\nNothing in the window changed."
+        );
         verbs
             .run_asking("click", r#"{"control":6}"#, answer(true))
             .said
@@ -2568,15 +2691,35 @@ mod tests {
     #[test]
     fn opening_an_app_reports_what_the_desktop_says() {
         let (verbs, desktop) = builtin();
+        // An app without a window yet is opened all the same.
         assert_eq!(
             verbs.run("open-app", r#"{"name":"calculator"}"#).unwrap(),
             "Opened Calculator."
         );
+        // One that shows its window tells what is in it, numbered.
+        let outlook = verbs.run("open-app", r#"{"name":"Outlook"}"#).unwrap();
+        assert!(
+            outlook.starts_with(
+                "Opened Outlook.\nOutlook, window “Untitled - Message”\n[1] field “To”"
+            ),
+            "{outlook}"
+        );
+        verbs.run("click", r#"{"control":3}"#).unwrap();
         assert_eq!(
             verbs.run("open-app", r#"{"name":"Nope"}"#).unwrap_err(),
             "No app called Nope is installed."
         );
-        assert_eq!(desktop.asked(), ["app calculator", "app Nope"]);
+        assert_eq!(
+            desktop.asked(),
+            [
+                "app calculator",
+                "look Calculator",
+                "app Outlook",
+                "look Outlook",
+                "click 3",
+                "app Nope"
+            ]
+        );
     }
 
     #[test]

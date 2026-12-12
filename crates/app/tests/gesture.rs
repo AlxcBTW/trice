@@ -360,7 +360,21 @@ fn an_app_is_read_then_typed_into_and_given_keys() {
         "{:?}",
         episode.actions
     );
-    assert_eq!(episode.actions[3].report, "Pressed backspace in Notepad.");
+    // Typing says what it changed in the window: Notepad marks its title
+    // and its text, so the report is not the "nothing changed" one.
+    let typing = &episode.actions[1].report;
+    assert!(typing.starts_with("Typed into "), "{typing}");
+    assert!(
+        !typing.ends_with("Nothing in the window changed."),
+        "typing changed nothing: {typing}"
+    );
+    assert!(
+        episode.actions[3]
+            .report
+            .starts_with("Pressed backspace in Notepad.\n"),
+        "{}",
+        episode.actions[3].report
+    );
     let check = episode.check.expect("Trice checked the result");
     assert_eq!(check.verdict, Verdict::Done);
     drop((trice, notepad));

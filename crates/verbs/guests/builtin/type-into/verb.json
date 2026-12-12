@@ -1,6 +1,6 @@
 {
   "name": "type-into",
-  "does": "Puts text into a field of an app, such as a search box, the To field of a mail or a cell, replacing what it held where the field allows. The field is the one the latest look-at-app numbers so. Use it to fill in what an app asks for; it does not press Enter, which press-keys does. It never types passwords.",
+  "does": "Puts text into a field of an app, such as a search box, the To field of a mail or a cell, replacing what it held where the field allows. The field is the one the latest look-at-app numbers so. Use it to fill in what an app asks for; it does not press Enter, which press-keys does. It reports what typing changed in the window, such as suggestions that appeared, with their numbers as of now, so no look is needed after it. It never types passwords.",
   "input": {
     "type": "object",
     "properties": {

@@ -1496,8 +1496,8 @@ mod tests {
             Some(editor())
         }
 
-        fn click(&self, _: u32) -> Result<(), String> {
-            Ok(())
+        fn click(&self, _: u32) -> Result<Option<trice_core::Look>, String> {
+            Ok(Some(editor()))
         }
 
         fn open_app(&self, name: &str) -> Result<String, String> {

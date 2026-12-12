@@ -1,6 +1,6 @@
 {
   "name": "press-keys",
-  "does": "Presses one key or shortcut in the app of the latest look-at-app, or else in the app the user was working in: enter, escape, tab, space, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1 to f12, a letter or digit, each with ctrl, shift, alt or cmd as in ctrl+n or cmd+shift+t. Use it to submit what was typed, move between fields or entries, or for a shortcut the app offers, with the keys of the user's system. Trice asks the user first when the keys may send or delete something.",
+  "does": "Presses one key or shortcut in the app of the latest look-at-app, or else in the app the user was working in: enter, escape, tab, space, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1 to f12, a letter or digit, each with ctrl, shift, alt or cmd as in ctrl+n or cmd+shift+t. Use it to submit what was typed, move between fields or entries, or for a shortcut the app offers, with the keys of the user's system. It reports what the keys changed in the window, such as a page that opened or a dialog that appeared, with the numbers of controls as of now, so no look is needed after it. Trice asks the user first when the keys may send or delete something.",
   "input": {
     "type": "object",
     "properties": {

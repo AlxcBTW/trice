@@ -1,6 +1,6 @@
 {
   "name": "click",
-  "does": "Clicks a control in an app as the user would: presses a button, follows a link, toggles a checkbox, picks an entry, a tab or a menu item, or opens a menu. The control is the one the latest look-at-app numbers so. Use it to work in an app the way the user would; look again afterwards to see what changed before clicking again. Trice asks the user first when the control may send, share, buy or delete something.",
+  "does": "Clicks a control in an app as the user would: presses a button, follows a link, toggles a checkbox, picks an entry, a tab or a menu item, or opens a menu. The control is the one the latest look-at-app numbers so. Use it to work in an app the way the user would. It reports what the click changed in the window: the title, controls that appeared with their new numbers, controls that went away, and values or states that changed, or the whole new window when it changed a lot, or that nothing changed. The numbers then refer to the window as it is now, so do not look again before clicking on. Trice asks the user first when the control may send, share, buy or delete something.",
   "input": {
     "type": "object",
     "properties": {
