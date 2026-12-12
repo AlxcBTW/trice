@@ -24,8 +24,17 @@ use serde_json::{Value, json};
 use trice_core::{Episode, Kind, Log, Outcome, Verdict};
 use trice_desktop::Window;
 
-/// The longest a task may take before it counts as failed.
+/// The longest a task may take before it counts as failed, unless
+/// `TRICE_BENCH_CAP` gives other seconds, as for a model on a CPU.
 const CAP: Duration = Duration::from_secs(300);
+
+fn cap() -> Duration {
+    std::env::var("TRICE_BENCH_CAP")
+        .ok()
+        .and_then(|seconds| seconds.parse().ok())
+        .map(Duration::from_secs)
+        .unwrap_or(CAP)
+}
 
 /// What a task expects to find afterwards.
 enum Expect {
@@ -341,7 +350,7 @@ fn trice_do(task: &Task) -> Result<Done, String> {
         let _ = stderr.read_to_string(&mut text);
         text
     });
-    let deadline = Instant::now() + CAP;
+    let deadline = Instant::now() + cap();
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -358,7 +367,7 @@ fn trice_do(task: &Task) -> Result<Done, String> {
     let errors = errors.join().unwrap_or_default();
     let asked = said.matches("Type yes to go ahead").count();
     let unfinished = match status {
-        None => Some(format!("it took longer than {} s", CAP.as_secs())),
+        None => Some(format!("it took longer than {} s", cap().as_secs())),
         Some(status) if status.success() => None,
         Some(_) => Some(errors.trim().to_owned()),
     };

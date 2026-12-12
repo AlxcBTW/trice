@@ -90,7 +90,7 @@ To drive the whole gesture without speaking, set `TRICE_REPLAY_WAV` to a recordi
 
 CI also runs the gestures on a Windows desktop: dictation into Notepad with an edit that comes back as a reaction, a question whose answer, streamed by a stand-in model, goes into Notepad, and a request the stand-in model carries out by opening a page in the browser. Those tests press keys and take the foreground, so they run only where `TRICE_E2E_WAV` names a recording, never on a desktop someone is working at.
 
-The benchmark runs Trice with a real model on a fixed set of tasks on a Windows runner and judges each task by what it left behind. It is started by hand, because it asks a paid model; see [docs/benchmark.md](docs/benchmark.md).
+The benchmark runs Trice with a real model on a fixed set of tasks on a Windows runner and judges each task by what it left behind. It is started by hand, because it asks a paid model, or serves a free one on the runner with Ollama; see [docs/benchmark.md](docs/benchmark.md).
 
 ## License
 
