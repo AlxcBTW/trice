@@ -24,6 +24,13 @@ const FUEL: u64 = 200_000_000;
 /// Memory a run may hold.
 const MEMORY: usize = 32 << 20;
 
+/// Entries a run's tables may hold, which fuel alone would not bound.
+const TABLE: usize = 10_000;
+
+/// Requests a run may make of the desktop: a verb does one thing, and a
+/// runaway one must not open a hundred tabs.
+const REQUESTS: u32 = 5;
+
 /// What verbs may ask of the desktop. Trice passes the real desktop and
 /// tests a recording one.
 pub trait Desktop: Send + Sync {
@@ -88,6 +95,8 @@ struct Run {
     desktop: Arc<dyn Desktop>,
     permissions: Vec<Permission>,
     limits: StoreLimits,
+    /// Requests made of the desktop so far.
+    requests: u32,
 }
 
 impl Verbs {
@@ -148,7 +157,11 @@ impl Verbs {
         let run = Run {
             desktop: Arc::clone(&self.desktop),
             permissions: verb.contract.permissions.clone(),
-            limits: StoreLimitsBuilder::new().memory_size(MEMORY).build(),
+            limits: StoreLimitsBuilder::new()
+                .memory_size(MEMORY)
+                .table_elements(TABLE)
+                .build(),
+            requests: 0,
         };
         let mut store = Store::new(&self.engine, run);
         store.limiter(|run| &mut run.limits);
@@ -192,15 +205,18 @@ fn web_address(url: &str) -> bool {
 }
 
 impl Run {
-    fn may(&self, permission: Permission) -> Result<(), String> {
-        if self.permissions.contains(&permission) {
-            Ok(())
-        } else {
-            Err(format!(
+    fn may(&mut self, permission: Permission) -> Result<(), String> {
+        if !self.permissions.contains(&permission) {
+            return Err(format!(
                 "This verb has no permission to {}.",
                 permission.what()
-            ))
+            ));
         }
+        self.requests += 1;
+        if self.requests > REQUESTS {
+            return Err("This verb asked the desktop too often.".into());
+        }
+        Ok(())
     }
 }
 
@@ -341,8 +357,11 @@ mod tests {
         let verbs = Verbs::load(desktop.clone(), &[PROBE]).unwrap();
         let probe = |what: &str| verbs.run("probe", &format!("{what:?}"));
 
-        let refused = probe("open-link").unwrap_err();
-        assert_eq!(refused, "This verb has no permission to open links.");
+        let refused = probe("open-app").unwrap_err();
+        assert_eq!(refused, "This verb has no permission to open apps.");
+        let flooded = probe("flood").unwrap_err();
+        assert_eq!(flooded, "This verb asked the desktop too often.");
+        assert_eq!(desktop.asked().len(), REQUESTS as usize);
         for what in ["environment", "file", "hoard", "panic"] {
             let stopped = probe(what).unwrap_err();
             assert!(stopped.starts_with("probe stopped"), "{what}: {stopped}");
@@ -356,7 +375,7 @@ mod tests {
 
         // Each run starts fresh, so nothing above lingers.
         assert_eq!(probe("hello").unwrap(), "echo \"hello\"");
-        assert!(desktop.asked().is_empty());
+        assert_eq!(desktop.asked().len(), REQUESTS as usize);
     }
 
     /// Prints what loading the verbs and one run cost, and how the probe's

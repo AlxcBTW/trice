@@ -138,6 +138,7 @@ pub fn run(paths: &Paths) -> Result {
         proxy,
         provider,
         verbs,
+        questions: 0,
         log,
         island,
         press: None,
@@ -246,7 +247,8 @@ struct Panel {
     focus: Option<Focus>,
     started_unix_ms: u64,
     opened: Instant,
-    /// Counts questions, so a late answer to an earlier one is ignored.
+    /// The number of the panel's latest question, so a late answer to an
+    /// earlier one is ignored; 0 before the first.
     generation: u64,
     /// The latest question, and the answer to it once one came.
     question: String,
@@ -274,6 +276,8 @@ struct Gesture {
     provider: std::result::Result<Arc<Provider>, Unset>,
     /// What the model may do besides answering; `None` if they failed to load.
     verbs: Option<Arc<Verbs>>,
+    /// Questions asked since start.
+    questions: u64,
     log: Log,
     island: Island,
     press: Option<Press>,
@@ -520,7 +524,10 @@ impl Gesture {
             return;
         };
         panel.answer = None;
-        panel.generation += 1;
+        // Counted across panels, so an answer to a question from a panel
+        // closed meanwhile never passes for one to the panel open now.
+        self.questions += 1;
+        panel.generation = self.questions;
         panel.question.clone_from(&text);
         let provider = match &self.provider {
             Ok(provider) => Arc::clone(provider),
@@ -556,23 +563,25 @@ impl Gesture {
                     app: &app,
                     title: &title,
                 };
-                let result = provider.answer(&question, verbs.as_deref(), |so_far| {
+                let reply = provider.answer(&question, verbs.as_deref(), |so_far| {
                     let _ = proxy.send_event(Event::Answered {
                         generation,
                         text: so_far.to_owned(),
                         done: false,
                     });
                 });
-                let _ = proxy.send_event(match result {
-                    Ok(reply) if reply.actions.iter().any(|action| action.done) => Event::Acted {
+                // What was done stands, even if the words after it failed.
+                let done = reply.actions.iter().any(|action| action.done);
+                let _ = proxy.send_event(match reply.text {
+                    _ if done => Event::Acted {
                         generation,
                         timing,
                         question: text,
                         actions: reply.actions,
                     },
-                    Ok(reply) => Event::Answered {
+                    Ok(text) => Event::Answered {
                         generation,
-                        text: reply.text,
+                        text,
                         done: true,
                     },
                     Err(why) => Event::AnswerFailed { generation, why },

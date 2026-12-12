@@ -3,5 +3,5 @@
   "does": "Tries what a verb must not manage.",
   "input": { "type": "string" },
   "class": "reversible",
-  "permissions": []
+  "permissions": ["open-link"]
 }

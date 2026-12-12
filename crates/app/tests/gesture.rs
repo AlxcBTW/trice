@@ -230,7 +230,12 @@ fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
             done: true,
         }]
     );
-    assert!(requests.try_recv().is_err(), "the model was asked again");
+    // The browser may fetch the page again; the model must not be asked again.
+    let later: Vec<String> = requests.try_iter().collect();
+    assert!(
+        later.iter().all(|r| r.starts_with("GET ")),
+        "the model was asked again: {later:?}"
+    );
     drop((trice, notepad));
     // The browser would take the keyboard from the next test.
     for browser in ["msedge.exe", "chrome.exe", "firefox.exe"] {

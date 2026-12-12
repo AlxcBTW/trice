@@ -2,7 +2,7 @@
 
 ADR 0001 makes every verb a WebAssembly component. This decides what a verb can touch once it runs.
 
-A verb is built against one WIT world, `trice:verb/verb` (`crates/verbs/wit/verb.wit`). It exports `run`, which takes its input as JSON and returns a sentence that says what it did. It imports the `desktop` interface, whose functions open a link, open an app and whatever comes next. Each function needs the permission of the same name in the verb's contract. Every other import, the whole of WASI included, is linked as a trap. A verb therefore has no files, network, clock or environment unless Trice offers that as a permissioned function. A run is also limited in instructions (fuel) and memory, so a verb cannot hang the answer or take the machine.
+A verb is built against one WIT world, `trice:verb/verb` (`crates/verbs/wit/verb.wit`). It exports `run`, which takes its input as JSON and returns a sentence that says what it did. It imports the `desktop` interface, whose functions open a link, open an app and whatever comes next. Each function needs the permission of the same name in the verb's contract. Every other import, the whole of WASI included, is linked as a trap. A verb therefore has no files, network, clock or environment unless Trice offers that as a permissioned function. A run is also limited in instructions (fuel), memory and table entries, so a verb cannot hang the answer or take the machine, and in how often it may ask the desktop, so a runaway verb cannot open page after page.
 
 The contract sits beside the component as JSON. It holds the verb's name, when to use it (the text the model sees), its input as JSON Schema, its action class and its permissions. Inverses and replay cases join the contract with the first verb that needs them.
 
