@@ -4,13 +4,13 @@
 
 Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
 
-> Pre-alpha: Trice runs from source. It dictates, and it answers questions about the app you're in. Trice is a working name.
+> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, and opens websites and apps. Trice is a working name.
 
 ## Principles
 
 - **One gesture, no windows.** The interface is a small island at the top of the screen. Speaking, typing, context and answers all happen there. There is no chat history and there are no modes.
 - **Conventions earn their place.** Trice learns shorter ways to ask for what you do often. Each convention is replayed against your past episodes, kept only while it saves effort, and expires.
-- **Small verbs.** Each capability is a sandboxed verb. It carries its own permissions and an inverse that undoes it.
+- **Small verbs.** Each capability is a sandboxed verb. It carries its own permissions and, when its effect needs undoing, an inverse that undoes it.
 - **Local first.** Speech recognition runs on the device. You choose the model: a local one, your own API key, or your own subscription where the provider allows it.
 
 ## Layout
@@ -19,14 +19,15 @@ Open-source personal AI for Mac and Windows. Hold a key, say what you want, and 
 | --- | --- |
 | `crates/core` | Domain rules shared by every shell and verb host: episodes, the log, action classes |
 | `crates/voice` | Microphone capture during a gesture and on-device speech recognition |
-| `crates/desktop` | What the operating system must do for Trice: which app has focus, and a surface that never steals it |
+| `crates/desktop` | What the operating system must do for Trice: which app has focus, a surface that never steals it, opening links and apps |
+| `crates/verbs` | Runs verbs, WebAssembly components that reach the desktop only through the permissions they declare, and the verbs Trice ships with |
 | `crates/app` | The desktop app: the gesture loop, the Island, answers and the command line |
 | `CONTEXT.md` | The project's vocabulary |
 | `docs/adr` | Decisions that are hard to reverse, and why we made them |
 
 ## Try it
 
-Requires Rust 1.92 or newer. On Windows, use the MSVC toolchain, because ONNX Runtime has no GNU build.
+Requires Rust 1.97 or newer. On Windows, use the MSVC toolchain, because ONNX Runtime has no GNU build.
 
 ```sh
 cargo run --release -p trice
@@ -36,6 +37,7 @@ The first start sets Trice up: it downloads the speech model (670 MB), listens t
 
 - **Dictate:** hold Ctrl+Shift+Space, speak, and let go. The text is typed where your cursor is.
 - **Ask:** tap Ctrl+Shift+Space. Type a question, or hold the key and say it. Press Enter to insert the answer into the app you came from, or Esc to close.
+- **Act:** ask for something to happen, such as "open Spotify" or "open the Rust docs". The model runs a verb, and the Island says what was done.
 - **Teach:** correct what Trice typed, as you would anyway. Once you have corrected the same words the same way in two dictations, Trice writes them your way, in that app or everywhere. `trice report` lists what it learned.
 
 Answers need a model. Onboarding asks for a Claude API key and keeps it in the system keychain; Trice then asks Claude Opus 5.5. `trice config` shows every setting, and `trice config set NAME [VALUE]` changes one:
@@ -79,7 +81,7 @@ cargo test --workspace
 
 To drive the whole gesture without speaking, set `TRICE_REPLAY_WAV` to a recording: Trice then uses it in place of the microphone.
 
-CI also runs both gestures on a Windows desktop: dictation into Notepad with an edit that comes back as a reaction, and a question whose answer, streamed by a stand-in model, goes into Notepad. Those tests press keys and take the foreground, so they run only where `TRICE_E2E_WAV` names a recording, never on a desktop someone is working at.
+CI also runs the gestures on a Windows desktop: dictation into Notepad with an edit that comes back as a reaction, a question whose answer, streamed by a stand-in model, goes into Notepad, and a request the stand-in model carries out by opening a page in the browser. Those tests press keys and take the foreground, so they run only where `TRICE_E2E_WAV` names a recording, never on a desktop someone is working at.
 
 ## License
 

@@ -3751,6 +3751,7 @@ dependencies = [
  "tao",
  "trice-core",
  "trice-desktop",
+ "trice-verbs",
  "trice-voice",
  "ureq",
  "wry",

@@ -142,6 +142,11 @@ pub(crate) fn take_focus(window: &impl HasWindowHandle) -> bool {
     hwnd(window).is_some_and(|window| unsafe { SetForegroundWindow(window) != 0 })
 }
 
+pub(crate) fn has_focus(window: &impl HasWindowHandle) -> bool {
+    // SAFETY: no arguments; the handle returned is only compared.
+    hwnd(window).is_some_and(|window| unsafe { GetForegroundWindow() } == window)
+}
+
 fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),

@@ -23,5 +23,6 @@ tao = "0.38"
 ureq = "3"
 trice-core = { path = "../core" }
 trice-desktop = { path = "../desktop" }
+trice-verbs = { path = "../verbs" }
 trice-voice = { path = "../voice" }
 wry = "0.58"

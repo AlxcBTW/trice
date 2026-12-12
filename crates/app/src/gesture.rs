@@ -3,7 +3,8 @@
 //! Hold the key and speak: the Island listens, and on release the words land
 //! where the user is working. Tap the key: the Island opens a panel to ask
 //! or instruct by typing or by holding the key again; the answer can then be
-//! sent to the app the user came from. Every finished gesture is logged, and
+//! sent to the app the user came from, or the model does what was asked
+//! with verbs, such as opening an app. Every finished gesture is logged, and
 //! so is what the user then did with the text, once Trice sees it. Dictation
 //! is written the way the conventions learned from that log say.
 
@@ -17,8 +18,9 @@ use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use trice_core::{Conventions, Episode, Log, Outcome, Reaction};
+use trice_core::{Action, Conventions, Episode, Log, Outcome, Reaction};
 use trice_desktop::Focus;
+use trice_verbs::Verbs;
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
@@ -44,6 +46,9 @@ const REFOCUS: Duration = Duration::from_millis(120);
 /// Names a WAV file that stands in for the microphone, so the whole gesture
 /// can be driven end to end without anyone speaking.
 const REPLAY_VAR: &str = "TRICE_REPLAY_WAV";
+
+/// The longest outcome the Island shows, in characters.
+const LABEL: usize = 60;
 
 /// The gesture key as people write it ("Ctrl+Shift+Space"), and parsed.
 pub fn hotkey(paths: &Paths) -> Result<(String, HotKey)> {
@@ -84,6 +89,13 @@ pub fn run(paths: &Paths) -> Result {
         (None, None) => return Err("no microphone is set as the default input".into()),
     };
     let provider = Provider::configured(paths).map(Arc::new);
+    let verbs = match Verbs::builtin(Arc::new(Desktop)) {
+        Ok(verbs) => Some(Arc::new(verbs)),
+        Err(why) => {
+            eprintln!("trice: the verbs could not be loaded, so answers only: {why}");
+            None
+        }
+    };
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut event_loop = EventLoopBuilder::<Event>::with_user_event().build();
@@ -125,6 +137,7 @@ pub fn run(paths: &Paths) -> Result {
         transcriber: spawn_transcriber(paths, proxy.clone()),
         proxy,
         provider,
+        verbs,
         log,
         island,
         press: None,
@@ -180,6 +193,14 @@ enum Event {
     AnswerFailed {
         generation: u64,
         why: String,
+    },
+    /// The model did what the panel's question number `generation` asked
+    /// with verbs, at least one of which worked.
+    Acted {
+        generation: u64,
+        timing: Timing,
+        question: String,
+        actions: Vec<Action>,
     },
     /// What the user did with the text of the episode that started at
     /// `episode`.
@@ -251,6 +272,8 @@ struct Gesture {
     transcriber: mpsc::Sender<Job>,
     proxy: EventLoopProxy<Event>,
     provider: std::result::Result<Arc<Provider>, Unset>,
+    /// What the model may do besides answering; `None` if they failed to load.
+    verbs: Option<Arc<Verbs>>,
     log: Log,
     island: Island,
     press: Option<Press>,
@@ -274,6 +297,12 @@ impl Gesture {
                 done,
             } => self.answered(generation, text, done),
             Event::AnswerFailed { generation, why } => self.answer_failed(generation, why),
+            Event::Acted {
+                generation,
+                timing,
+                question,
+                actions,
+            } => self.acted(generation, &timing, question, actions),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
             Event::Learned {
                 generation,
@@ -508,6 +537,15 @@ impl Gesture {
             .as_ref()
             .map(|f| (f.app().to_owned(), f.title().to_owned()))
             .unwrap_or_default();
+        // Actions happen even if the panel closes before the answer is
+        // done, so the thread carries what their episode needs.
+        let timing = Timing {
+            started_unix_ms: panel.started_unix_ms,
+            app: panel.focus.as_ref().map(|f| f.app().to_owned()),
+            held: Duration::ZERO,
+            released: panel.opened,
+        };
+        let verbs = self.verbs.clone();
         let proxy = self.proxy.clone();
         self.island.show(&View::Thinking);
         thread::Builder::new()
@@ -518,7 +556,7 @@ impl Gesture {
                     app: &app,
                     title: &title,
                 };
-                let result = provider.answer(&question, |so_far| {
+                let result = provider.answer(&question, verbs.as_deref(), |so_far| {
                     let _ = proxy.send_event(Event::Answered {
                         generation,
                         text: so_far.to_owned(),
@@ -526,9 +564,15 @@ impl Gesture {
                     });
                 });
                 let _ = proxy.send_event(match result {
-                    Ok(text) => Event::Answered {
+                    Ok(reply) if reply.actions.iter().any(|action| action.done) => Event::Acted {
                         generation,
-                        text,
+                        timing,
+                        question: text,
+                        actions: reply.actions,
+                    },
+                    Ok(reply) => Event::Answered {
+                        generation,
+                        text: reply.text,
                         done: true,
                     },
                     Err(why) => Event::AnswerFailed { generation, why },
@@ -568,6 +612,33 @@ impl Gesture {
             text: "Couldn't get an answer.",
             fix: &fix,
         });
+    }
+
+    /// The model did what was asked. If the question is still the panel's,
+    /// the panel's work is done: it closes into a short note of what
+    /// happened, and the keyboard stays where the action put it, such as in
+    /// an app it opened. The episode is logged either way.
+    fn acted(&mut self, generation: u64, timing: &Timing, question: String, actions: Vec<Action>) {
+        let current = self.panel.as_ref().map(|panel| panel.generation) == Some(generation);
+        if current && let Some(panel) = self.panel.take() {
+            let kept = self.island.has_keyboard();
+            self.island.release();
+            if kept && let Some(focus) = &panel.focus {
+                focus.restore();
+            }
+            let reports: Vec<&str> = actions
+                .iter()
+                .filter(|action| action.done)
+                .map(|action| action.report.as_str())
+                .collect();
+            self.island.show(&View::Outcome {
+                mark: Mark::Inserted,
+                label: &shorten(&reports.join(" "), LABEL),
+            });
+        }
+        let mut episode = self.episode(timing, question, Outcome::Acted, true);
+        episode.actions = actions;
+        self.log_episode(episode);
     }
 
     /// Sends the answer to the app the user came from.
@@ -617,7 +688,12 @@ impl Gesture {
     /// Logs a finished gesture: `text` is what the user said or typed,
     /// and `asked` whether they asked rather than dictated.
     fn record(&mut self, timing: &Timing, text: String, outcome: Outcome, asked: bool) {
-        let episode = Episode {
+        let episode = self.episode(timing, text, outcome, asked);
+        self.log_episode(episode);
+    }
+
+    fn episode(&self, timing: &Timing, text: String, outcome: Outcome, asked: bool) -> Episode {
+        Episode {
             started_at_ms: timing.started_unix_ms,
             held_ms: millis(timing.held),
             latency_ms: millis(timing.released.elapsed()),
@@ -627,7 +703,10 @@ impl Gesture {
             outcome,
             actions: Vec::new(),
             reaction: None,
-        };
+        }
+    }
+
+    fn log_episode(&mut self, episode: Episode) {
         if let Err(e) = self.log.append(&episode) {
             eprintln!("trice: the log could not be written: {e}");
         }
@@ -747,6 +826,30 @@ fn capitalise(text: &str) -> String {
     }
 }
 
+/// `text` cut to at most `limit` characters, with an ellipsis where it was cut.
+fn shorten(text: &str, limit: usize) -> String {
+    match text.char_indices().nth(limit) {
+        None => text.to_owned(),
+        Some(_) => {
+            let kept: String = text.chars().take(limit - 1).collect();
+            format!("{}\u{2026}", kept.trim_end())
+        }
+    }
+}
+
+/// The desktop as verbs see it: the system's own ways to open things.
+pub(crate) struct Desktop;
+
+impl trice_verbs::Desktop for Desktop {
+    fn open_link(&self, url: &str) -> std::result::Result<(), String> {
+        trice_desktop::open_link(url)
+    }
+
+    fn open_app(&self, name: &str) -> std::result::Result<String, String> {
+        trice_desktop::open_app(name)
+    }
+}
+
 fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
@@ -767,5 +870,12 @@ mod tests {
     fn keys_read_as_people_write_them() {
         assert_eq!(key_name("ctrl+shift+space"), "Ctrl+Shift+Space");
         assert_eq!(key_name("alt + F9"), "Alt+F9");
+    }
+
+    #[test]
+    fn long_outcomes_are_cut_with_an_ellipsis() {
+        assert_eq!(shorten("Opened Spotify.", 60), "Opened Spotify.");
+        assert_eq!(shorten("Opened a b c", 8), "Opened\u{2026}");
+        assert_eq!(shorten(&"ä".repeat(10), 5).chars().count(), 5);
     }
 }

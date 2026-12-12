@@ -4,11 +4,17 @@
 //!
 //! The settings that choose one are `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`
 //! and/or `OPENAI_BASE_URL`, and `TRICE_MODEL` to pick a model.
+//!
+//! The model may run verbs to do what was asked. Each call passes the gate
+//! of the verb's action class first, and its result goes back to the model,
+//! which may act again or answer.
 
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use trice_core::{Action, ActionClass, Gate, Origin, gate};
+use trice_verbs::Verbs;
 
 use crate::{Paths, settings};
 
@@ -16,6 +22,10 @@ const CLAUDE_API: &str = "https://api.anthropic.com/v1";
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 const CLAUDE_MODEL: &str = "claude-opus-5-5";
 const OPENAI_URL: &str = "https://api.openai.com/v1";
+
+/// How many turns the model may take, acting and seeing what came of it,
+/// before its last words stand as the answer.
+const TURNS: usize = 4;
 
 /// Claude models that accept server-side refusal fallbacks.
 const FALLBACK_MODELS: [&str; 5] = [
@@ -34,7 +44,9 @@ your answer there as typed text.\n\
 only that text, ready to insert, with no preamble, no explanation and no quotes around it.\n\
 - Otherwise answer directly in a few sentences.\n\
 - Write plain text: no Markdown headings, bold or tables, since most apps show the characters \
-literally.";
+literally.\n\
+- When a tool does what the user asks, such as opening a website or an app, use it rather than \
+explaining how, then say in a few words what you did.";
 
 /// What the user asked, and where from.
 pub struct Question<'a> {
@@ -111,19 +123,119 @@ impl Provider {
         }
     }
 
-    /// Asks the model and streams its answer: `on_text` receives the whole
-    /// answer so far after every piece. Returns the finished answer.
+    /// Asks the model, which may run `verbs` to do what was asked, and
+    /// streams its answer: `on_text` receives the answer so far after every
+    /// piece.
     pub fn answer(
         &self,
         question: &Question,
+        verbs: Option<&Verbs>,
         mut on_text: impl FnMut(&str),
-    ) -> Result<String, String> {
+    ) -> Result<Reply, String> {
         let agent = agent();
         let user = format!(
             "<context>\nApp: {}\nWindow: {}\n</context>\n\n{}",
             question.app, question.title, question.text
         );
-        let (request, body, parse): (_, Value, Parse) = match self {
+        let mut messages = match self {
+            Self::Claude { .. } => vec![json!({"role": "user", "content": user})],
+            Self::OpenAi { .. } => vec![
+                json!({"role": "system", "content": SYSTEM}),
+                json!({"role": "user", "content": user}),
+            ],
+        };
+        let mut tools = verbs.map(|verbs| self.tools(verbs)).unwrap_or_default();
+        let mut actions = Vec::new();
+        let mut turns = 0;
+        loop {
+            let turn = match self.turn(&agent, &messages, &tools, &mut on_text) {
+                Ok(turn) => turn,
+                // Many local models take no tools; they can still answer.
+                Err(Failure::Refused(400, body))
+                    if !tools.is_empty() && body.to_lowercase().contains("tool") =>
+                {
+                    tools.clear();
+                    continue;
+                }
+                Err(Failure::Refused(status, body)) => return Err(api_error(status, &body)),
+                Err(Failure::Broken(why)) => return Err(why),
+            };
+            turns += 1;
+            let verbs = match verbs {
+                Some(verbs) if !turn.calls.is_empty() && turns < TURNS => verbs,
+                _ => {
+                    let text = turn.text.trim().to_owned();
+                    return Ok(Reply { text, actions });
+                }
+            };
+            if turn.cut_off {
+                return Err("the model was cut off while choosing what to do".into());
+            }
+            let mut results = Vec::with_capacity(turn.calls.len());
+            for call in &turn.calls {
+                let action = act(verbs, call);
+                results.push(self.result(call, &action));
+                actions.push(action);
+            }
+            messages.push(turn.assistant);
+            match self {
+                Self::Claude { .. } => messages.push(json!({"role": "user", "content": results})),
+                Self::OpenAi { .. } => messages.extend(results),
+            }
+        }
+    }
+
+    /// The verbs as tools, in this service's format.
+    fn tools(&self, verbs: &Verbs) -> Vec<Value> {
+        verbs
+            .contracts()
+            .map(|verb| match self {
+                // Inputs are small; streaming them unbuffered saves waiting,
+                // and the verb checks what arrives before doing anything.
+                Self::Claude { .. } => json!({
+                    "name": verb.name,
+                    "description": verb.does,
+                    "input_schema": verb.input,
+                    "eager_input_streaming": true,
+                }),
+                Self::OpenAi { .. } => json!({
+                    "type": "function",
+                    "function": {
+                        "name": verb.name,
+                        "description": verb.does,
+                        "parameters": verb.input,
+                    },
+                }),
+            })
+            .collect()
+    }
+
+    /// What came of a call, in this service's format.
+    fn result(&self, call: &Call, action: &Action) -> Value {
+        match self {
+            Self::Claude { .. } => json!({
+                "type": "tool_result",
+                "tool_use_id": call.id,
+                "content": action.report,
+                "is_error": !action.done,
+            }),
+            Self::OpenAi { .. } => json!({
+                "role": "tool",
+                "tool_call_id": call.id,
+                "content": action.report,
+            }),
+        }
+    }
+
+    /// Sends the conversation so far and reads the model's next turn.
+    fn turn(
+        &self,
+        agent: &ureq::Agent,
+        messages: &[Value],
+        tools: &[Value],
+        on_text: &mut impl FnMut(&str),
+    ) -> Result<Turn, Failure> {
+        let (request, mut body, mut collect): (_, Value, Box<dyn Collect>) = match self {
             Self::Claude { key, model } => {
                 let mut body = json!({
                     "model": model,
@@ -132,7 +244,7 @@ impl Provider {
                     "system": SYSTEM,
                     // Short answers in a panel: think little, reply fast.
                     "output_config": {"effort": "low"},
-                    "messages": [{"role": "user", "content": user}],
+                    "messages": messages,
                 });
                 let mut request = agent
                     .post(format!("{CLAUDE_API}/messages"))
@@ -143,51 +255,96 @@ impl Provider {
                     body["fallbacks"] = json!("default");
                     request = request.header("anthropic-beta", "server-side-fallback-2026-07-01");
                 }
-                (request, body, claude_event)
+                (request, body, Box::<ClaudeTurn>::default())
             }
             Self::OpenAi { base, key, model } => {
-                let body = json!({
-                    "model": model,
-                    "stream": true,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM},
-                        {"role": "user", "content": user},
-                    ],
-                });
+                let body = json!({"model": model, "stream": true, "messages": messages});
                 let mut request = agent.post(format!("{base}/chat/completions"));
                 if let Some(key) = key {
                     request = request.header("authorization", format!("Bearer {key}"));
                 }
-                (request, body, openai_event)
+                (request, body, Box::<OpenAiTurn>::default())
             }
         };
+        if !tools.is_empty() {
+            body["tools"] = json!(tools);
+        }
 
         let mut response = request
             .header("content-type", "application/json")
             .send(body.to_string())
-            .map_err(unreachable)?;
+            .map_err(|e| Failure::Broken(unreachable(e)))?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             let text = response.body_mut().read_to_string().unwrap_or_default();
-            return Err(api_error(status, &text));
+            return Err(Failure::Refused(status, text));
         }
 
-        let mut answer = String::new();
+        let mut text = String::new();
         for line in BufReader::new(response.body_mut().as_reader()).lines() {
-            let line = line.map_err(|e| format!("the answer broke off: {e}"))?;
+            let line = line.map_err(|e| Failure::Broken(format!("the answer broke off: {e}")))?;
             let Some(data) = line.strip_prefix("data:") else {
                 continue;
             };
-            match parse(data.trim_start())? {
-                Chunk::Text(text) => {
-                    answer.push_str(&text);
-                    on_text(answer.trim_start());
+            match collect.feed(data.trim_start()).map_err(Failure::Broken)? {
+                Chunk::Text(piece) => {
+                    text.push_str(&piece);
+                    on_text(text.trim_start());
                 }
                 Chunk::Done => break,
                 Chunk::Nothing => {}
             }
         }
-        Ok(answer.trim().to_owned())
+        Ok(collect.finish())
+    }
+}
+
+/// What came of a question: the answer, and the verbs run on the way.
+pub struct Reply {
+    pub text: String,
+    pub actions: Vec<Action>,
+}
+
+/// Why a turn did not arrive.
+enum Failure {
+    /// The service answered with an error status and this body.
+    Refused(u16, String),
+    /// It could not be reached, or its stream broke or made no sense.
+    Broken(String),
+}
+
+/// Runs one verb the model called, if its action class lets it run
+/// without asking. The user asked in the panel, so the intent is direct.
+fn act(verbs: &Verbs, call: &Call) -> Action {
+    let ran = match verbs.contract(&call.name) {
+        None => Err(format!("There is no verb called {}.", call.name)),
+        Some(contract) => match refusal(contract.class) {
+            Some(why) => Err(why),
+            None => verbs.run(&call.name, &call.input),
+        },
+    };
+    let (report, done) = match ran {
+        Ok(report) => (report, true),
+        Err(why) => (why, false),
+    };
+    Action {
+        verb: call.name.clone(),
+        input: call.input.clone(),
+        report,
+        done,
+    }
+}
+
+/// Why a verb of `class` may not run, if it may not. Trice cannot ask the
+/// user yet, so only verbs whose gate needs no consent run.
+fn refusal(class: ActionClass) -> Option<String> {
+    match gate(class, Origin::Direct) {
+        Gate::Run => None,
+        Gate::Confirm | Gate::ConfirmExplicitly | Gate::SayInFull => Some(
+            "This needs the user's consent, which Trice cannot ask for yet. Tell the user to do \
+             it themselves."
+                .into(),
+        ),
     }
 }
 
@@ -247,10 +404,7 @@ fn unreachable(e: ureq::Error) -> String {
     format!("the model could not be reached: {e}")
 }
 
-/// Reads one server-sent event's data.
-type Parse = fn(&str) -> Result<Chunk, String>;
-
-/// One server-sent event, as far as an answer is concerned.
+/// One server-sent event, as far as the answer's text is concerned.
 #[derive(Debug, PartialEq, Eq)]
 enum Chunk {
     Text(String),
@@ -258,33 +412,232 @@ enum Chunk {
     Nothing,
 }
 
-fn claude_event(data: &str) -> Result<Chunk, String> {
-    let event: Value = serde_json::from_str(data).map_err(|e| format!("unreadable event: {e}"))?;
-    Ok(match event["type"].as_str() {
-        Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
-            Chunk::Text(event["delta"]["text"].as_str().unwrap_or_default().into())
-        }
-        Some("message_delta") if event["delta"]["stop_reason"] == "refusal" => {
-            return Err("the model declined to answer this".into());
-        }
-        Some("message_stop") => Chunk::Done,
-        Some("error") => return Err(error_message(&event)),
-        _ => Chunk::Nothing,
-    })
+/// A verb the model called, with its input as the model wrote it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Call {
+    id: String,
+    name: String,
+    input: String,
 }
 
-fn openai_event(data: &str) -> Result<Chunk, String> {
-    if data == "[DONE]" {
-        return Ok(Chunk::Done);
+/// One turn of the model: what it said, the verbs it called, and the
+/// message that hands the turn back to it with the results.
+#[derive(Debug)]
+struct Turn {
+    text: String,
+    calls: Vec<Call>,
+    /// The output limit ended the turn, so its calls may be incomplete.
+    cut_off: bool,
+    assistant: Value,
+}
+
+/// Puts a turn together from its server-sent events.
+trait Collect {
+    fn feed(&mut self, data: &str) -> Result<Chunk, String>;
+    fn finish(self: Box<Self>) -> Turn;
+}
+
+/// A Claude turn: its content blocks, rebuilt exactly as they streamed in,
+/// since thinking blocks have to go back unchanged.
+#[derive(Default)]
+struct ClaudeTurn {
+    blocks: Vec<Value>,
+    /// Each tool call's input JSON, as far as it has arrived.
+    inputs: Vec<String>,
+    cut_off: bool,
+}
+
+impl Collect for ClaudeTurn {
+    fn feed(&mut self, data: &str) -> Result<Chunk, String> {
+        let event: Value =
+            serde_json::from_str(data).map_err(|e| format!("unreadable event: {e}"))?;
+        let index = event["index"].as_u64().unwrap_or_default() as usize;
+        match event["type"].as_str() {
+            Some("content_block_start") => {
+                if self.blocks.len() <= index {
+                    self.blocks.resize(index + 1, Value::Null);
+                    self.inputs.resize(index + 1, String::new());
+                }
+                self.blocks[index] = event["content_block"].clone();
+            }
+            Some("content_block_delta") => {
+                let Some(block) = self.blocks.get_mut(index) else {
+                    return Ok(Chunk::Nothing);
+                };
+                let delta = &event["delta"];
+                let piece = |key: &str| delta[key].as_str().unwrap_or_default();
+                match delta["type"].as_str() {
+                    Some("text_delta") => {
+                        append(block, "text", piece("text"));
+                        return Ok(Chunk::Text(piece("text").into()));
+                    }
+                    Some("thinking_delta") => append(block, "thinking", piece("thinking")),
+                    Some("signature_delta") => append(block, "signature", piece("signature")),
+                    Some("input_json_delta") => self.inputs[index].push_str(piece("partial_json")),
+                    _ => {}
+                }
+            }
+            Some("message_delta") => match event["delta"]["stop_reason"].as_str() {
+                Some("refusal") => return Err("the model declined to answer this".into()),
+                Some("max_tokens") => self.cut_off = true,
+                _ => {}
+            },
+            Some("message_stop") => return Ok(Chunk::Done),
+            Some("error") => return Err(error_message(&event)),
+            _ => {}
+        }
+        Ok(Chunk::Nothing)
     }
-    let event: Value = serde_json::from_str(data).map_err(|e| format!("unreadable event: {e}"))?;
-    if event.get("error").is_some() {
-        return Err(error_message(&event));
+
+    fn finish(self: Box<Self>) -> Turn {
+        let Self {
+            blocks,
+            inputs,
+            cut_off,
+        } = *self;
+        // A fallback block ends a declined attempt: its thinking and its
+        // calls are neither sent back nor run.
+        let fallback = blocks.iter().rposition(|block| block["type"] == "fallback");
+        let mut content = Vec::with_capacity(blocks.len());
+        let mut calls = Vec::new();
+        let mut text = String::new();
+        for (i, (mut block, input)) in blocks.into_iter().zip(inputs).enumerate() {
+            let kind = block["type"].as_str().unwrap_or_default().to_owned();
+            let declined = fallback.is_some_and(|at| i < at)
+                && matches!(kind.as_str(), "thinking" | "redacted_thinking" | "tool_use");
+            if block.is_null() || declined {
+                continue;
+            }
+            match kind.as_str() {
+                "text" => text.push_str(block["text"].as_str().unwrap_or_default()),
+                "tool_use" => {
+                    let input = if input.trim().is_empty() {
+                        "{}".to_owned()
+                    } else {
+                        input
+                    };
+                    // The service takes back only an object. Broken input
+                    // stays broken in the call, where the verb refuses it.
+                    block["input"] = serde_json::from_str::<Value>(&input)
+                        .ok()
+                        .filter(Value::is_object)
+                        .unwrap_or_else(|| json!({}));
+                    calls.push(Call {
+                        id: text_of(&block["id"]),
+                        name: text_of(&block["name"]),
+                        input,
+                    });
+                }
+                _ => {}
+            }
+            content.push(block);
+        }
+        Turn {
+            text,
+            calls,
+            cut_off,
+            assistant: json!({"role": "assistant", "content": content}),
+        }
     }
-    Ok(match event["choices"][0]["delta"]["content"].as_str() {
-        Some(text) if !text.is_empty() => Chunk::Text(text.into()),
-        _ => Chunk::Nothing,
-    })
+}
+
+/// A turn in OpenAI's chat format, whose calls arrive in pieces by index.
+#[derive(Default)]
+struct OpenAiTurn {
+    text: String,
+    calls: Vec<Call>,
+    cut_off: bool,
+}
+
+impl Collect for OpenAiTurn {
+    fn feed(&mut self, data: &str) -> Result<Chunk, String> {
+        if data == "[DONE]" {
+            return Ok(Chunk::Done);
+        }
+        let event: Value =
+            serde_json::from_str(data).map_err(|e| format!("unreadable event: {e}"))?;
+        if event.get("error").is_some() {
+            return Err(error_message(&event));
+        }
+        let choice = &event["choices"][0];
+        if choice["finish_reason"] == "length" {
+            self.cut_off = true;
+        }
+        for piece in choice["delta"]["tool_calls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let index = piece["index"].as_u64().unwrap_or_default() as usize;
+            if self.calls.len() <= index {
+                self.calls.resize(index + 1, Call::default());
+            }
+            let call = &mut self.calls[index];
+            if let Some(id) = piece["id"].as_str() {
+                call.id = id.into();
+            }
+            call.name
+                .push_str(piece["function"]["name"].as_str().unwrap_or_default());
+            call.input
+                .push_str(piece["function"]["arguments"].as_str().unwrap_or_default());
+        }
+        Ok(match choice["delta"]["content"].as_str() {
+            Some(text) if !text.is_empty() => {
+                self.text.push_str(text);
+                Chunk::Text(text.into())
+            }
+            _ => Chunk::Nothing,
+        })
+    }
+
+    fn finish(self: Box<Self>) -> Turn {
+        let Self {
+            text,
+            mut calls,
+            cut_off,
+        } = *self;
+        calls.retain(|call| !call.name.is_empty());
+        for call in &mut calls {
+            if call.input.trim().is_empty() {
+                call.input = "{}".into();
+            }
+        }
+        let mut assistant = json!({
+            "role": "assistant",
+            "content": if text.is_empty() { Value::Null } else { json!(text) },
+        });
+        if !calls.is_empty() {
+            let calls: Vec<Value> = calls
+                .iter()
+                .map(|call| {
+                    json!({
+                        "id": call.id,
+                        "type": "function",
+                        "function": {"name": call.name, "arguments": call.input},
+                    })
+                })
+                .collect();
+            assistant["tool_calls"] = json!(calls);
+        }
+        Turn {
+            text,
+            calls,
+            cut_off,
+            assistant,
+        }
+    }
+}
+
+/// Adds `piece` to the text field `key` of a content block.
+fn append(block: &mut Value, key: &str, piece: &str) {
+    match block.get_mut(key) {
+        Some(Value::String(text)) => text.push_str(piece),
+        _ => block[key] = json!(piece),
+    }
+}
+
+fn text_of(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
 }
 
 /// A failed response, in words for the user.
@@ -365,31 +718,321 @@ mod tests {
         assert!(Provider::from_vars(vars(&[])).is_err());
     }
 
-    #[test]
-    fn claude_text_arrives_in_deltas_and_ends_with_message_stop() {
-        let delta = r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}"#;
-        assert_eq!(claude_event(delta), Ok(Chunk::Text("Hello".into())));
-        let thinking = r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}"#;
-        assert_eq!(claude_event(thinking), Ok(Chunk::Nothing));
-        assert_eq!(claude_event(r#"{"type":"message_stop"}"#), Ok(Chunk::Done));
+    /// Feeds events to a collector and returns the chunks and the turn.
+    fn collect(mut collect: Box<dyn Collect>, events: &[&str]) -> (Vec<Chunk>, Turn) {
+        let chunks = events.iter().map(|e| collect.feed(e).unwrap()).collect();
+        (chunks, collect.finish())
     }
 
     #[test]
-    fn claude_refusals_and_errors_fail_the_answer() {
+    fn claude_text_arrives_in_deltas_and_ends_with_message_stop() {
+        let (chunks, turn) = collect(
+            Box::<ClaudeTurn>::default(),
+            &[
+                r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}"#,
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" there"}}"#,
+                r#"{"type":"message_stop"}"#,
+            ],
+        );
+        assert_eq!(chunks[1], Chunk::Text("Hello".into()));
+        assert_eq!(chunks[3], Chunk::Done);
+        assert_eq!(turn.text, "Hello there");
+        assert!(turn.calls.is_empty());
+    }
+
+    #[test]
+    fn a_claude_turn_keeps_its_thinking_and_collects_its_calls() {
+        let (_, turn) = collect(
+            Box::<ClaudeTurn>::default(),
+            &[
+                r#"{"type":"message_start","message":{"id":"msg_1"}}"#,
+                r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}"#,
+                r#"{"type":"content_block_stop","index":0}"#,
+                r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
+                r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Opening it."}}"#,
+                r#"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_1","name":"open-link","input":{}}}"#,
+                r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"url\": \"https://exa"}}"#,
+                r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"mple.com\"}"}}"#,
+                r#"{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"toolu_2","name":"open-app","input":{}}}"#,
+                r#"{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"name\": \"Spo"}}"#,
+                r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#,
+                r#"{"type":"message_stop"}"#,
+            ],
+        );
+        assert_eq!(turn.text, "Opening it.");
+        assert_eq!(
+            turn.calls,
+            [
+                Call {
+                    id: "toolu_1".into(),
+                    name: "open-link".into(),
+                    input: r#"{"url": "https://example.com"}"#.into(),
+                },
+                Call {
+                    id: "toolu_2".into(),
+                    name: "open-app".into(),
+                    input: r#"{"name": "Spo"#.into(),
+                },
+            ]
+        );
+        assert!(!turn.cut_off);
+        assert_eq!(
+            turn.assistant,
+            json!({"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "", "signature": "sig"},
+                {"type": "text", "text": "Opening it."},
+                {"type": "tool_use", "id": "toolu_1", "name": "open-link", "input": {"url": "https://example.com"}},
+                {"type": "tool_use", "id": "toolu_2", "name": "open-app", "input": {}},
+            ]})
+        );
+    }
+
+    #[test]
+    fn what_came_before_a_fallback_is_neither_run_nor_sent_back() {
+        let (_, turn) = collect(
+            Box::<ClaudeTurn>::default(),
+            &[
+                r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":"a"}}"#,
+                r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"open-app","input":{}}}"#,
+                r#"{"type":"content_block_start","index":2,"content_block":{"type":"fallback","model":"claude-opus-5"}}"#,
+                r#"{"type":"content_block_start","index":3,"content_block":{"type":"text","text":"Done."}}"#,
+                r#"{"type":"message_stop"}"#,
+            ],
+        );
+        assert!(turn.calls.is_empty());
+        assert_eq!(
+            turn.assistant["content"],
+            json!([{"type": "fallback", "model": "claude-opus-5"}, {"type": "text", "text": "Done."}])
+        );
+    }
+
+    #[test]
+    fn claude_refusals_errors_and_cut_offs_are_noticed() {
+        let mut turn = ClaudeTurn::default();
         let refusal = r#"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"#;
-        assert!(claude_event(refusal).is_err());
+        assert!(turn.feed(refusal).is_err());
         let error =
             r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
-        assert_eq!(claude_event(error), Err("Overloaded".into()));
+        assert_eq!(turn.feed(error), Err("Overloaded".into()));
+        let limit = r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#;
+        turn.feed(limit).unwrap();
+        assert!(Box::new(turn).finish().cut_off);
     }
 
     #[test]
     fn openai_chunks_carry_content_and_end_with_done() {
-        let chunk = r#"{"choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":null}]}"#;
-        assert_eq!(openai_event(chunk), Ok(Chunk::Text("Hi".into())));
-        let first = r#"{"choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}"#;
-        assert_eq!(openai_event(first), Ok(Chunk::Nothing));
-        assert_eq!(openai_event("[DONE]"), Ok(Chunk::Done));
+        let (chunks, turn) = collect(
+            Box::<OpenAiTurn>::default(),
+            &[
+                r#"{"choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}"#,
+                r#"{"choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":null}]}"#,
+                "[DONE]",
+            ],
+        );
+        assert_eq!(
+            chunks,
+            [Chunk::Nothing, Chunk::Text("Hi".into()), Chunk::Done]
+        );
+        assert_eq!(
+            turn.assistant,
+            json!({"role": "assistant", "content": "Hi"})
+        );
+    }
+
+    #[test]
+    fn openai_calls_arrive_in_pieces_by_index() {
+        let (_, turn) = collect(
+            Box::<OpenAiTurn>::default(),
+            &[
+                r#"{"choices":[{"index":0,"delta":{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"open-app","arguments":""}}]}}]}"#,
+                r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"name\":"}}]}}]}"#,
+                r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"Spotify\"}"}}]}}]}"#,
+                r#"{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}"#,
+                "[DONE]",
+            ],
+        );
+        let call = Call {
+            id: "call_1".into(),
+            name: "open-app".into(),
+            input: r#"{"name":"Spotify"}"#.into(),
+        };
+        assert_eq!(turn.calls, [call]);
+        assert_eq!(
+            turn.assistant,
+            json!({"role": "assistant", "content": null, "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "open-app", "arguments": "{\"name\":\"Spotify\"}"}},
+            ]})
+        );
+    }
+
+    /// A desktop that opens nothing.
+    struct Nowhere;
+
+    impl trice_verbs::Desktop for Nowhere {
+        fn open_link(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn open_app(&self, name: &str) -> Result<String, String> {
+            Err(format!("No app called {name} is installed."))
+        }
+    }
+
+    fn verbs() -> Verbs {
+        Verbs::builtin(std::sync::Arc::new(Nowhere)).unwrap()
+    }
+
+    #[test]
+    fn verbs_become_tools_in_each_format() {
+        let verbs = verbs();
+        let claude = Provider::from_vars(vars(&[("ANTHROPIC_API_KEY", "k")])).unwrap();
+        let tool = &claude.tools(&verbs)[1];
+        assert_eq!(tool["name"], "open-link");
+        assert_eq!(tool["input_schema"]["required"], json!(["url"]));
+        assert_eq!(tool["eager_input_streaming"], true);
+        let local = Provider::from_vars(vars(&[
+            ("OPENAI_BASE_URL", "http://x"),
+            ("TRICE_MODEL", "m"),
+        ]))
+        .unwrap();
+        let tool = &local.tools(&verbs)[1];
+        assert_eq!(tool["function"]["name"], "open-link");
+        assert_eq!(tool["function"]["parameters"]["required"], json!(["url"]));
+    }
+
+    #[test]
+    fn a_call_runs_the_verb_and_reports_what_came_of_it() {
+        let verbs = verbs();
+        let call = |name: &str, input: &str| Call {
+            id: "1".into(),
+            name: name.into(),
+            input: input.into(),
+        };
+        let opened = act(
+            &verbs,
+            &call("open-link", r#"{"url":"https://example.com/x"}"#),
+        );
+        assert!(opened.done, "{}", opened.report);
+        assert_eq!(opened.report, "Opened example.com.");
+        let missing = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#));
+        assert_eq!(
+            (missing.done, missing.report.as_str()),
+            (false, "No app called Nope is installed.")
+        );
+        assert!(!act(&verbs, &call("format-disk", "{}")).done);
+    }
+
+    /// A model service on this machine that answers each request with the
+    /// next of `replies`, a status and a body, and hands back what it was
+    /// sent.
+    fn stand_in(replies: Vec<(u16, String)>) -> (Provider, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let (send, sent) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for ((status, body), stream) in replies.into_iter().zip(listener.incoming()) {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut request = vec![0; length];
+                reader.read_exact(&mut request).unwrap();
+                send.send(String::from_utf8(request).unwrap()).unwrap();
+                let kind = if status == 200 {
+                    "text/event-stream"
+                } else {
+                    "application/json"
+                };
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\nconnection: close\r\n\r\n"
+                );
+                stream
+                    .write_all(format!("{head}{body}").as_bytes())
+                    .unwrap();
+            }
+        });
+        let provider = Provider::OpenAi {
+            base,
+            key: None,
+            model: "stand-in".into(),
+        };
+        (provider, sent)
+    }
+
+    fn stream(chunks: &[Value]) -> String {
+        let mut body: String = chunks.iter().map(|c| format!("data: {c}\n\n")).collect();
+        body.push_str("data: [DONE]\n\n");
+        body
+    }
+
+    const QUESTION: Question = Question {
+        text: "Open example.com",
+        app: "Notepad",
+        title: "notes.txt",
+    };
+
+    #[test]
+    fn the_model_acts_then_answers_with_the_result_in_hand() {
+        let call = json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "open-link", "arguments": "{\"url\":\"https://example.com\"}"}}]}, "finish_reason": "tool_calls"}]});
+        let said = json!({"choices": [{"delta": {"content": "Opened it."}}]});
+        let (provider, sent) = stand_in(vec![(200, stream(&[call])), (200, stream(&[said]))]);
+        let verbs = verbs();
+        let mut shown = Vec::new();
+        let reply = provider
+            .answer(&QUESTION, Some(&verbs), |so_far| {
+                shown.push(so_far.to_owned())
+            })
+            .unwrap();
+        assert_eq!(reply.text, "Opened it.");
+        assert_eq!(shown, ["Opened it."]);
+        assert_eq!(reply.actions.len(), 1);
+        assert_eq!(reply.actions[0].report, "Opened example.com.");
+        assert!(reply.actions[0].done);
+
+        let first: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
+        assert_eq!(first["tools"].as_array().unwrap().len(), 2);
+        let second: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
+        let messages = second["messages"].as_array().unwrap();
+        assert_eq!(messages[2]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(
+            messages[3],
+            json!({"role": "tool", "tool_call_id": "call_1", "content": "Opened example.com."})
+        );
+    }
+
+    #[test]
+    fn a_model_without_tools_is_asked_again_without_them() {
+        let refused = r#"{"error":{"message":"stand-in does not support tools"}}"#;
+        let said = json!({"choices": [{"delta": {"content": "Here is how."}}]});
+        let (provider, sent) = stand_in(vec![(400, refused.into()), (200, stream(&[said]))]);
+        let verbs = verbs();
+        let reply = provider.answer(&QUESTION, Some(&verbs), |_| {}).unwrap();
+        assert_eq!(reply.text, "Here is how.");
+        assert!(reply.actions.is_empty());
+        let first: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
+        let second: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
+        assert!(first.get("tools").is_some() && second.get("tools").is_none());
+    }
+
+    #[test]
+    fn only_verbs_that_need_no_consent_run() {
+        assert_eq!(refusal(ActionClass::Reversible), None);
+        assert!(refusal(ActionClass::Shared).is_some());
+        assert!(refusal(ActionClass::Irreversible).is_some());
     }
 
     #[test]

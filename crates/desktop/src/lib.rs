@@ -135,6 +135,11 @@ pub fn focus_surface(window: &impl HasWindowHandle) -> bool {
     platform::take_focus(window)
 }
 
+/// Whether the surface has the keyboard.
+pub fn surface_focused(window: &impl HasWindowHandle) -> bool {
+    platform::has_focus(window)
+}
+
 /// Opens `url` in the user's browser. The caller makes sure it is a web
 /// address, since the system opens any address it has a handler for.
 pub fn open_link(url: &str) -> Result<(), String> {

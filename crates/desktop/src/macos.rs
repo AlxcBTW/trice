@@ -212,6 +212,10 @@ pub(crate) fn take_focus(window: &impl HasWindowHandle) -> bool {
     true
 }
 
+pub(crate) fn has_focus(window: &impl HasWindowHandle) -> bool {
+    ns_window(window).is_some_and(|window| window.isKeyWindow())
+}
+
 fn ns_window(window: &impl HasWindowHandle) -> Option<Retained<NSWindow>> {
     MainThreadMarker::new()?;
     match window.window_handle().ok()?.as_raw() {

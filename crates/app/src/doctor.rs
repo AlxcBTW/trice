@@ -3,17 +3,20 @@
 //! repair by itself.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use global_hotkey::GlobalHotKeyManager;
 use trice_core::Log;
+use trice_verbs::Verbs;
 use trice_voice::{
     Audio, MODEL_NAME, Microphone, Transcriber, default_microphone, missing_model_files,
 };
 
 use crate::answer::Provider;
 use crate::background::{self, State};
+use crate::gesture::Desktop;
 use crate::{Paths, Result, download_model, gesture};
 
 /// How long the microphone listens to the room.
@@ -78,6 +81,7 @@ pub fn run(paths: &Paths, fix: bool) -> Result {
     show("Microphone", microphone());
     show("Hotkey", hotkey(paths));
     show("Answers", answers(paths));
+    show("Verbs", verbs());
     show("Log", log(paths));
     show("Background", running(paths, fix && model_complete));
 
@@ -225,6 +229,20 @@ pub(crate) fn answers(paths: &Paths) -> Finding {
         Err(why) => Finding::broken(
             format!("{}: {why}", provider.model()),
             "Check the key, the address and the model with trice config.",
+        ),
+    }
+}
+
+/// Loads the verbs as Trice does at start, which opens nothing.
+fn verbs() -> Finding {
+    match Verbs::builtin(Arc::new(Desktop)) {
+        Ok(verbs) => {
+            let names: Vec<&str> = verbs.contracts().map(|c| c.name.as_str()).collect();
+            Finding::ok(names.join(", "))
+        }
+        Err(why) => Finding::broken(
+            format!("did not load: {why}"),
+            "This copy of Trice is damaged; install it again.",
         ),
     }
 }

@@ -278,9 +278,9 @@ mod tests {
     #[test]
     fn opening_a_link_goes_through_the_desktop() {
         let (verbs, desktop) = builtin();
-        let said = verbs.run("open-link", r#"{"url":"https://example.com/a?b=c"}"#);
-        assert_eq!(said.unwrap(), "Opened https://example.com/a?b=c.");
-        assert_eq!(desktop.asked(), ["link https://example.com/a?b=c"]);
+        let said = verbs.run("open-link", r#"{"url":"https://www.example.com/a?b=c"}"#);
+        assert_eq!(said.unwrap(), "Opened example.com.");
+        assert_eq!(desktop.asked(), ["link https://www.example.com/a?b=c"]);
     }
 
     #[test]

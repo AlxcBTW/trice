@@ -163,13 +163,24 @@ impl Island {
         }
     }
 
-    /// Hides the Island and makes it click-through again.
-    pub fn hide(&mut self) {
-        self.eval("island.show({kind: 'hidden'})");
+    /// Whether the Island has the keyboard.
+    pub fn has_keyboard(&self) -> bool {
+        trice_desktop::surface_focused(&self.window)
+    }
+
+    /// Makes the Island click-through again, as when the panel closes, and
+    /// leaves what it shows.
+    pub fn release(&mut self) {
         if self.interactive {
             trice_desktop::set_surface_interactive(&self.window, false);
             self.interactive = false;
         }
+    }
+
+    /// Hides the Island and makes it click-through again.
+    pub fn hide(&mut self) {
+        self.eval("island.show({kind: 'hidden'})");
+        self.release();
         if self.shown {
             trice_desktop::set_surface_shown(&self.window, false);
             self.shown = false;

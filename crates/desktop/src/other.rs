@@ -59,3 +59,7 @@ pub(crate) fn set_interactive(_: &impl HasWindowHandle, _: bool) {}
 pub(crate) fn take_focus(_: &impl HasWindowHandle) -> bool {
     false
 }
+
+pub(crate) fn has_focus(_: &impl HasWindowHandle) -> bool {
+    false
+}

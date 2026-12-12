@@ -5,23 +5,27 @@
 //! Notepad; edit it, press the key again, and the edit comes back as a
 //! reaction in the log. Asking: tap the key, type a question into the
 //! panel, and the answer, streamed by a stand-in model service, goes into
-//! Notepad on Enter.
+//! Notepad on Enter. Acting: ask for a page, and the stand-in model calls
+//! the verb that opens it, so the browser comes to fetch it.
 //!
-//! They press keys and take the foreground, so they run only where
-//! `TRICE_E2E_WAV` names the sentence: on a CI machine, never on a desktop
-//! someone is working at. They write to the user's Trice log.
+//! They press keys and take the foreground, and the last one ends the
+//! browsers, so they run only where `TRICE_E2E_WAV` names the sentence: on
+//! a CI machine, never on a desktop someone is working at. They write to
+//! the user's Trice log.
 #![cfg(windows)]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, mpsc};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-use trice_core::{Episode, Log, Outcome, Reaction};
+use serde_json::{Value, json};
+use trice_core::{Action, Episode, Log, Outcome, Reaction};
 use trice_desktop::{Field, Focus};
 
 /// Words the sentence in the WAV file contains.
@@ -33,6 +37,10 @@ static DESKTOP: Mutex<()> = Mutex::new(());
 /// The question typed into the panel, and the stand-in model's answer.
 const QUESTION: &str = "Reply that I send the report on Friday";
 const ANSWER: [&str; 3] = ["I'll send ", "the weekly report ", "on Friday."];
+
+/// What the user asks Trice to do, and the page the stand-in model opens.
+const ACT: &str = "Open my test page";
+const PAGE: &str = "/opened";
 
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
@@ -79,7 +87,8 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
     );
     keys.key(Key::Escape, Direction::Click).unwrap();
 
-    let episode = last_inserted().expect("the gesture was logged");
+    let episode =
+        last(|e| matches!(e.outcome, Outcome::Inserted(_))).expect("the gesture was logged");
     assert_eq!(episode.app.as_deref(), Some("Notepad"));
     assert!(!episode.asked);
     match &episode.reaction {
@@ -98,7 +107,8 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
 fn a_question_is_answered_and_the_answer_goes_into_notepad() {
     let Some(wav) = wav() else { return };
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
-    let (address, requests) = model_service(&ANSWER);
+    let (address, requests) =
+        model_service(|_, _| ANSWER.iter().map(|piece| said_piece(piece)).collect());
     let (notepad, field) = notepad();
     let model = [
         ("OPENAI_BASE_URL", address.as_str()),
@@ -136,13 +146,98 @@ fn a_question_is_answered_and_the_answer_goes_into_notepad() {
     .unwrap_or_else(|| panic!("the answer never showed up in Notepad: {:?}", field.text()));
     said(&lines, &["inserted the answer"], Duration::from_secs(10));
 
-    let episode = last_inserted().expect("the question was logged");
+    let episode =
+        last(|e| matches!(e.outcome, Outcome::Inserted(_))).expect("the question was logged");
     assert!(episode.asked);
     assert_eq!(episode.text, QUESTION);
     assert_eq!(episode.app.as_deref(), Some("Notepad"));
     assert_eq!(episode.outcome, Outcome::Inserted(answer));
     assert!(requests.try_recv().is_err(), "the question was asked twice");
     drop((trice, notepad));
+}
+
+#[test]
+#[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // First the model calls open-link on a page the stand-in serves, then,
+    // with the result in hand, it says so.
+    let (address, requests) = model_service(|root, turn| match turn {
+        0 => {
+            let input = json!({"url": format!("{root}{PAGE}")}).to_string();
+            vec![
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "open-link", "arguments": ""}}]}}]}),
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": input}}]}}]}),
+                json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+            ]
+        }
+        _ => vec![said_piece("Opened your test page.")],
+    });
+    let root = address.trim_end_matches("/v1").to_owned();
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    keys.text(ACT).unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+
+    // The browser fetches the page, and the model hears what came of it.
+    let mut chats = Vec::new();
+    let mut fetched = false;
+    while chats.len() < 2 || !fetched {
+        match requests.recv_timeout(Duration::from_secs(60)) {
+            Ok(request) if request == format!("GET {PAGE}") => fetched = true,
+            Ok(request) => chats.push(request),
+            Err(_) => panic!("after {} model requests, fetched: {fetched}", chats.len()),
+        }
+    }
+    let report = format!("Opened {}.", root.trim_start_matches("http://"));
+    assert!(
+        chats[0].contains(ACT) && chats[0].contains("\"open-link\""),
+        "{}",
+        chats[0]
+    );
+    assert!(
+        chats[1].contains("\"tool_call_id\":\"call_1\""),
+        "{}",
+        chats[1]
+    );
+    assert!(chats[1].contains(&report), "{}", chats[1]);
+    said(&lines, &[&report], Duration::from_secs(10));
+
+    let episode = last(|e| e.outcome == Outcome::Acted).expect("the action was logged");
+    assert!(episode.asked);
+    assert_eq!(episode.text, ACT);
+    assert_eq!(episode.app.as_deref(), Some("Notepad"));
+    let input = json!({"url": format!("{root}{PAGE}")}).to_string();
+    assert_eq!(
+        episode.actions,
+        [Action {
+            verb: "open-link".into(),
+            input,
+            report,
+            done: true,
+        }]
+    );
+    assert!(requests.try_recv().is_err(), "the model was asked again");
+    drop((trice, notepad));
+    // The browser would take the keyboard from the next test.
+    for browser in ["msedge.exe", "chrome.exe", "firefox.exe"] {
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/IM", browser])
+            .output();
+    }
 }
 
 /// The sentence to replay, or `None` on a desktop someone works at.
@@ -198,33 +293,51 @@ fn trice(wav: &PathBuf, vars: &[(&str, &str)], field: &Field) -> (Running, mpsc:
     (trice, lines)
 }
 
-/// The latest episode in the log whose text landed.
-fn last_inserted() -> Option<Episode> {
+/// The latest episode in the log that `wanted` picks.
+fn last(wanted: impl Fn(&Episode) -> bool) -> Option<Episode> {
     let log = dirs::data_dir()?.join("Trice").join("log.jsonl");
     Log::read(&log)
         .expect("the log reads")
         .into_iter()
         .rev()
-        .find(|e| matches!(e.outcome, Outcome::Inserted(_)))
+        .find(|e| wanted(e))
 }
 
+/// One piece of streamed answer text, as an OpenAI-style chunk.
+fn said_piece(text: &str) -> Value {
+    json!({"choices": [{"delta": {"content": text}}]})
+}
+
+/// What the stand-in model streams for a chat request: given the
+/// service's own address and which request this is, counted from 0.
+type Script = fn(&str, usize) -> Vec<Value>;
+
 /// A stand-in for an OpenAI-style model service on this machine: it offers
-/// one model and streams `answer` in pieces. Returns its address and the
-/// body of every chat request, sent once its answer is complete.
-fn model_service(answer: &'static [&'static str]) -> (String, mpsc::Receiver<String>) {
+/// one model and streams what `script` says, and serves a page at
+/// `PAGE`. Returns its address and, as they finish, the body of every chat
+/// request and `GET /opened` for every fetch of the page.
+fn model_service(script: Script) -> (String, mpsc::Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
-    let address = format!("http://{}/v1", listener.local_addr().unwrap());
+    let root = format!("http://{}", listener.local_addr().unwrap());
+    let address = format!("{root}/v1");
     let (send, requests) = mpsc::channel();
+    let chats = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
-            let send = send.clone();
-            thread::spawn(move || serve(stream, answer, &send));
+            let (send, chats, root) = (send.clone(), Arc::clone(&chats), root.clone());
+            thread::spawn(move || serve(stream, &root, script, &chats, &send));
         }
     });
     (address, requests)
 }
 
-fn serve(mut stream: TcpStream, answer: &[&str], requests: &mpsc::Sender<String>) {
+fn serve(
+    mut stream: TcpStream,
+    root: &str,
+    script: Script,
+    chats: &AtomicUsize,
+    requests: &mpsc::Sender<String>,
+) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut start = String::new();
     reader.read_line(&mut start).unwrap();
@@ -251,8 +364,7 @@ fn serve(mut stream: TcpStream, answer: &[&str], requests: &mpsc::Sender<String>
         let _ = write!(stream, "{}{list}", head("application/json"));
     } else if start.starts_with("POST /v1/chat/completions") {
         let _ = write!(stream, "{}", head("text/event-stream"));
-        for piece in answer {
-            let chunk = serde_json::json!({"choices": [{"delta": {"content": piece}}]});
+        for chunk in script(root, chats.fetch_add(1, Ordering::SeqCst)) {
             let _ = write!(stream, "data: {chunk}\n\n");
             let _ = stream.flush();
             thread::sleep(Duration::from_millis(100));
@@ -260,6 +372,10 @@ fn serve(mut stream: TcpStream, answer: &[&str], requests: &mpsc::Sender<String>
         let _ = write!(stream, "data: [DONE]\n\n");
         let _ = stream.flush();
         let _ = requests.send(String::from_utf8_lossy(&body).into_owned());
+    } else if start.starts_with(&format!("GET {PAGE} ")) {
+        let page = "<!doctype html><title>Opened</title><p>Opened by Trice.";
+        let _ = write!(stream, "{}{page}", head("text/html"));
+        let _ = requests.send(format!("GET {PAGE}"));
     } else {
         let _ = write!(
             stream,
