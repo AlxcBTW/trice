@@ -1,0 +1,50 @@
+name: bench
+
+# Trice with a real model on the in-house tasks (docs/benchmark.md). It
+# asks a paid model, so it runs only when started by hand, with the key for
+# that model stored as a repository secret.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: The model to ask, such as claude-opus-5-5
+        required: true
+        default: claude-opus-5-5
+      runs:
+        description: How often each task runs
+        required: true
+        default: "3"
+      base_url:
+        description: Address of an OpenAI-style service; empty for Claude or OpenAI itself
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bench
+      - name: Run the tasks
+        env:
+          TRICE_BENCH: ${{ github.workspace }}\bench.jsonl
+          TRICE_BENCH_RUNS: ${{ inputs.runs }}
+          TRICE_MODEL: ${{ inputs.model }}
+          ANTHROPIC_API_KEY: ${{ startsWith(inputs.model, 'claude') && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ !startsWith(inputs.model, 'claude') && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_BASE_URL: ${{ inputs.base_url }}
+        run: cargo test --release --locked -p trice --test bench -- --ignored --nocapture
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-${{ inputs.model }}
+          path: bench.jsonl
