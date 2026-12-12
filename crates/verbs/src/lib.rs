@@ -249,18 +249,34 @@ impl Verbs {
         // A verb's error goes to the model, which a backtrace would not help.
         config.consume_fuel(true).wasm_backtrace_max_frames(None);
         let engine = Engine::new(&config).map_err(|e| e.to_string())?;
-        let mut verbs: Vec<Verb> = Vec::with_capacity(sources.len());
-        for (contract, wasm) in sources {
+        let mut contracts: Vec<Contract> = Vec::with_capacity(sources.len());
+        for (contract, _) in sources {
             let contract: Contract =
                 serde_json::from_str(contract).map_err(|e| format!("a verb contract: {e}"))?;
             if let Some(fault) = contract.fault() {
                 return Err(fault);
             }
             let name = &contract.name;
-            if verbs.iter().any(|v| v.contract.name == *name) {
+            if contracts.iter().any(|c| c.name == *name) {
                 return Err(format!("two verbs are called {name}"));
             }
-            let ready = prepare(&engine, wasm).map_err(|e| format!("verb {name}: {e}"))?;
+            contracts.push(contract);
+        }
+        // Compiling is most of the time Trice takes to start, and each verb
+        // compiles on its own, so they compile side by side.
+        let compiled: Vec<_> = std::thread::scope(|scope| {
+            let compiling: Vec<_> = sources
+                .iter()
+                .map(|(_, wasm)| scope.spawn(|| prepare(&engine, wasm)))
+                .collect();
+            compiling.into_iter().map(|c| c.join()).collect()
+        });
+        let mut verbs: Vec<Verb> = Vec::with_capacity(sources.len());
+        for (contract, ready) in contracts.into_iter().zip(compiled) {
+            let name = &contract.name;
+            let ready = ready
+                .map_err(|_| format!("verb {name}: the compiler failed"))?
+                .map_err(|e| format!("verb {name}: {e}"))?;
             verbs.push(Verb { contract, ready });
         }
         for verb in &verbs {
