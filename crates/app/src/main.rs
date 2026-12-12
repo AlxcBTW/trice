@@ -23,6 +23,7 @@ mod onboard;
 mod reaction;
 mod reminders;
 mod request;
+mod routines;
 mod settings;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -39,6 +40,7 @@ usage: trice [command]
   doctor       check everything Trice needs; --fix repairs what it can
   config       show the settings; config set NAME [VALUE], config unset NAME
   uninstall    stop Trice and no longer start it at login
+  routines     list the routines Trice keeps and when each runs next
   report       summarise the local log
   transcribe   time speech recognition on a .wav file
   run          run Trice in this terminal instead of the background";
@@ -57,6 +59,8 @@ pub struct Paths {
     settings: PathBuf,
     /// Reminders that wait.
     reminders: PathBuf,
+    /// Routines that are kept.
+    routines: PathBuf,
 }
 
 impl Paths {
@@ -69,6 +73,7 @@ impl Paths {
             failure: root.join("failure.txt"),
             settings: root.join("settings.json"),
             reminders: root.join("reminders.json"),
+            routines: root.join("routines.json"),
         }
     }
 }
@@ -95,6 +100,7 @@ fn main() -> ExitCode {
         ["do", words @ ..] if !words.is_empty() => {
             request::run(&paths, &words.join(" ")).map_err(Into::into)
         }
+        ["routines"] => routines(&paths),
         ["report"] => report(&paths),
         ["transcribe", file] => transcribe(&paths, Path::new(file)),
         [command] if *command == background::RUN => run(&paths),
@@ -274,7 +280,37 @@ fn report(paths: &Paths) -> Result {
             );
         }
     }
+    routines(paths)?;
     println!("Log: {}", paths.log.display());
+    Ok(())
+}
+
+/// Lists the routines, each with when it runs next.
+fn routines(paths: &Paths) -> Result {
+    let kept = routines::load(&paths.routines)?;
+    if kept.is_empty() {
+        println!(
+            "Routines: none. Say what should repeat, such as \"every weekday at 8, tell me \
+             what is in my calendar\"."
+        );
+        return Ok(());
+    }
+    let zone = jiff::tz::TimeZone::system();
+    println!("Routines:");
+    for routine in &kept {
+        let next = match routine.next(&zone) {
+            Some(next) => next
+                .to_zoned_datetime(zone.clone())
+                .strftime("%a %Y-%m-%d %H:%M")
+                .to_string(),
+            None => "never".into(),
+        };
+        println!(
+            "  \u{201c}{}\u{201d}, {}; next {next}",
+            routine.request,
+            routine.schedule.words()
+        );
+    }
     Ok(())
 }
 

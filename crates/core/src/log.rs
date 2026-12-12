@@ -119,6 +119,7 @@ mod tests {
             outcome,
             actions: Vec::new(),
             by_convention: false,
+            by_routine: false,
             reaction: None,
             check: None,
             tokens: crate::Tokens::default(),

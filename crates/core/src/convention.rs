@@ -211,7 +211,10 @@ fn acting<'a>(recent: impl Iterator<Item = &'a Episode>) -> Vec<ActionConvention
     // What a convention did is no evidence for one, or it would never
     // expire; what it failed to do rules it out, so the model answers again.
     let mut asks: BTreeMap<String, Vec<&Episode>> = BTreeMap::new();
-    for e in recent.filter(|e| e.asked && (!e.by_convention || done(e).is_none())) {
+    // A routine repeats the same words on a clock, not because the user
+    // says them, so it is no evidence for what the words mean.
+    for e in recent.filter(|e| e.asked && !e.by_routine && (!e.by_convention || done(e).is_none()))
+    {
         let words = ask_words(&e.text);
         if !words.is_empty() {
             asks.entry(words).or_default().push(e);
@@ -383,6 +386,7 @@ mod tests {
             outcome: Outcome::Inserted(said.into()),
             actions: Vec::new(),
             by_convention: false,
+            by_routine: false,
             reaction: Some(reaction),
             check: None,
             tokens: crate::Tokens::default(),
@@ -573,6 +577,18 @@ mod tests {
         }
         let alike = Conventions::learn(&alike(), NOW);
         assert_eq!(runs(&alike, "next song").map(|r| r.len()), Some(1));
+    }
+
+    #[test]
+    fn what_a_routine_ran_teaches_nothing() {
+        let mut episodes = vec![
+            acted("Code", "next song", &NEXT, 3),
+            acted("Chrome", "next song", &NEXT, 2),
+        ];
+        for episode in &mut episodes {
+            episode.by_routine = true;
+        }
+        assert_eq!(runs(&Conventions::learn(&episodes, NOW), "next song"), None);
     }
 
     #[test]

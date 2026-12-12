@@ -1520,6 +1520,18 @@ mod tests {
             Ok(false)
         }
 
+        fn repeat(&self, _: &str, _: &trice_verbs::Schedule) -> Result<jiff::Timestamp, String> {
+            Ok(jiff::Timestamp::now())
+        }
+
+        fn stop_repeating(&self, about: &str) -> Result<(String, trice_verbs::Schedule), String> {
+            Err(format!("No routine is about {about}."))
+        }
+
+        fn take_back_routine(&self, _: &str, _: &trice_verbs::Schedule) -> Result<bool, String> {
+            Ok(false)
+        }
+
         fn trash(&self) -> Result<trice_verbs::Trash, String> {
             Ok(trice_verbs::Trash {
                 name: "Recycle Bin",

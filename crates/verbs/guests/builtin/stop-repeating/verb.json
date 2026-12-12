@@ -1,0 +1,15 @@
+{
+  "name": "stop-repeating",
+  "does": "Stops a routine, so Trice no longer does its request at the times it had. Use it when the user asks to stop, cancel or delete something that repeats.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "about": { "type": "string", "description": "Words from the routine's request, such as \"calendar\". If they fit no routine, or several, nothing is stopped and the answer lists what is kept, so you can name the one meant" }
+    },
+    "required": ["about"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["stop-repeating"],
+  "inverse": "repeat"
+}

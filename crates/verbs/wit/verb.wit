@@ -40,6 +40,38 @@ interface desktop {
     /// returns what it was and when.
     forget-reminder: func(about: string) -> result<string, string>;
 
+    /// A day of the week.
+    enum day {
+        monday,
+        tuesday,
+        wednesday,
+        thursday,
+        friday,
+        saturday,
+        sunday,
+    }
+
+    /// A time of day, such as 08:00, on these days; every day if none.
+    record daily-at {
+        time: string,
+        days: list<day>,
+    }
+
+    /// When a routine runs: at a time of day, or every so many minutes.
+    variant repeating {
+        at(daily-at),
+        every(u32),
+    }
+
+    /// Keeps the user's `request`, in their words, to be done again at the
+    /// times `when` names, and returns when it repeats and runs next, in
+    /// words.
+    repeat: func(request: string, when: repeating) -> result<string, string>;
+
+    /// Drops the routine whose request matches `about` best, and returns
+    /// what it was and when it repeated.
+    stop-repeating: func(about: string) -> result<string, string>;
+
     /// Empties the trash for good, once the user has said yes to what
     /// Trice tells them will be deleted, and returns what was.
     empty-trash: func() -> result<string, string>;

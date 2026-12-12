@@ -187,7 +187,7 @@ fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
 
 /// The words of `text`, in lower case, that can name something: two
 /// letters or more, so "Bo" counts and "a" does not.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| word.chars().count() >= 2)
@@ -234,7 +234,7 @@ fn read(path: &Path) -> Vec<Reminder> {
 
 /// Writes `waiting` to `path` through a file beside it, on the disk before
 /// it takes the place of the old one, so a crash never leaves half a list.
-fn write(path: &Path, waiting: &[Reminder]) -> std::io::Result<()> {
+pub(crate) fn write<T: Serialize>(path: &Path, waiting: &[T]) -> std::io::Result<()> {
     let json = serde_json::to_string_pretty(waiting).map_err(std::io::Error::other)?;
     let draft = path.with_extension("json.new");
     let mut file = std::fs::File::create(&draft)?;

@@ -254,6 +254,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "repeat"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "run-command"
 version = "0.0.0"
 dependencies = [
@@ -309,6 +318,15 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "stop-repeating"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
 ]
 
 [[package]]

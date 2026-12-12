@@ -514,6 +514,7 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
                 done: true,
             }],
             by_convention: false,
+            by_routine: false,
             reaction: None,
             check: None,
             tokens: trice_core::Tokens::default(),
@@ -706,6 +707,55 @@ fn a_reminder_comes_back_when_it_is_due() {
     assert_eq!(episode.actions[0].verb, "remind");
     assert!(episode.actions[0].done);
     drop((trice, notepad));
+}
+
+#[test]
+#[ignore = "writes the user's routines and log; CI runs it with TRICE_E2E_WAV set"]
+fn a_routine_that_came_due_while_trice_was_off_runs_once_at_start() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // A routine every 15 minutes, last run 16 minutes ago: it was due one
+    // minute ago, within the hour, so it runs once as Trice starts. A
+    // second, 3 hours late, is skipped.
+    let file = dirs::data_dir()
+        .unwrap()
+        .join("Trice")
+        .join("routines.json");
+    let now = jiff::Timestamp::now().as_millisecond();
+    let routines = json!([
+        {"request": "Say hello to the routine", "schedule": {"kind": "every", "minutes": 15}, "since_ms": now - 16 * 60_000},
+        {"request": "Say hello too late", "schedule": {"kind": "every", "minutes": 15}, "since_ms": now - 180 * 60_000 - 14 * 60_000}
+    ]);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, routines.to_string()).unwrap();
+    let (address, requests) = model_service(|_, _, _| vec![said_piece("Hello from the routine.")]);
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+
+    let asked = requests
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the routine never reached the model");
+    assert!(asked.contains("Say hello to the routine"), "{asked}");
+    assert!(asked.contains("App: a routine"), "{asked}");
+    said(
+        &lines,
+        &["routine: Say hello to the routine"],
+        Duration::from_secs(30),
+    );
+    let episode = wait(Duration::from_secs(30), || last(|e| e.by_routine)).expect("it was logged");
+    assert_eq!(episode.text, "Say hello to the routine");
+    assert_eq!(
+        episode.outcome,
+        Outcome::Answered("Hello from the routine.".into())
+    );
+    // The late one never asked the model, and the first did not run again.
+    assert!(requests.recv_timeout(Duration::from_secs(2)).is_err());
+    drop((trice, notepad));
+    let _ = std::fs::remove_file(&file);
 }
 
 #[test]
