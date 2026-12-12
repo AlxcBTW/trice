@@ -88,6 +88,57 @@ impl std::ops::AddAssign for Tokens {
     }
 }
 
+/// Where the time of an episode's request went, summed over its model
+/// calls, in milliseconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pace {
+    /// Model calls of the run itself, the check's not counted.
+    pub turns: u32,
+    /// Time from sending a call to its first event, summed.
+    pub first_event_ms: u64,
+    /// Time from sending a call to its first words or named verb, summed.
+    pub first_token_ms: u64,
+    /// Time from sending a call to its last event, summed. A verb that
+    /// ran while the call still streamed is not counted here.
+    pub model_ms: u64,
+    /// Time the verbs took to run, those started while a call still
+    /// streamed included.
+    pub tools_ms: u64,
+    /// Time of the check, its own model calls and looks together.
+    #[serde(default)]
+    pub check_ms: u64,
+    /// Tokens the model calls wrote to the service's cache.
+    #[serde(default)]
+    pub cache_written: u64,
+    /// Times Trice told the model it was repeating itself or stuck.
+    #[serde(default)]
+    pub nudges: u32,
+    /// Progress notes Trice added to a long run.
+    #[serde(default)]
+    pub notes: u32,
+}
+
+impl Pace {
+    /// Whether no model was asked.
+    pub fn is_empty(&self) -> bool {
+        self.turns == 0
+    }
+}
+
+impl std::ops::AddAssign for Pace {
+    fn add_assign(&mut self, more: Self) {
+        self.turns += more.turns;
+        self.first_event_ms += more.first_event_ms;
+        self.first_token_ms += more.first_token_ms;
+        self.model_ms += more.model_ms;
+        self.tools_ms += more.tools_ms;
+        self.check_ms += more.check_ms;
+        self.cache_written += more.cache_written;
+        self.nudges += more.nudges;
+        self.notes += more.notes;
+    }
+}
+
 /// One gesture from key press to outcome, plus the user's reaction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Episode {
@@ -122,6 +173,9 @@ pub struct Episode {
     /// What the model read and wrote for the episode.
     #[serde(default, skip_serializing_if = "Tokens::is_empty")]
     pub tokens: Tokens,
+    /// Where the time of the request went.
+    #[serde(default, skip_serializing_if = "Pace::is_empty")]
+    pub pace: Pace,
 }
 
 impl Episode {

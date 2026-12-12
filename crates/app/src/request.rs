@@ -24,7 +24,7 @@ const FROM: &str = "Trice's command line";
 /// What the main thread, which types, is sent while the request runs.
 enum Message {
     Chore(Chore),
-    Done(Reply, bool),
+    Done(Box<Reply>, bool),
 }
 
 /// Does what `text` asks, and says whether it was done.
@@ -71,7 +71,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
                 || reply.actions.iter().any(|action| {
                     action.done && verbs.contract(&action.verb).is_some_and(Contract::acts)
                 });
-            let _ = send.send(Message::Done(reply, acted));
+            let _ = send.send(Message::Done(Box::new(reply), acted));
         })
         .map_err(|e| format!("the answer could not start: {e}"))?;
     // Keys go out from this thread, which on macOS has to be the main one.
@@ -79,7 +79,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
     let (reply, acted) = loop {
         match messages.recv() {
             Ok(Message::Chore(chore)) => chore_for(&mut inserter, chore),
-            Ok(Message::Done(reply, acted)) => break (reply, acted),
+            Ok(Message::Done(reply, acted)) => break (*reply, acted),
             Err(_) => return Err("Trice stopped before it was done.".into()),
         }
     };
@@ -118,6 +118,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         reaction: None,
         check: reply.check,
         tokens: reply.tokens,
+        pace: reply.pace,
     };
     if let Err(e) = log.append(&episode) {
         eprintln!("trice: the log could not be written: {e}");

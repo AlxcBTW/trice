@@ -40,6 +40,14 @@ _Avoid_: feedback, rating
 What an accepted intent cost the user, in words, seconds and corrections.
 _Avoid_: latency, cost
 
+**Pace**:
+Where the time of one request went: the model's calls up to their first words and in all, the verbs, and the check. It is kept with the episode and summarised by `trice report`.
+_Avoid_: latency, performance, profile
+
+**Note**:
+Words Trice itself adds to a run for the model, never in place of what is already there: that it repeats itself or makes no headway, or how a long run stands. It holds no words a verb read from an app or a page.
+_Avoid_: hint, reminder (a Reminder is for the user), summary
+
 ## Capabilities
 
 **Verb**:
