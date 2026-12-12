@@ -35,6 +35,60 @@ pub enum Origin {
     Convention,
 }
 
+/// How much Trice does on its own, as the user set it (ADR 0018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Autonomy {
+    /// Trice reads and answers, and changes nothing.
+    LookOnly,
+    /// Trice asks before anything that reaches other people or cannot be
+    /// undone.
+    #[default]
+    AskFirst,
+    /// Trice also sends and shares on its own, and asks only before what
+    /// cannot be undone.
+    Autopilot,
+}
+
+impl Autonomy {
+    /// Every autonomy, by the name the user sets it with.
+    pub const ALL: [(&str, Self); 3] = [
+        ("look", Self::LookOnly),
+        ("ask", Self::AskFirst),
+        ("autopilot", Self::Autopilot),
+    ];
+
+    /// The autonomy called `name`, such as "autopilot".
+    pub fn named(name: &str) -> Option<Self> {
+        let name = name.trim().to_lowercase();
+        Self::ALL
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, autonomy)| *autonomy)
+    }
+
+    /// The name the user sets it with.
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(_, autonomy)| *autonomy == self)
+            .map_or("ask", |(name, _)| name)
+    }
+
+    /// Whether Trice may change anything at all.
+    pub fn acts(self) -> bool {
+        self != Self::LookOnly
+    }
+
+    /// Whether an effect of `class` waits for the user's yes.
+    pub fn asks(self, class: ActionClass) -> bool {
+        match class {
+            ActionClass::Reversible => false,
+            ActionClass::Shared => self != Self::Autopilot,
+            ActionClass::Irreversible => true,
+        }
+    }
+}
+
 /// What has to happen before a verb may run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
@@ -65,6 +119,21 @@ pub fn gate(class: ActionClass, origin: Origin) -> Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autonomy_decides_who_answers_never_whether_the_irreversible_asks() {
+        assert_eq!(Autonomy::named(" Autopilot "), Some(Autonomy::Autopilot));
+        assert_eq!(Autonomy::named("yolo"), None);
+        assert_eq!(Autonomy::LookOnly.name(), "look");
+        assert_eq!(Autonomy::default(), Autonomy::AskFirst);
+        assert!(!Autonomy::LookOnly.acts());
+        for (_, autonomy) in Autonomy::ALL {
+            assert!(!autonomy.asks(ActionClass::Reversible));
+            assert!(autonomy.asks(ActionClass::Irreversible));
+        }
+        assert!(Autonomy::AskFirst.asks(ActionClass::Shared));
+        assert!(!Autonomy::Autopilot.asks(ActionClass::Shared));
+    }
 
     #[test]
     fn reversible_runs_whatever_the_origin() {

@@ -11,13 +11,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use trice_core::Autonomy;
+
 use crate::Paths;
 
 /// Settings kept in the keychain.
 const SECRETS: [&str; 2] = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
 
 /// Every setting, with what it does.
-pub const ALL: [(&str, &str); 5] = [
+pub const ALL: [(&str, &str); 6] = [
     (
         "ANTHROPIC_API_KEY",
         "Claude API key; answers come from Claude",
@@ -32,7 +34,26 @@ pub const ALL: [(&str, &str); 5] = [
     ),
     ("TRICE_MODEL", "the model to ask"),
     ("TRICE_HOTKEY", "the gesture key, such as ctrl+alt+space"),
+    (
+        "TRICE_AUTONOMY",
+        "how much Trice does on its own: look, ask (the default) or autopilot",
+    ),
 ];
+
+/// What `TRICE_AUTONOMY` must be.
+const AUTONOMIES: &str = "look (Trice changes nothing), ask (it asks before \
+    anything that reaches others or cannot be undone) or autopilot (it asks only \
+    before what cannot be undone)";
+
+/// How much Trice does on its own: what `TRICE_AUTONOMY` says, asking
+/// first where it says nothing. The error says what it must be instead.
+pub fn autonomy(paths: &Paths) -> Result<Autonomy, String> {
+    match get(paths, "TRICE_AUTONOMY") {
+        None => Ok(Autonomy::default()),
+        Some(name) => Autonomy::named(&name)
+            .ok_or_else(|| format!("TRICE_AUTONOMY {name:?} must be {AUTONOMIES}")),
+    }
+}
 
 /// The keychain service Trice's keys are stored under.
 const KEYCHAIN: &str = "Trice";
@@ -72,6 +93,9 @@ pub fn set(paths: &Paths, name: &str, value: &str) -> Result<(), String> {
         ));
     }
     let value = value.trim();
+    if name == "TRICE_AUTONOMY" && !value.is_empty() && Autonomy::named(value).is_none() {
+        return Err(format!("TRICE_AUTONOMY must be {AUTONOMIES}"));
+    }
     if SECRETS.contains(&name) {
         let entry = keychain(name).ok_or("the system keychain cannot be used")?;
         let saved = match value.is_empty() {
@@ -152,6 +176,19 @@ mod tests {
         let paths = Paths::in_folder(Path::new("unused"));
         let error = set(&paths, "TRICE_COLOR", "blue").unwrap_err();
         assert!(error.contains("TRICE_HOTKEY"));
+    }
+
+    #[test]
+    fn autonomy_is_saved_only_by_one_of_its_names() {
+        let folder = std::env::temp_dir().join(format!("trice-autonomy-{}", std::process::id()));
+        let paths = Paths::in_folder(&folder);
+        let _ = fs::remove_dir_all(&folder);
+        assert_eq!(autonomy(&paths), Ok(Autonomy::AskFirst));
+        let refused = set(&paths, "TRICE_AUTONOMY", "everything").unwrap_err();
+        assert!(refused.contains("autopilot"), "{refused}");
+        set(&paths, "TRICE_AUTONOMY", "Autopilot").unwrap();
+        assert_eq!(autonomy(&paths), Ok(Autonomy::Autopilot));
+        let _ = fs::remove_dir_all(&folder);
     }
 
     #[test]

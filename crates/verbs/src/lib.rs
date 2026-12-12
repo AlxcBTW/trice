@@ -224,6 +224,9 @@ pub struct Consent {
     pub consequence: String,
     /// The words on the button that gives consent: "Empty Recycle Bin".
     pub act: String,
+    /// How far the effect reaches, which decides whether the user is asked
+    /// at all.
+    pub class: ActionClass,
 }
 
 /// Asks the user for consent and says whether they gave it.
@@ -764,6 +767,21 @@ impl Verbs {
         })
     }
 
+    /// The same verbs without those that act: only what finds something
+    /// out, for a Trice set to look only.
+    pub fn finding_out(&self) -> Self {
+        Self {
+            engine: self.engine.clone(),
+            desktop: Arc::clone(&self.desktop),
+            verbs: self
+                .verbs
+                .iter()
+                .filter(|verb| !verb.contract.acts())
+                .cloned()
+                .collect(),
+        }
+    }
+
     /// The contracts of all verbs, for the model to choose from.
     pub fn contracts(&self) -> impl Iterator<Item = &Contract> {
         self.verbs.iter().map(|v| &v.contract)
@@ -1088,6 +1106,7 @@ impl Run {
             question: format!("{} in {app}?", capitalise(doing)),
             consequence,
             act: act.into(),
+            class: reach.class(),
         };
         if (self.ask)(&consent) {
             Ok(())
@@ -1269,6 +1288,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             question: format!("Empty the {name}?"),
             consequence: format!("{contents} will be deleted for good."),
             act: format!("Empty {name}"),
+            class: ActionClass::Irreversible,
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -2275,6 +2295,12 @@ mod tests {
         );
         let look = verbs.contract("look-at-app").unwrap();
         assert!(!look.acts() && look.class == ActionClass::Reversible);
+        let looking: Vec<String> = verbs
+            .finding_out()
+            .contracts()
+            .map(|c| c.name.clone())
+            .collect();
+        assert_eq!(looking, ["clock", "exchange", "look-at-app", "weather"]);
     }
 
     #[test]
@@ -2317,6 +2343,7 @@ mod tests {
                 consequence: "This may send, share, post or buy something in Outlook in your name."
                     .into(),
                 act: "Click Send".into(),
+                class: ActionClass::Shared,
             }
         );
         assert_eq!(
@@ -2470,6 +2497,7 @@ mod tests {
                 question: "Empty the Recycle Bin?".into(),
                 consequence: "23 items (1.2 GB) will be deleted for good.".into(),
                 act: "Empty Recycle Bin".into(),
+                class: ActionClass::Irreversible,
             }
         );
         assert_eq!(

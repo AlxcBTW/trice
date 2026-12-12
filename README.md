@@ -51,6 +51,7 @@ Every gesture needs a model. Onboarding asks for a Claude API key and keeps it i
 | `OPENAI_BASE_URL` | address of such a service, such as Ollama at `http://localhost:11434/v1` |
 | `TRICE_MODEL` | the model to ask; needed for OpenAI-style services |
 | `TRICE_HOTKEY` | the gesture key, for example `ctrl+alt+space` |
+| `TRICE_AUTONOMY` | how much Trice does on its own: `look` changes nothing and says what it would do, `ask` (the default) asks before anything that reaches other people or cannot be undone, `autopilot` sends and shares on its own and still asks before what cannot be undone |
 
 An environment variable of the same name overrides a saved setting. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
 

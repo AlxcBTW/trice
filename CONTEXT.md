@@ -90,6 +90,10 @@ _Avoid_: screenshot, snapshot, tree, DOM
 How far clicking a control or pressing keys in an app may go beyond the user, judged by Trice from the control's own name: it stays with the user, reaches other people, or changes something for good.
 _Avoid_: risk, impact, severity
 
+**Autonomy**:
+How much Trice does on its own, as the user set it: look only, ask first, or autopilot. It changes who answers a question for consent and how often, never whether an effect that cannot be undone asks.
+_Avoid_: mode, permission level, trust level
+
 **Registry**:
 The open index where verbs are published with their contracts and replay cases.
 _Avoid_: marketplace, store, hub

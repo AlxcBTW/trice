@@ -19,7 +19,9 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::Look;
-use trice_core::{Action, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, gate};
+use trice_core::{
+    Action, Autonomy, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, gate,
+};
 use trice_desktop::{Focus, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
@@ -147,6 +149,7 @@ pub fn run(paths: &Paths) -> Result {
         conventions,
         learning: 0,
         log_path: paths.log.clone(),
+        paths: paths.clone(),
         microphone: Microphone::new(),
         inserter: Inserter::new()?,
         transcriber: spawn_transcriber(paths, proxy.clone()),
@@ -172,6 +175,10 @@ pub fn run(paths: &Paths) -> Result {
         gesture.conventions.iter().count(),
         gesture.conventions.actions().count()
     );
+    match settings::autonomy(paths) {
+        Ok(autonomy) => println!("Autonomy: {}", autonomy.name()),
+        Err(why) => eprintln!("trice: {why}; Trice asks first"),
+    }
     match &gesture.provider {
         Ok(provider) => println!("Model: {}", provider.model()),
         Err(unset) => println!("Model: none. {}", unset.text),
@@ -390,6 +397,8 @@ struct Gesture {
     /// How many times the conventions were learned again since start.
     learning: u64,
     log_path: PathBuf,
+    /// Where Trice keeps its settings, read again for every question.
+    paths: Paths,
     transcriber: mpsc::Sender<Job>,
     proxy: EventLoopProxy<Event>,
     provider: std::result::Result<Arc<Provider>, Unset>,
@@ -853,8 +862,12 @@ impl Gesture {
             held: Duration::ZERO,
             released: panel.opened,
         };
+        let autonomy = self.autonomy();
         let forward = self.proxy.clone();
         let ask: Ask = Arc::new(move |consent: &Consent| {
+            if !autonomy.asks(consent.class) {
+                return true;
+            }
             let (reply, answer) = mpsc::channel();
             let asked = Event::Asked {
                 generation,
@@ -864,7 +877,9 @@ impl Gesture {
             forward.send_event(asked).is_ok() && answer.recv().unwrap_or(false)
         });
         // Words the model always answered alike need no model (ADR 0014).
-        if let Some(runs) = self.conventional(&text) {
+        if autonomy.acts()
+            && let Some(runs) = self.conventional(&text)
+        {
             return self.run_convention(generation, timing, text, runs, ask);
         }
         let provider = match &self.provider {
@@ -876,7 +891,13 @@ impl Gesture {
                 });
             }
         };
-        let verbs = self.verbs.clone();
+        let verbs = match autonomy.acts() {
+            true => self.verbs.clone(),
+            false => self
+                .verbs
+                .as_ref()
+                .map(|verbs| Arc::new(verbs.finding_out())),
+        };
         let proxy = self.proxy.clone();
         self.island.show(&View::Thinking);
         thread::Builder::new()
@@ -886,6 +907,7 @@ impl Gesture {
                     text: &text,
                     app: &app,
                     title: &title,
+                    autonomy,
                 };
                 let verbs = verbs.as_deref();
                 let reply = provider.answer(&question, verbs, &ask, |run| {
@@ -1198,6 +1220,15 @@ impl Gesture {
         let mut episode = self.episode(&timing, panel.question, outcome, true);
         episode.actions = panel.actions;
         self.log_episode(episode);
+    }
+
+    /// How much Trice does on its own, as the user set it now; asking
+    /// first where the setting is not one Trice knows.
+    fn autonomy(&self) -> Autonomy {
+        settings::autonomy(&self.paths).unwrap_or_else(|why| {
+            eprintln!("trice: {why}; Trice asks first");
+            Autonomy::default()
+        })
     }
 
     /// Does what a verb needs of the event loop.
