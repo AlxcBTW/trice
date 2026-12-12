@@ -1,51 +1,103 @@
-# Trice
+<p align="center">
+  <img src="docs/assets/island.svg" width="224" alt="The Trice Island: a small dark pill with sound bars">
+</p>
 
-**The more you use it, the less you say.**
+<h1 align="center">Trice</h1>
 
-Open-source personal AI for Mac and Windows. Hold a key and say what you want, or tap it and type: Trice says what it will do, then does it on your computer.
+<p align="center"><strong>The more you use it, the less you say.</strong></p>
 
-> Pre-alpha: Trice runs from source. It writes where you are working, answers questions about the app you're in, opens websites, apps and your folders, plays, pauses and skips music, sets the volume, switches to dark mode, drafts mail, keeps reminders, looks up the weather, exchange rates and the time elsewhere and, once you say yes, empties the trash. Trice is a working name.
+<p align="center">
+  Hold a key and say what you want. Trice does it on your Mac or PC, in the apps you already use,<br>
+  and asks before anything you can't take back.
+</p>
 
-## Principles
+<p align="center">
+  <a href="https://github.com/AlxcBTW/trice/actions/workflows/ci.yml"><img src="https://github.com/AlxcBTW/trice/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-161618" alt="Runs on macOS and Windows">
+  <img src="https://img.shields.io/badge/built%20with-Rust-161618" alt="Built with Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-161618" alt="Apache-2.0 license"></a>
+</p>
 
-- **One gesture, no windows.** The interface is a small island at the top of the screen. Speaking, typing, context and answers all happen there. There is no chat history and there are no modes.
-- **Conventions earn their place.** Trice learns shorter ways to ask for what you do often. Each convention is replayed against your past episodes, kept only while it saves effort, and expires.
-- **Small verbs.** Each capability is a sandboxed verb. It carries its own permissions and, when its effect needs undoing, an inverse that undoes it.
-- **Local first.** Speech recognition runs on the device. You choose the model: a local one, your own API key, or your own subscription where the provider allows it.
+<p align="center">
+  <a href="#what-you-can-say">What you can say</a> ·
+  <a href="#why-trice">Why Trice</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#roadmap-to-v010">Roadmap</a>
+</p>
 
-## Layout
+> **v0.1.0 is close.** Trice is pre-release and changes every day. Star the repo and pick *Watch → Custom → Releases* to get the one-line installer for Mac and Windows the day it ships.
 
-| Path | Contents |
+## What you can say
+
+| You say | Trice does |
 | --- | --- |
-| `crates/core` | Domain rules shared by every shell and verb host: episodes, the log, action classes |
-| `crates/voice` | Microphone capture during a gesture and on-device speech recognition |
-| `crates/desktop` | What the operating system must do for Trice: which app has focus, a surface that never steals it, opening links and apps |
-| `crates/verbs` | Runs verbs, WebAssembly components that reach the desktop and the web only through the permissions they declare, and the verbs Trice ships with |
-| `crates/app` | The desktop app: the gesture loop, the Island, answers and the command line |
-| `CONTEXT.md` | The project's vocabulary |
-| `docs/adr` | Decisions that are hard to reverse, and why we made them |
-| `docs/benchmark.md` | How Trice is measured with each model, on its own tasks and on public benchmarks |
+| "Play my playlist typaa on Spotify" | Opens Spotify, finds the playlist, starts it and tells you which song is playing |
+| "Open YouTube, play a Fortnite video and skip the first two minutes" | Finds a video in your browser, plays it and jumps to 2:00 |
+| "Translate this", with text selected | Shows the translation; Enter types it into your app |
+| "Reply that I'll send the report on Friday" | Writes the reply where your cursor was |
+| "Rename the photos in Holiday to Italy-2026 and a number" | Shows the exact PowerShell command and runs it once you say yes |
+| "Empty the recycle bin" | Says how many items and how much space go for good, then waits for your yes |
+| "A bit quieter", "next song", "dark mode" | Does it at once. Tap the key and press Ctrl+Z to undo |
 
-## Try it
+Tap the key instead of holding it to type. While Trice works, the Island at the top of your screen says what it is about to do and shows every step.
 
-Requires Rust 1.97 or newer. On Windows, use the MSVC toolchain, because ONNX Runtime has no GNU build.
+## Why Trice
+
+**Every app you have is already an integration.** Trice reads windows the way a screen reader does, through Windows UI Automation and macOS Accessibility, then clicks, types and presses keys. Spotify, Outlook, the admin tool your company built in 2009: if an app works with a screen reader, Trice can work it.
+
+**It asks at the moment that matters.** Anything that sends, shares, buys or deletes waits for your yes, in plain words, with the exact command or the real numbers in front of you. Everything else just happens, and one key undoes it.
+
+**It checks its own work.** After it acts, Trice looks at the app again in a separate conversation that never sees what the model claimed, and tells you whether the task is done. If something is missing, it tries once more, then shows you what is still open.
+
+**It gets faster the more you use it.** Once the model has answered the same words with the same action in two different apps, Trice does it at once the next time, without the model and without a network. Undo it once and Trice asks the model again.
+
+**Your computer, your model.** Use Claude, any OpenAI-compatible API, or a local model through Ollama. Speech recognition runs on your device, your history stays in a local file, and the code is open under Apache-2.0.
+
+## Fast by design
+
+| | |
+| --- | --- |
+| 4.6 s of speech to text | 194 ms on a laptop CPU |
+| 24 s of speech to text | 929 ms |
+| Running a verb | about 40 µs, so the model is the only real wait |
+| Idle | no measurable CPU; the speech model stays loaded so your first word is never late |
+
+Measured on an AMD Ryzen AI 9 365 laptop.
+
+## Quick start
+
+Trice runs from source today. The one-line installer comes with v0.1.0.
 
 ```sh
+rustup target add wasm32-wasip2
+git clone https://github.com/AlxcBTW/trice
+cd trice
 cargo run --release -p trice
 ```
 
-The first start sets Trice up: it downloads the speech model (670 MB), listens to your microphone once, checks the key and starts Trice at login. Then:
+You need Rust 1.97 or newer; on Windows, the MSVC toolchain. The first start sets everything up: it downloads the on-device speech model (670 MB), tests your microphone, asks for a Claude API key, which it keeps in your system keychain, and starts Trice at login. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
 
-- **Say it:** hold Ctrl+Shift+Space, say what you want, and let go. Trice says what it will do, then the Island shows each step as it happens: "open Spotify", "open the Rust docs", "a bit quieter", "next song" or "mail Anna that I'm running late"; a mail opens as a draft in your mail app for you to send.
-- **Type it:** tap Ctrl+Shift+Space, type, and press Enter. An answer in words goes into the app you came from with another Enter; Esc closes.
-- **Write:** say or type what should appear where your cursor was, such as "reply that I'll send it on Friday" or "write: see you at three". Trice goes back to that app and types it. If the app drops the text, as one running as administrator does, Trice notices and puts it on the clipboard for you to paste.
-- **Work in any app:** "search Spotify for lofi and play the first one", "put Anna in the To field". Trice reads the app's window the way a screen reader does, then clicks, types and presses keys there. Clicks and keys that may send, share, buy or delete something wait for your yes. Trice never types passwords.
-- **Commands:** "rename the photos in Holiday to Italy-2026 and a number", "how much space is left on C:?" Work that no window shows Trice does in the computer's own shell, PowerShell or zsh. Every command waits for your yes, and the Island shows it exactly as it will run.
-- **Checked:** after it clicked, typed or pressed keys, Trice looks at the app again with a second conversation that never sees what the model claimed, and says whether the task is done. It finishes what is missing once, and a result that still falls short stays on the Island with what is missing.
-- **Undo and more:** Not what you meant? Tap the key and press Ctrl+Z, or ⌘Z on a Mac: the volume, the mode, the music or the reminder goes back to how it was, unless it changed since. "Remind me at 3 to call Anna" comes back on the Island at 3 and stays until your next gesture. What cannot be undone waits for your yes: "empty my recycle bin" first shows how many items and how much space will be deleted for good. Ask "will it rain in Hamburg tomorrow?" or "what are 80 dollars in euros?" and a verb looks it up, so the answer stays in the panel with its source below.
-- **Teach:** once the model has answered the same ask with the same action in two apps, such as "next song", Trice does it at once the next time, without the model and without a network. Undo it once, and Trice asks the model again. Trice also notes whether you keep, edit or remove text it typed. `trice report` lists what it learned.
+| Gesture | What happens |
+| --- | --- |
+| Hold **Ctrl+Shift+Space**, speak, let go | Trice says what it will do, then does it |
+| Tap **Ctrl+Shift+Space**, type, press Enter | The same, typed |
+| Tap, then **Ctrl+Z** (⌘Z on a Mac) | Undoes the last action, if nothing changed it since |
+| **Esc** | Closes the panel |
 
-Every gesture needs a model. Onboarding asks for a Claude API key and keeps it in the system keychain; Trice then asks Claude Opus 5.5. `trice config` shows every setting, and `trice config set NAME [VALUE]` changes one:
+### Choose how much Trice does on its own
+
+| `TRICE_AUTONOMY` | Trice |
+| --- | --- |
+| `look` | changes nothing and tells you what it would do |
+| `ask` (default) | asks before anything that reaches other people or can't be undone |
+| `autopilot` | sends and shares on its own, and still asks before anything that can't be undone |
+
+Set it with `trice config set TRICE_AUTONOMY ask`.
+
+<details>
+<summary><strong>All settings</strong></summary>
+
+`trice config` shows every setting and `trice config set NAME [VALUE]` changes one. An environment variable of the same name overrides a saved setting.
 
 | Setting | What it does |
 | --- | --- |
@@ -54,31 +106,65 @@ Every gesture needs a model. Onboarding asks for a Claude API key and keeps it i
 | `OPENAI_BASE_URL` | address of such a service, such as Ollama at `http://localhost:11434/v1` |
 | `TRICE_MODEL` | the model to ask; needed for OpenAI-style services |
 | `TRICE_HOTKEY` | the gesture key, for example `ctrl+alt+space` |
-| `TRICE_AUTONOMY` | how much Trice does on its own: `look` changes nothing and says what it would do, `ask` (the default) asks before anything that reaches other people or cannot be undone, `autopilot` sends and shares on its own and still asks before what cannot be undone |
+| `TRICE_AUTONOMY` | `look`, `ask` or `autopilot`, as above |
 
-An environment variable of the same name overrides a saved setting. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
+</details>
 
-Trice then runs in the background and starts when you log in. `trice stop`, `trice start` and `trice status` control it, and `trice uninstall` removes it from login. `trice doctor` checks the model, the microphone, the hotkey, the answer service and the background instance, and says how to fix what fails; `trice doctor --fix` repairs what it can. `trice run` runs Trice in the terminal instead, for development. `trice do "turn on dark mode"` does one request from a terminal or a script: the steps print as they happen, consent is asked there, and the command fails when the task was not done. Every gesture is written to a local log, and so is what you did with its text: at your next press in the same field, Trice reads that field once and notes whether you kept, edited or removed it. `trice report` summarises the log, with how often Trice found its own work done and how many tokens a request took, and `trice transcribe <file.wav>` measures recognition speed on a recording.
+<details>
+<summary><strong>Command line</strong></summary>
 
-## Speed
-
-Transcription time on an AMD Ryzen AI 9 365 laptop CPU, with the model loaded:
-
-| Recording | Time |
+| Command | What it does |
 | --- | --- |
-| 4.6 s, English | 194 ms |
-| 7.6 s, German | 314 ms |
-| 24 s, English | 929 ms |
+| `trice start`, `trice stop`, `trice status` | Control the background instance, which starts at login |
+| `trice doctor [--fix]` | Checks the model, microphone, hotkey and background instance, and repairs what it can |
+| `trice do "turn on dark mode"` | Does one request from a terminal or script; consent is asked there, and the command fails when the task was not done |
+| `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, and how many tokens a request took |
+| `trice run` | Runs Trice in the terminal, for development |
+| `trice transcribe <file.wav>` | Measures speech recognition on a recording |
+| `trice uninstall` | Removes Trice from login |
 
-End to end, the 4.6 s recording was typed into a text field 231 ms after the key came up.
+</details>
 
-In the background, once the model has loaded (about 3 s after start), Trice uses no measurable CPU and its webview 0.4 % of one core. They hold about 840 MB of their own memory: 700 MB is the speech model, which stays loaded so the first word is never late, and 140 MB the webview. A dictation needs at most about 600 MB of working memory on top, however long it runs, and gives it back when it is done: speech over 30 s is recognised in pieces, so five minutes take 8 s. Learning conventions from 5 000 episodes takes 14 ms, and judging what the user did with inserted text in a 40 000-word document takes at most 71 ms, off the gesture's path.
+## Roadmap to v0.1.0
 
-At start, Trice compiles its thirteen verbs side by side in 0.2 s; compiled one after the other, six of them took 0.53 s. Running a verb, from its input to its report, takes about 40 µs, so what a verb costs an answer is the model's turn, not the verb.
+- [x] Works any app a screen reader can read, on Windows and macOS
+- [x] Runs shell commands, each one shown exactly and run only after your yes
+- [x] Checks its own work, undoes with one key, learns your shortcuts
+- [x] Takes your selected text along ("translate this", "reply to this")
+- [x] Three autonomy presets: look, ask, autopilot
+- [ ] Every action reports what it changed, so long tasks need fewer model turns
+- [ ] Routines: "every Friday at five, put this week's invoices in one folder"
+- [ ] Screen pictures as a fallback for apps a screen reader can't see
+- [ ] Add-ons from any MCP server, behind the same consent
+- [ ] Multi-step tasks learned from your verified runs, replayed without the model
+- [ ] One-line install for Mac and Windows
+- [ ] Public benchmark results for Trice with each major model
 
-## Develop
+## How it works
 
-Verbs are WebAssembly components, so the build needs one more target:
+Trice is one Rust binary with a small webview for the Island. Each capability is a **verb**: a sandboxed WebAssembly component that reaches your desktop and the web only through the permissions it declares, and that knows how to undo what it did. Trice asks for consent inside the verb, at the effect, never earlier. Every decision that is hard to reverse is written down in [`docs/adr`](docs/adr), and the project's vocabulary lives in [`CONTEXT.md`](CONTEXT.md).
+
+<details>
+<summary><strong>Repository layout</strong></summary>
+
+| Path | Contents |
+| --- | --- |
+| `crates/core` | Domain rules shared by every part: episodes, the log, action classes, conventions, the check |
+| `crates/voice` | Microphone capture and on-device speech recognition |
+| `crates/desktop` | The operating system's side: reading and operating apps, the Island's surface, the shell, media |
+| `crates/verbs` | The verb host and the verbs Trice ships with |
+| `crates/app` | The desktop app: the gesture loop, the Island, answers and the command line |
+| `docs/benchmark.md` | How Trice is measured with each model |
+
+</details>
+
+## Benchmarks
+
+Every model gets measured the same way. A benchmark workflow gives Trice a fixed set of real tasks on a Windows desktop and judges each one by what it left behind: the file, the text, the setting. Public results on [WindowsAgentArena](https://github.com/microsoft/WindowsAgentArena) come with v0.1.0. See [docs/benchmark.md](docs/benchmark.md).
+
+## Contributing
+
+Trice is built in the open, and early contributors shape what it becomes. The verbs are WebAssembly components, so the build needs one extra target:
 
 ```sh
 rustup target add wasm32-wasip2
@@ -87,14 +173,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-To drive the whole gesture without speaking, set `TRICE_REPLAY_WAV` to a recording: Trice then uses it in place of the microphone.
-
-CI also runs the gestures on a Windows desktop: dictation into Notepad with an edit that comes back as a reaction, a question whose answer, streamed by a stand-in model, goes into Notepad, and a request the stand-in model carries out by opening a page in the browser. Those tests press keys and take the foreground, so they run only where `TRICE_E2E_WAV` names a recording, never on a desktop someone is working at.
-
-The benchmark runs Trice with a real model on a fixed set of tasks on a Windows runner and judges each task by what it left behind. It is started by hand, because it asks a paid model, or serves a free one on the runner with Ollama; see [docs/benchmark.md](docs/benchmark.md).
+Set `TRICE_REPLAY_WAV` to a recording to drive the whole gesture without speaking. CI also drives real gestures on a Windows desktop: speech, questions, verbs, consent and undo in Notepad and the browser. Those tests press keys, so they run only where `TRICE_E2E_WAV` names a recording, never on a desktop someone is working at.
 
 ## License
 
-Apache-2.0. The license choice is still a proposal; see [ADR 0004](docs/adr/0004-apache-2-license.md).
+[Apache-2.0](LICENSE).
 
-The `weather` verb uses [Open-Meteo](https://open-meteo.com/) weather data and [GeoNames](https://www.geonames.org/) places under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Open-Meteo's free API is for non-commercial use. The `exchange` verb uses the reference rates of [Frankfurter](https://frankfurter.dev/), free for any use; Trice names it beside each converted amount.
+The `weather` verb uses [Open-Meteo](https://open-meteo.com/) weather data and [GeoNames](https://www.geonames.org/) places under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); Open-Meteo's free API is for non-commercial use. The `exchange` verb uses the reference rates of [Frankfurter](https://frankfurter.dev/), free for any use, and Trice names it beside each converted amount.
