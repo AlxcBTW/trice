@@ -637,6 +637,18 @@ impl Contract {
         self.permissions.iter().any(|p| p.acts())
     }
 
+    /// Whether what it reports is all there is to know of its effect. A
+    /// click, typed text or keys do whatever the app makes of them, which
+    /// only looking at the app afterwards shows.
+    pub fn confirms_itself(&self) -> bool {
+        !self.permissions.iter().any(|permission| {
+            matches!(
+                permission,
+                Permission::Click | Permission::Type | Permission::Keys
+            )
+        })
+    }
+
     /// Why the contract cannot be run as written, if it cannot.
     fn fault(&self) -> Option<String> {
         let name = &self.name;

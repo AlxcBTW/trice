@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{Episode, Outcome, Reaction};
+use crate::{Episode, Outcome, Reaction, Verdict};
 
 /// What the log says about how well the gesture works.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +31,17 @@ pub struct Summary {
     pub edited: usize,
     /// Inserted episodes the user removed.
     pub undone: usize,
+    /// Median time from the end of the request to the end of the work, in
+    /// episodes in which Trice acted, in milliseconds.
+    pub acting_median_ms: Option<u64>,
+    /// 90th percentile of the same, in milliseconds.
+    pub acting_p90_ms: Option<u64>,
+    /// Episodes Trice checked itself and found done.
+    pub checked_done: usize,
+    /// Episodes Trice checked itself and found not done.
+    pub checked_not_done: usize,
+    /// Episodes whose check could not tell.
+    pub checked_unsure: usize,
 }
 
 impl Summary {
@@ -45,6 +56,18 @@ impl Summary {
         let mut latencies: Vec<u64> = inserted.iter().map(|e| e.latency_ms).collect();
         latencies.sort_unstable();
         let words: usize = inserted.iter().map(|e| e.words()).sum();
+        let mut acting: Vec<u64> = episodes
+            .iter()
+            .filter(|e| e.outcome == Outcome::Acted)
+            .map(|e| e.latency_ms)
+            .collect();
+        acting.sort_unstable();
+        let checked = |wanted: Verdict| {
+            episodes
+                .iter()
+                .filter(|e| e.check.as_ref().is_some_and(|c| c.verdict == wanted))
+                .count()
+        };
         let reacted = |wanted: fn(&Reaction) -> bool| {
             inserted
                 .iter()
@@ -66,6 +89,11 @@ impl Summary {
             accepted: reacted(|r| *r == Reaction::Accepted),
             edited: reacted(|r| matches!(r, Reaction::Edited { .. })),
             undone: reacted(|r| *r == Reaction::Undone),
+            acting_median_ms: percentile(&acting, 0.5),
+            acting_p90_ms: percentile(&acting, 0.9),
+            checked_done: checked(Verdict::Done),
+            checked_not_done: checked(Verdict::NotDone),
+            checked_unsure: checked(Verdict::Unsure),
         }
     }
 }
@@ -99,6 +127,23 @@ impl fmt::Display for Summary {
             )?,
             _ => writeln!(f, "Release to text: no inserted episodes yet")?,
         }
+        if let (Some(median), Some(p90)) = (self.acting_median_ms, self.acting_p90_ms) {
+            writeln!(
+                f,
+                "Request to done: median {median} ms, 90th percentile {p90} ms"
+            )?;
+        }
+        let checked = self.checked_done + self.checked_not_done + self.checked_unsure;
+        if checked > 0 {
+            writeln!(
+                f,
+                "Checked by Trice: done {}, not done {}, could not tell {} ({:.0}% done)",
+                self.checked_done,
+                self.checked_not_done,
+                self.checked_unsure,
+                100.0 * self.checked_done as f64 / checked as f64
+            )?;
+        }
         if let Some(words) = self.words_per_insert {
             writeln!(f, "Words per inserted episode: {words:.1}")?;
         }
@@ -130,6 +175,7 @@ mod tests {
             actions: Vec::new(),
             by_convention: false,
             reaction: None,
+            check: None,
         }
     }
 
@@ -158,6 +204,38 @@ mod tests {
             ),
             (1, 1, 1, 1)
         );
+    }
+
+    #[test]
+    fn checks_and_the_time_to_act_are_counted_apart() {
+        let checked = |latency_ms, verdict| Episode {
+            check: Some(crate::Check {
+                verdict,
+                why: String::new(),
+            }),
+            ..episode(latency_ms, "do it", Outcome::Acted)
+        };
+        let summary = Summary::of(&[
+            checked(3_000, Verdict::Done),
+            checked(5_000, Verdict::Done),
+            checked(9_000, Verdict::NotDone),
+            episode(100, "a", Outcome::Inserted("a".into())),
+        ]);
+        assert_eq!(
+            (
+                summary.checked_done,
+                summary.checked_not_done,
+                summary.checked_unsure
+            ),
+            (2, 1, 0)
+        );
+        assert_eq!(summary.acting_median_ms, Some(5_000));
+        assert_eq!(summary.latency_median_ms, Some(100));
+        let shown = summary.to_string();
+        assert!(
+            shown.contains("Checked by Trice: done 2, not done 1, could not tell 0 (67% done)")
+        );
+        assert!(shown.contains("Request to done: median 5000 ms"));
     }
 
     #[test]

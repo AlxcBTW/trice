@@ -82,6 +82,10 @@ _Avoid_: risk level, severity
 The user's yes to one effect that cannot be undone or that other people will see, given on the Island after Trice has said, in its own words, what will happen.
 _Avoid_: approval, confirmation, permission (a Permission is what a verb may ask of Trice)
 
+**Check**:
+Trice looking, on its own and without the model's words about the result, at what a run left in the apps, and judging whether the task was done, not done, or cannot be told.
+_Avoid_: verification, validation, review, eval
+
 **Look**:
 What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name.
 _Avoid_: screenshot, snapshot, tree, DOM

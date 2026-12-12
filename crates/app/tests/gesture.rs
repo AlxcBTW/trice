@@ -33,7 +33,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use serde_json::{Value, json};
-use trice_core::{Action, Episode, Log, Outcome, Reaction};
+use trice_core::{Action, Episode, Log, Outcome, Reaction, Verdict};
 use trice_desktop::{Field, Focus};
 
 /// Words the sentence in the WAV file contains.
@@ -302,7 +302,9 @@ fn an_app_is_read_then_typed_into_and_given_keys() {
             }
             2 => call("press-keys", json!({"keys": "ctrl+end"})),
             3 => call("press-keys", json!({"keys": "backspace"})),
-            _ => vec![said_piece("Done.")],
+            4 => vec![said_piece("Done.")],
+            // Trice checks what only Notepad shows.
+            _ => vec![said_piece("DONE: Notepad holds the line.")],
         }
     });
     let (notepad, field) = notepad();
@@ -354,6 +356,8 @@ fn an_app_is_read_then_typed_into_and_given_keys() {
         episode.actions
     );
     assert_eq!(episode.actions[3].report, "Pressed backspace in Notepad.");
+    let check = episode.check.expect("Trice checked the result");
+    assert_eq!(check.verdict, Verdict::Done);
     drop((trice, notepad));
 }
 
@@ -392,6 +396,7 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
             }],
             by_convention: false,
             reaction: None,
+            check: None,
         })
         .expect("the log takes an episode");
     }

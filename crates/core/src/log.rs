@@ -120,6 +120,7 @@ mod tests {
             actions: Vec::new(),
             by_convention: false,
             reaction: None,
+            check: None,
         }
     }
 

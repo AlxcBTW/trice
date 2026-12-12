@@ -384,6 +384,7 @@ mod tests {
             actions: Vec::new(),
             by_convention: false,
             reaction: Some(reaction),
+            check: None,
         }
     }
 

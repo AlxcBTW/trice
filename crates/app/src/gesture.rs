@@ -20,7 +20,8 @@ use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::Look;
 use trice_core::{
-    Action, Autonomy, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, gate,
+    Action, Autonomy, Check, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, Verdict,
+    gate,
 };
 use trice_desktop::{Focus, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
@@ -245,6 +246,8 @@ enum Event {
         undo: Undo,
         /// The model's last words, or why it stopped.
         ended: std::result::Result<String, String>,
+        /// What Trice found when it checked the result itself.
+        check: Option<Check>,
         /// What the user saw of it.
         run: Run,
     },
@@ -377,6 +380,8 @@ struct Done {
     undo: Undo,
     /// The model's last words, or why it stopped.
     ended: std::result::Result<String, String>,
+    /// What Trice found when it checked the result itself.
+    check: Option<Check>,
     /// What the user saw of it.
     run: Run,
 }
@@ -447,6 +452,7 @@ impl Gesture {
                 by_convention,
                 undo,
                 ended,
+                check,
                 run,
             } => {
                 let done = Done {
@@ -454,6 +460,7 @@ impl Gesture {
                     by_convention,
                     undo,
                     ended,
+                    check,
                     run,
                 };
                 self.acted(generation, &timing, question, done);
@@ -935,6 +942,7 @@ impl Gesture {
                         by_convention: false,
                         undo: reply.undo,
                         ended,
+                        check: reply.check,
                         run: reply.run,
                     },
                     Ok(text) => Event::Answered {
@@ -1014,6 +1022,7 @@ impl Gesture {
                     by_convention: true,
                     undo,
                     ended: Ok(String::new()),
+                    check: None,
                     run: Run::default(),
                 });
             })
@@ -1114,6 +1123,7 @@ impl Gesture {
             by_convention,
             undo,
             ended,
+            check,
             mut run,
         } = done;
         let failed: Vec<&str> = actions
@@ -1137,7 +1147,16 @@ impl Gesture {
             .map(str::trim)
             .unwrap_or_default()
             .to_owned();
-        let stays = !by_convention && (ended.is_err() || words.chars().count() > LABEL);
+        // What Trice found missing stays in view, with the step that says so.
+        let shortfall = check
+            .as_ref()
+            .filter(|check| check.verdict != Verdict::Done)
+            .map(|check| match check.verdict {
+                Verdict::NotDone => format!("Not done yet: {}", check.why),
+                _ => "Could not tell whether it worked".to_owned(),
+            });
+        let missing = shortfall.is_some();
+        let stays = !by_convention && (ended.is_err() || missing || words.chars().count() > LABEL);
         if current
             && kept
             && stays
@@ -1163,6 +1182,7 @@ impl Gesture {
             // model explains it, so its report shows.
             let all: Vec<&str> = actions.iter().map(|a| a.report.as_str()).collect();
             let (mark, said) = match (any_done, failed.is_empty()) {
+                (true, _) if let Some(shortfall) = &shortfall => (Mark::Failed, shortfall.clone()),
                 (true, _) if !words.is_empty() => (Mark::Inserted, words.clone()),
                 (true, true) => (Mark::Inserted, done.clone()),
                 (true, false) if !by_convention => (Mark::Inserted, done.clone()),
@@ -1181,6 +1201,7 @@ impl Gesture {
         let mut episode = self.episode(timing, question, outcome, true);
         episode.actions = actions;
         episode.by_convention = by_convention;
+        episode.check = check;
         let undoable = (!undo.is_empty()).then(|| Undoable {
             episode: episode.started_at_ms,
             said: undo.said(),
@@ -1305,6 +1326,7 @@ impl Gesture {
             actions: Vec::new(),
             by_convention: false,
             reaction: None,
+            check: None,
         }
     }
 

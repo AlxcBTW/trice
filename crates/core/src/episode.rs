@@ -38,6 +38,28 @@ pub enum Outcome {
     Failed(String),
 }
 
+/// What Trice found when it checked, on its own, what came of a run
+/// (ADR 0019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    /// Whether the task was done.
+    pub verdict: Verdict,
+    /// What showed it, in a few words.
+    pub why: String,
+}
+
+/// Whether a run did what the user asked, as a check found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// What the apps show now is what was asked for.
+    Done,
+    /// Something asked for is missing.
+    NotDone,
+    /// What the apps show cannot settle it.
+    Unsure,
+}
+
 /// One gesture from key press to outcome, plus the user's reaction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Episode {
@@ -66,6 +88,9 @@ pub struct Episode {
     pub by_convention: bool,
     /// What the user did with the outcome, once known.
     pub reaction: Option<Reaction>,
+    /// What Trice found when it checked the result itself, where it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
 }
 
 impl Episode {
