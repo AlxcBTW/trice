@@ -1,0 +1,2 @@
+bench/waa/** text eol=lf
+.github/workflows/waa.yml text eol=lf

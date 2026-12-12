@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Runs one shard of WindowsAgentArena on a Linux host with /dev/kvm.
+# usage: shard.sh <step>   steps: disk | image | prepare | run
+# Environment: WAA (checkout of microsoft/WindowsAgentArena), OVERLAY (bench/waa),
+# WORK (scratch dir), plus for `run`: TASKS_FILE, MODEL, CAP_SECONDS, DRY, TRICE_ZIP.
+# The API key is only ever in the environment, never on a command line.
+set -euo pipefail
+CLIENT="$WAA/src/win-arena-container/client"
+SETUP="$WAA/src/win-arena-container/vm/setup"
+STORAGE="$WORK/storage"
+IMAGE=windowsarena/winarena-dev:latest
+RAM="${RAM_SIZE:-8G}"
+CORES="${CPU_CORES:-4}"
+
+overlay() {
+  mkdir -p "$CLIENT/mm_agents/trice"
+  cp "$OVERLAY/agent/agent.py" "$OVERLAY/vm/run-trice.ps1" "$CLIENT/mm_agents/trice/"
+  touch "$CLIENT/mm_agents/trice/__init__.py"
+  cp "$OVERLAY/agent/run_trice.py" "$CLIENT/"
+}
+
+docker_run() { # extra docker args..., then the entrypoint command
+  docker run -d --name winarena --platform linux/amd64 --device=/dev/kvm \
+    -e RAM_SIZE="$RAM" -e CPU_CORES="$CORES" \
+    -v "$STORAGE/.:/storage" -v "$SETUP/.:/shared" -v "$CLIENT/.:/client" \
+    --cap-add NET_ADMIN --stop-timeout 120 --entrypoint /bin/bash "$@"
+}
+
+case "$1" in
+disk)
+  df -h / | tail -1
+  sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+  df -h / | tail -1
+  ;;
+image)
+  overlay
+  docker pull windowsarena/winarena-base:latest
+  docker build --build-arg DEPLOY_MODE=dev -f "$WAA/src/win-arena-container/Dockerfile-WinArena" -t "$IMAGE" "$WAA"
+  docker image ls
+  df -h / | tail -1
+  ;;
+prepare)
+  mkdir -p "$STORAGE"
+  ISO="$WORK/setup.iso"
+  curl -L --fail --retry 3 -o "$ISO" 'https://go.microsoft.com/fwlink/p/?linkid=2195682&clcid=0x409&culture=en-us&country=us'
+  ls -l "$ISO"
+  docker_run --mount "type=bind,source=$ISO,target=/custom.iso" "$IMAGE" \
+    -c './entry.sh --prepare-image true --start-client false'
+  # The image is ready when the container ends on its own after shutting Windows down.
+  for i in $(seq 1 150); do # up to 150 x 30 s = 75 min
+    state=$(docker inspect -f '{{.State.Status}}' winarena)
+    [ "$state" = exited ] && break
+    sleep 30
+    [ $((i % 10)) -eq 0 ] && { echo "--- prepare, $((i / 2)) min"; docker logs --tail 5 winarena 2>&1 || true; df -h / | tail -1; }
+  done
+  docker logs --tail 40 winarena 2>&1 || true
+  [ "$(docker inspect -f '{{.State.Status}}' winarena)" = exited ] || { echo "::error::golden image was not ready in 75 min"; exit 1; }
+  docker rm winarena
+  ls -lh "$STORAGE"
+  du -sh "$STORAGE"
+  ;;
+run)
+  overlay
+  cp "$TRICE_ZIP" "$CLIENT/trice.zip"
+  mkdir -p "$CLIENT/results"
+  docker_run "$IMAGE" -c './entry.sh --prepare-image false --start-client false'
+  for i in $(seq 1 120); do # the VM boots from the golden image: minutes
+    docker logs winarena 2>&1 | grep -q 'VM started, server ready' && break
+    sleep 10
+    [ $((i % 6)) -eq 0 ] && { echo "--- waiting for the VM, $((i / 6)) min"; docker logs --tail 3 winarena 2>&1 || true; }
+  done
+  docker logs winarena 2>&1 | grep -q 'VM started, server ready' || { docker logs --tail 60 winarena; echo "::error::the VM did not come up"; exit 1; }
+  cp "$TASKS_FILE" "$CLIENT/tasks.json"
+  args=(--tasks tasks.json --result_dir results --trice_zip trice.zip --model "$MODEL" --cap_seconds "$CAP_SECONDS")
+  [ "${DRY:-false}" = true ] && args+=(--dry)
+  set +e
+  docker exec -e ANTHROPIC_API_KEY -w /client winarena python run_trice.py "${args[@]}" 2>&1 | tee "$WORK/client.log" | grep --line-buffered -E '===|harness error|Trice finished|Traceback|Error' 
+  set -e
+  docker logs winarena > "$WORK/container.log" 2>&1 || true
+  docker stop -t 120 winarena || true
+  ;;
+esac

@@ -1,0 +1,194 @@
+name: waa
+
+# Trice on Microsoft's WindowsAgentArena (docs/benchmark.md, bench/waa/README.md):
+# a Windows 11 VM in QEMU in a container on a Linux runner with KVM, Trice
+# running inside the VM, every task scored by WAA's own evaluator. It asks a
+# paid model, so it runs by hand, or on a push to the branch `waa` (the task
+# list is then `smoke` unless the commit message says otherwise; put [dry] in
+# the message to run without the model).
+on:
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: 'Which tasks: all, small, smoke, spread:N, a domain (notepad, settings, ...), or domains and task ids separated by commas'
+        required: true
+        default: smoke
+      shards:
+        description: How many runners share the tasks (each prepares its own Windows image)
+        required: true
+        default: "1"
+      model:
+        description: The model Trice asks
+        required: true
+        default: claude-opus-5-5
+      max_minutes:
+        description: The longest one task may take, in minutes
+        required: true
+        default: "10"
+      dry:
+        description: Do not start Trice, only run WAA's setup and evaluators (the score of doing nothing)
+        type: boolean
+        default: false
+  push:
+    branches: [waa]
+
+permissions:
+  contents: read
+
+env:
+  WAA_COMMIT: 6d39ed88
+  TASKS: ${{ inputs.tasks || 'smoke' }}
+  MODEL: ${{ inputs.model || 'claude-opus-5-5' }}
+  MAX_MINUTES: ${{ inputs.max_minutes || '10' }}
+  DRY: ${{ inputs.dry || contains(github.event.head_commit.message, '[dry]') }}
+  STEP_LIMIT: "50"
+
+jobs:
+  # Trice, built from this commit, for the VM.
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: waa
+      - name: The step limit is compiled into Trice
+        shell: bash
+        run: |
+          turns=$(grep -E '^const TURNS: usize' crates/app/src/answer.rs | grep -oE '[0-9]+')
+          check=$(grep -E '^const CHECK_TURNS: usize' crates/app/src/answer.rs | grep -oE '[0-9]+')
+          echo "model turns: $turns, check turns: $check"
+          [ $((turns + check)) -le "$STEP_LIMIT" ] || { echo "::error::Trice's turn limits exceed the protocol's $STEP_LIMIT steps"; exit 1; }
+      - run: cargo build --release --locked -p trice
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "target/release"
+          $stage = New-Item -ItemType Directory -Force package
+          Copy-Item "$out/trice.exe", "$out/DirectML.dll" $stage
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $crt = & $vswhere -latest -products * -find "VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" | Select-Object -First 1
+          if (-not $crt) { throw "Visual C++ runtime not found" }
+          foreach ($dll in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll") { Copy-Item (Join-Path $crt $dll) $stage }
+          Compress-Archive -Path "$stage/*" -DestinationPath trice.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trice-windows
+          path: trice.zip
+          retention-days: 7
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: microsoft/WindowsAgentArena
+          ref: ${{ env.WAA_COMMIT }}
+          path: waa
+      - id: pick
+        run: |
+          matrix=$(python3 bench/waa/scripts/select_tasks.py waa/src/win-arena-container/client "$TASKS" "${{ inputs.shards || '1' }}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix" | python3 -c 'import json,sys; m=json.load(sys.stdin)["include"]; print([ (s["shard"], s["count"]) for s in m])'
+          echo "$matrix" | python3 -c '
+          import json,sys
+          allt={}
+          for s in json.load(sys.stdin)["include"]:
+              for d,ids in json.loads(s["tasks"]).items(): allt.setdefault(d,[]).extend(ids)
+          json.dump(allt, open("selected.json","w"))'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: waa-selected
+          path: selected.json
+
+  shard:
+    needs: [build, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      WAA: ${{ github.workspace }}/waa
+      OVERLAY: ${{ github.workspace }}/bench/waa
+      WORK: ${{ github.workspace }}/work
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: microsoft/WindowsAgentArena
+          ref: ${{ env.WAA_COMMIT }}
+          path: waa
+      - uses: actions/download-artifact@v8
+        with:
+          name: trice-windows
+          path: work
+      - name: KVM must work, or this run is pointless
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -w /dev/kvm || { echo "::error::/dev/kvm is not writable"; ls -l /dev/kvm; exit 1; }
+          nproc; free -g | head -2
+      - name: Free disk
+        run: bench/waa/scripts/shard.sh disk
+      - name: Build the WAA container image
+        run: bench/waa/scripts/shard.sh image
+      - name: Prepare the Windows image (golden image)
+        run: bench/waa/scripts/shard.sh prepare
+      - name: Run this shard's tasks
+        env:
+          ANTHROPIC_API_KEY: ${{ env.DRY != 'true' && secrets.ANTHROPIC_API_KEY || '' }}
+          TASKS_JSON: ${{ matrix.tasks }}
+        run: |
+          printf '%s' "$TASKS_JSON" > "$WORK/tasks.json"
+          TASKS_FILE="$WORK/tasks.json" TRICE_ZIP="$WORK/trice.zip" CAP_SECONDS=$((MAX_MINUTES * 60)) \
+            bench/waa/scripts/shard.sh run
+      - name: Collect the evidence and scan it for secrets
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          mkdir -p evidence
+          sudo cp -r waa/src/win-arena-container/client/results/. evidence/ 2>/dev/null || true
+          cp work/container.log work/client.log evidence/ 2>/dev/null || true
+          sudo chown -R "$USER" evidence
+          bench/waa/scripts/check-secrets.sh evidence || { rm -rf evidence; mkdir evidence; echo "evidence removed: it held a secret" > evidence/REMOVED.txt; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: waa-shard-${{ matrix.shard }}
+          path: evidence
+          retention-days: 30
+
+  summary:
+    needs: [plan, shard]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: art
+      - name: Merge
+        env:
+          COMMIT: ${{ github.sha }}
+          SELECTION: ${{ env.TASKS }}
+        run: |
+          mkdir -p merged shards
+          for d in art/waa-shard-*; do [ -d "$d" ] && cp -r "$d" shards/; done
+          python3 bench/waa/scripts/summarize.py shards art/waa-selected/selected.json merged | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Scan the summary too
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: bench/waa/scripts/check-secrets.sh merged
+      - uses: actions/upload-artifact@v7
+        with:
+          name: waa-results
+          path: merged
