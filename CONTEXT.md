@@ -50,6 +50,10 @@ _Avoid_: manifest, schema, spec
 The verb that undoes another verb's effect. A verb that only shows the user something, such as opening a link, needs none: the user closes what was opened.
 _Avoid_: undo handler, rollback
 
+**Undo**:
+Putting back what an action changed, from Trice's own record of it, one key away right after the action. It puts back only what is still as the action left it.
+_Avoid_: revert, rollback, inverse (the inverse is a verb the model calls)
+
 **Permission**:
 One thing a verb may ask of Trice, such as opening a link or fetching from a host its contract names. A verb has only the permissions its contract declares.
 _Avoid_: capability, scope, grant

@@ -9,6 +9,8 @@
 //! the verb that opens it, so the browser comes to fetch it; ask to be
 //! reminded, and the reminder comes back seconds later. Consent: ask to
 //! empty the Recycle Bin, say no, then yes, and only the yes empties it.
+//! Undo: ask for the other mode, then tap the key and press Ctrl+Z, and
+//! the mode is back.
 //!
 //! They press keys and take the foreground, and the last one ends the
 //! browsers, so they run only where `TRICE_E2E_WAV` names the sentence: on
@@ -322,6 +324,81 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
     );
     drop((trice, notepad));
     close_browsers();
+}
+
+#[test]
+#[ignore = "presses keys on the desktop and switches it to dark or light; CI runs it with TRICE_E2E_WAV set"]
+fn an_action_is_undone_with_one_key() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    let was = trice_desktop::dark().expect("light or dark mode can be read");
+    fn switch(dark: bool) -> Vec<Value> {
+        let input = json!({ "dark": dark }).to_string();
+        vec![
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_0", "function": {"name": "appearance", "arguments": input}}]}, "finish_reason": "tool_calls"}]}),
+        ]
+    }
+    let script: Script = match was {
+        true => |_, turn| match turn {
+            0 => switch(false),
+            _ => vec![said_piece("Switched.")],
+        },
+        false => |_, turn| match turn {
+            0 => switch(true),
+            _ => vec![said_piece("Switched.")],
+        },
+    };
+    let (address, _requests) = model_service(script);
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    let open_panel = |keys: &mut Enigo| {
+        press_hotkey(keys, Duration::from_millis(60));
+        wait(Duration::from_secs(5), || {
+            Focus::current().filter(|focus| focus.app() != "Notepad")
+        })
+        .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+        thread::sleep(Duration::from_millis(300));
+    };
+
+    open_panel(&mut keys);
+    keys.text("Switch to the other mode").unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+    let (now, back) = match was {
+        true => ("Switched to light mode.", "Switched back to dark mode."),
+        false => ("Switched to dark mode.", "Switched back to light mode."),
+    };
+    said(&lines, &[now], Duration::from_secs(30));
+    assert_eq!(trice_desktop::dark(), Ok(!was));
+    let acted = last(|e| e.outcome == Outcome::Acted).expect("the action was logged");
+
+    // Right after, the panel offers to undo it, and Ctrl+Z does.
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() == "Notepad")
+    })
+    .unwrap_or_else(|| panic!("acting left the keyboard with {}", holder()));
+    open_panel(&mut keys);
+    keys.key(Key::Control, Direction::Press).unwrap();
+    keys.key(Key::Unicode('z'), Direction::Click).unwrap();
+    keys.key(Key::Control, Direction::Release).unwrap();
+    said(
+        &lines,
+        &[&format!("undone {}: {back}", acted.started_at_ms)],
+        Duration::from_secs(10),
+    );
+    assert_eq!(trice_desktop::dark(), Ok(was));
+    let undone =
+        last(|e| e.started_at_ms == acted.started_at_ms).expect("the action is in the log");
+    assert_eq!(undone.reaction, Some(Reaction::Undone));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() == "Notepad")
+    })
+    .unwrap_or_else(|| panic!("undoing left the keyboard with {}", holder()));
+    drop((trice, notepad));
 }
 
 /// Ends the browsers a test opened, which would take the keyboard from the

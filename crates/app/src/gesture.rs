@@ -20,7 +20,7 @@ use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::{Action, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, gate};
 use trice_desktop::Focus;
-use trice_verbs::{Ask, Consent, Contract, Verbs};
+use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
@@ -146,6 +146,7 @@ pub fn run(paths: &Paths) -> Result {
         verbs,
         questions: 0,
         consents: 0,
+        undoable: None,
         due: Vec::new(),
         log,
         island,
@@ -223,6 +224,13 @@ enum Event {
         actions: Vec<Action>,
         /// Whether a convention chose them, rather than the model.
         by_convention: bool,
+        /// What they changed, so it can be undone.
+        undo: Undo,
+    },
+    /// Undoing the action that ended episode `episode` came to `said`.
+    Undid {
+        episode: u64,
+        said: std::result::Result<String, String>,
     },
     /// The panel's question number `generation` led to an effect that
     /// needs the user's consent; `reply` carries their answer to it.
@@ -290,6 +298,21 @@ struct Panel {
     consent: Option<Asking>,
 }
 
+/// An action the panel offers to undo (ADR 0015).
+struct Undoable {
+    /// The episode it ended, named by when it started.
+    episode: u64,
+    /// What it did, as its verbs reported it.
+    said: String,
+    /// What it changed.
+    undo: Undo,
+    /// When it was done.
+    at: Instant,
+}
+
+/// How long after an action the panel offers to undo it.
+const UNDO_FOR: Duration = Duration::from_secs(10 * 60);
+
 /// A question for consent that waits for its answer.
 struct Asking {
     id: u64,
@@ -324,6 +347,8 @@ struct Gesture {
     questions: u64,
     /// Questions for consent asked since start.
     consents: u64,
+    /// The latest action, while it can be undone from the panel.
+    undoable: Option<Undoable>,
     /// Reminders that came due and are not yet seen: on the Island, or
     /// waiting for the gesture under way to end.
     due: Vec<Reminder>,
@@ -358,7 +383,9 @@ impl Gesture {
                 question,
                 actions,
                 by_convention,
-            } => self.acted(generation, &timing, question, actions, by_convention),
+                undo,
+            } => self.acted(generation, &timing, question, actions, by_convention, undo),
+            Event::Undid { episode, said } => self.undid(episode, said),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
             Event::Asked {
                 generation,
@@ -546,6 +573,7 @@ impl Gesture {
             Message::Submit { text } => self.submit(text),
             Message::Insert => self.insert(),
             Message::Dismiss => self.close_panel(),
+            Message::Undo => self.undo(),
             Message::Faded
                 if self.panel.is_none() && self.press.is_none() && !self.island.idle() =>
             {
@@ -579,7 +607,67 @@ impl Gesture {
             actions: Vec::new(),
             consent: None,
         });
-        self.island.ask(&app);
+        let undo = self
+            .undoable
+            .as_ref()
+            .filter(|undoable| undoable.at.elapsed() < UNDO_FOR)
+            .map(|undoable| undoable.said.clone());
+        self.island.ask(&app, undo.as_deref());
+    }
+
+    /// Undoes the latest action, as the panel offered, on a thread of its
+    /// own: the panel closes into the pill, as after an action. That the
+    /// user wanted it undone is their reaction to it, however undoing goes.
+    fn undo(&mut self) {
+        let Some(verbs) = self.verbs.clone() else {
+            return;
+        };
+        let Some(undoable) = self.undoable.take() else {
+            return;
+        };
+        if let Err(e) = self.log.react(undoable.episode, &Reaction::Undone) {
+            eprintln!("trice: the log could not be written: {e}");
+        }
+        self.relearn();
+        if let Some(panel) = self.panel.take() {
+            let kept = self.island.has_keyboard();
+            self.island.release();
+            if kept && let Some(focus) = &panel.focus {
+                focus.restore();
+            }
+        }
+        self.island.show(&View::Working);
+        let proxy = self.proxy.clone();
+        thread::Builder::new()
+            .name("trice-undo".into())
+            .spawn(move || {
+                let said = verbs.undo(&undoable.undo);
+                let _ = proxy.send_event(Event::Undid {
+                    episode: undoable.episode,
+                    said,
+                });
+            })
+            .expect("the undo thread could not start");
+    }
+
+    /// Undoing is done: the pill says what came of it, unless a new
+    /// gesture has begun meanwhile.
+    fn undid(&mut self, episode: u64, said: std::result::Result<String, String>) {
+        println!(
+            "  undone {episode}: {}",
+            said.as_ref().unwrap_or_else(|why| why)
+        );
+        if self.panel.is_some() || self.press.is_some() {
+            return;
+        }
+        let (mark, label) = match &said {
+            Ok(done) => (Mark::Inserted, done),
+            Err(why) => (Mark::Failed, why),
+        };
+        self.island.show(&View::Outcome {
+            mark,
+            label: &shorten(label, LABEL),
+        });
     }
 
     fn close_panel(&mut self) {
@@ -747,13 +835,15 @@ impl Gesture {
                     });
                 });
                 // Something done, such as a page opened, stands even if the
-                // words after it failed; something found is for the answer.
-                let acted = reply.actions.iter().any(|action| {
-                    action.done
-                        && verbs
-                            .and_then(|verbs| verbs.contract(&action.verb))
-                            .is_some_and(Contract::acts)
-                });
+                // words after it failed, as does what a failed verb changed;
+                // something found is for the answer.
+                let acted = !reply.undo.is_empty()
+                    || reply.actions.iter().any(|action| {
+                        action.done
+                            && verbs
+                                .and_then(|verbs| verbs.contract(&action.verb))
+                                .is_some_and(Contract::acts)
+                    });
                 let _ = proxy.send_event(match reply.text {
                     _ if acted => Event::Acted {
                         generation,
@@ -761,6 +851,7 @@ impl Gesture {
                         question: text,
                         actions: reply.actions,
                         by_convention: false,
+                        undo: reply.undo,
                     },
                     Ok(text) => Event::Answered {
                         generation,
@@ -812,8 +903,11 @@ impl Gesture {
             .name("trice-convention".into())
             .spawn(move || {
                 let mut actions = Vec::new();
+                let mut undo = Undo::default();
                 for (verb, input) in runs {
-                    let (report, done) = match verbs.run_asking(&verb, &input, Arc::clone(&ask)) {
+                    let ran = verbs.run_asking(&verb, &input, Arc::clone(&ask));
+                    undo.then(ran.undo);
+                    let (report, done) = match ran.said {
                         Ok(report) => (report, true),
                         Err(why) => (why, false),
                     };
@@ -833,6 +927,7 @@ impl Gesture {
                     question,
                     actions,
                     by_convention: true,
+                    undo,
                 });
             })
             .expect("the convention thread could not start");
@@ -921,6 +1016,7 @@ impl Gesture {
         question: String,
         actions: Vec<Action>,
         by_convention: bool,
+        undo: Undo,
     ) {
         let failed: Vec<&str> = actions
             .iter()
@@ -930,6 +1026,12 @@ impl Gesture {
         // Only a convention's actions can all fail: when the model's do, it
         // says why in words.
         let any_done = actions.iter().any(|action| action.done);
+        let done = actions
+            .iter()
+            .filter(|action| action.done)
+            .map(|action| action.report.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         let current = self.panel.as_ref().map(|panel| panel.generation) == Some(generation);
         if current && let Some(panel) = self.panel.take() {
             let kept = self.island.has_keyboard();
@@ -937,17 +1039,12 @@ impl Gesture {
             if kept && let Some(focus) = &panel.focus {
                 focus.restore();
             }
-            let reports: Vec<&str> = actions
-                .iter()
-                .filter(|action| action.done)
-                .map(|action| action.report.as_str())
-                .collect();
             // A convention's actions stop at the first that fails, and no
             // model explains it, so its report shows.
             let all: Vec<&str> = actions.iter().map(|a| a.report.as_str()).collect();
             let (mark, said) = match (any_done, failed.is_empty()) {
-                (true, true) => (Mark::Inserted, reports.join(" ")),
-                (true, false) if !by_convention => (Mark::Inserted, reports.join(" ")),
+                (true, true) => (Mark::Inserted, done.clone()),
+                (true, false) if !by_convention => (Mark::Inserted, done.clone()),
                 (true, false) => (Mark::Failed, all.join(" ")),
                 (false, _) => (Mark::Failed, failed.join(" ")),
             };
@@ -963,7 +1060,14 @@ impl Gesture {
         let mut episode = self.episode(timing, question, outcome, true);
         episode.actions = actions;
         episode.by_convention = by_convention;
+        let undoable = (!undo.is_empty()).then(|| Undoable {
+            episode: episode.started_at_ms,
+            said: undo.said(),
+            undo,
+            at: Instant::now(),
+        });
         self.log_episode(episode);
+        self.undoable = undoable;
     }
 
     /// Sends the answer to the app the user came from.
@@ -1035,6 +1139,8 @@ impl Gesture {
     }
 
     fn log_episode(&mut self, episode: Episode) {
+        // Undo is offered for the latest episode only.
+        self.undoable = None;
         if let Err(e) = self.log.append(&episode) {
             eprintln!("trice: the log could not be written: {e}");
         }
@@ -1255,6 +1361,17 @@ impl trice_verbs::Desktop for Desktop {
         let forgotten = self.reminders()?.forget(about)?;
         let at = jiff::Timestamp::from_millisecond(forgotten.at_ms).map_err(|e| e.to_string())?;
         Ok((at, forgotten.text))
+    }
+
+    fn take_back_reminder(
+        &self,
+        at: jiff::Timestamp,
+        text: &str,
+    ) -> std::result::Result<bool, String> {
+        self.reminders()?.take_back(&Reminder {
+            at_ms: at.as_millisecond(),
+            text: text.into(),
+        })
     }
 
     fn trash(&self) -> std::result::Result<trice_verbs::Trash, String> {

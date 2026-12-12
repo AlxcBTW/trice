@@ -256,12 +256,13 @@ fn replay_ask(asked: &[&Episode]) -> Option<ActionConvention> {
     })
 }
 
-/// The actions `episode` ran, each with its input as JSON, if it acted and
-/// all of them were done.
+/// The actions `episode` ran, each with its input as JSON, if it acted,
+/// all of them were done and the user did not undo them (ADR 0015).
 fn done(episode: &Episode) -> Option<Vec<(&str, Value)>> {
     let all = episode.outcome == Outcome::Acted
         && !episode.actions.is_empty()
-        && episode.actions.iter().all(|a| a.done);
+        && episode.actions.iter().all(|a| a.done)
+        && episode.reaction != Some(Reaction::Undone);
     all.then(|| {
         episode
             .actions
@@ -634,6 +635,22 @@ mod tests {
             runs(&Conventions::learn(&episodes, NOW), "open spotify"),
             None
         );
+    }
+
+    #[test]
+    fn an_undone_action_rules_its_ask_out() {
+        let alike = vec![
+            acted("Code", "next song", &NEXT, 3),
+            acted("Chrome", "next song", &NEXT, 2),
+        ];
+        for by_convention in [false, true] {
+            let mut undone = acted("Mail", "next song", &NEXT, 1);
+            undone.by_convention = by_convention;
+            undone.reaction = Some(Reaction::Undone);
+            let mut episodes = alike.clone();
+            episodes.push(undone);
+            assert_eq!(runs(&Conventions::learn(&episodes, NOW), "next song"), None);
+        }
     }
 
     #[test]

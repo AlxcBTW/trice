@@ -35,8 +35,13 @@ pub enum View<'a> {
     Working,
     /// How a gesture ended, shown briefly.
     Outcome { mark: Mark, label: &'a str },
-    /// The panel, open for typing; `app` is where results will go.
-    Ask { app: &'a str },
+    /// The panel, open for typing; `app` is where results will go. `undo`
+    /// is what the latest action did, while it can still be undone.
+    Ask {
+        app: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        undo: Option<&'a str>,
+    },
     /// The key is held while the panel is open.
     AskListening,
     /// Recognised speech, placed in the panel's field.
@@ -97,6 +102,8 @@ pub enum Message {
     Insert,
     /// The user closed the panel.
     Dismiss,
+    /// The user wants the latest action undone.
+    Undo,
     /// An outcome finished fading out.
     Faded,
     /// The page has loaded and can show things.
@@ -198,8 +205,8 @@ impl Island {
     }
 
     /// Opens the panel and gives it the keyboard; results go to `app`.
-    pub fn ask(&mut self, app: &str) {
-        self.show(&View::Ask { app });
+    pub fn ask(&mut self, app: &str, undo: Option<&str>) {
+        self.show(&View::Ask { app, undo });
         trice_desktop::set_surface_interactive(&self.window, true);
         self.interactive = true;
         if trice_desktop::focus_surface(&self.window) {

@@ -90,6 +90,8 @@
   }
   .answer:empty { display: none; }
   .answer .bars { color: var(--ink-2); height: 14px; margin: 4px 0; }
+  /* What the latest action did, offered for undoing: past, so in the second ink. */
+  .answer .done { margin: 0; color: var(--ink-2); }
   .answer .bars .bar { height: 14px; }
   /* Where the data in an answer came from: part of the answer, so on its edge and close under it. */
   .credit { margin: 2px 0 0; padding: 0 12px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
@@ -123,6 +125,7 @@
     transition: transform 120ms var(--ease-out);
   }
   button kbd { background: rgb(0 0 0 / 0.1); color: rgb(18 18 20 / 0.7); }
+  button.quiet kbd { background: var(--fill); color: var(--ink-2); }
   button:active { transform: scale(0.96); }
   button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 </style>
@@ -144,6 +147,7 @@
     <p class="credit" id="credit" hidden></p>
     <footer class="actions">
       <span class="hint"><kbd>Esc</kbd> to <span id="escape">close</span></span>
+      <button class="quiet" id="undo" aria-describedby="done" hidden>Undo <kbd id="undo-key">Ctrl+Z</kbd></button>
       <button id="insert" hidden>Insert <kbd>↵</kbd></button>
       <div class="choices" id="choices" hidden>
         <button class="quiet" id="decline" aria-describedby="consent-text">Cancel</button>
@@ -287,10 +291,12 @@ const island = {
         this.asked = "";
         $("ask").placeholder = PLACEHOLDER;
         this.setAnswer(null);
+        if (state.undo) this.offerUndo(state.undo);
         $("ask").focus();
         return;
       case "ask-listening":
         this.panel();
+        this.withdrawUndo();
         this.history.fill(0);
         this.meter = bars(BARS, false);
         $("ask-bars").replaceChildren(...this.meter.children);
@@ -416,6 +422,21 @@ const island = {
     this.ready = false;
     this.busy = false;
     $("insert").hidden = true;
+    $("undo").hidden = true;
+    $("ask").setAttribute("aria-describedby", "destination");
+  },
+  /** Offers to undo the latest action, until the user starts a new ask. `said` is what it did. */
+  offerUndo(said) {
+    const done = document.createElement("p");
+    done.className = "done";
+    done.id = "done";
+    done.textContent = said;
+    $("answer").replaceChildren(done);
+    $("undo").hidden = false;
+    $("ask").setAttribute("aria-describedby", "destination done");
+  },
+  withdrawUndo() {
+    if (!$("undo").hidden) this.setAnswer(null);
   },
 
   /** Insert is offered while the field still holds the question that was answered. */
@@ -450,10 +471,23 @@ $("ask").addEventListener("keydown", (event) => {
   }
 });
 $("ask").addEventListener("input", () => {
+  island.withdrawUndo();
   $("panel").classList.remove("answered");
   island.offerInsert();
 });
 $("insert").addEventListener("click", () => send({ type: "insert" }));
+
+// Undo is the platform's own key, taken from the field only while nothing was typed in it.
+const MAC = /Mac/.test(navigator.platform);
+$("undo-key").textContent = MAC ? "⌘Z" : "Ctrl+Z";
+$("undo").setAttribute("aria-keyshortcuts", MAC ? "Meta+Z" : "Control+Z");
+function undo() {
+  if ($("undo").hidden) return;
+  if (document.activeElement === $("undo")) $("ask").focus();
+  $("undo").hidden = true;
+  send({ type: "undo" });
+}
+$("undo").addEventListener("click", undo);
 
 function consent(given) {
   const choices = $("choices");
@@ -466,7 +500,13 @@ function consent(given) {
 $("decline").addEventListener("click", () => consent(false));
 $("consent").addEventListener("click", () => consent(true));
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !event.isComposing) send({ type: "dismiss" });
+  if (event.isComposing) return;
+  if (event.key === "Escape") send({ type: "dismiss" });
+  const undoKey = event.key.toLowerCase() === "z" && (MAC ? event.metaKey : event.ctrlKey);
+  if (undoKey && !event.shiftKey && !event.altKey && !$("undo").hidden && !$("ask").value) {
+    event.preventDefault();
+    undo();
+  }
 });
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 

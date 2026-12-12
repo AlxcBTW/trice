@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use trice_core::{Action, ActionClass, Gate, Origin, gate};
-use trice_verbs::{Ask, Verbs};
+use trice_verbs::{Ask, Ran, Undo, Verbs};
 
 use crate::{Paths, settings};
 
@@ -140,8 +140,13 @@ impl Provider {
         on_text: impl FnMut(&str),
     ) -> Reply {
         let mut actions = Vec::new();
-        let text = self.converse(question, verbs, ask, on_text, &mut actions);
-        Reply { text, actions }
+        let mut undo = Undo::default();
+        let text = self.converse(question, verbs, ask, on_text, &mut actions, &mut undo);
+        Reply {
+            text,
+            actions,
+            undo,
+        }
     }
 
     fn converse(
@@ -151,6 +156,7 @@ impl Provider {
         ask: &Ask,
         mut on_text: impl FnMut(&str),
         actions: &mut Vec<Action>,
+        undo: &mut Undo,
     ) -> Result<String, String> {
         let agent = agent();
         // A window title is written by whatever the window shows, so it
@@ -200,9 +206,10 @@ impl Provider {
             }
             let mut results = Vec::with_capacity(turn.calls.len());
             for call in &turn.calls {
-                let action = act(verbs, call, ask);
+                let (action, changed) = act(verbs, call, ask);
                 results.push(self.result(call, &action));
                 actions.push(action);
+                undo.then(changed);
             }
             messages.push(turn.assistant);
             match self {
@@ -332,6 +339,8 @@ impl Provider {
 pub struct Reply {
     pub text: Result<String, String>,
     pub actions: Vec<Action>,
+    /// What the actions changed, so it can be undone.
+    pub undo: Undo,
 }
 
 /// `text` on one line and without angle brackets, so it cannot end the
@@ -356,25 +365,31 @@ enum Failure {
 
 /// Runs one verb the model called, if its action class lets it run, with
 /// `ask` to ask the user before an effect that needs their consent. The
-/// user asked in the panel, so the intent is direct.
-fn act(verbs: &Verbs, call: &Call, ask: &Ask) -> Action {
+/// user asked in the panel, so the intent is direct. Says too what the
+/// run changed.
+fn act(verbs: &Verbs, call: &Call, ask: &Ask) -> (Action, Undo) {
+    let refused = |why| Ran {
+        said: Err(why),
+        undo: Undo::default(),
+    };
     let ran = match verbs.contract(&call.name) {
-        None => Err(format!("There is no verb called {}.", call.name)),
+        None => refused(format!("There is no verb called {}.", call.name)),
         Some(contract) => match refusal(contract.class) {
-            Some(why) => Err(why),
+            Some(why) => refused(why),
             None => verbs.run_asking(&call.name, &call.input, std::sync::Arc::clone(ask)),
         },
     };
-    let (report, done) = match ran {
+    let (report, done) = match ran.said {
         Ok(report) => (report, true),
         Err(why) => (why, false),
     };
-    Action {
+    let action = Action {
         verb: call.name.clone(),
         input: call.input.clone(),
         report,
         done,
-    }
+    };
+    (action, ran.undo)
 }
 
 /// Why a verb of `class` may not run, if it may not. What needs consent
@@ -938,6 +953,10 @@ mod tests {
             Err(format!("No waiting reminder is about {about}."))
         }
 
+        fn take_back_reminder(&self, _: jiff::Timestamp, _: &str) -> Result<bool, String> {
+            Ok(false)
+        }
+
         fn trash(&self) -> Result<trice_verbs::Trash, String> {
             Ok(trice_verbs::Trash {
                 name: "Recycle Bin",
@@ -1022,19 +1041,20 @@ mod tests {
             name: name.into(),
             input: input.into(),
         };
-        let opened = act(
+        let (opened, changed) = act(
             &verbs,
             &call("open-link", r#"{"url":"https://example.com/x"}"#),
             &nobody(),
         );
+        assert!(changed.is_empty());
         assert!(opened.done, "{}", opened.report);
         assert_eq!(opened.report, "Opened example.com.");
-        let missing = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#), &nobody());
+        let (missing, _) = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#), &nobody());
         assert_eq!(
             (missing.done, missing.report.as_str()),
             (false, "No app called Nope is installed.")
         );
-        assert!(!act(&verbs, &call("format-disk", "{}"), &nobody()).done);
+        assert!(!act(&verbs, &call("format-disk", "{}"), &nobody()).0.done);
     }
 
     #[test]
@@ -1045,7 +1065,7 @@ mod tests {
             name: "empty-trash".into(),
             input: "{}".into(),
         };
-        let declined = act(&verbs, &empty, &nobody());
+        let (declined, _) = act(&verbs, &empty, &nobody());
         assert_eq!(
             (declined.done, declined.report.as_str()),
             (
@@ -1059,7 +1079,7 @@ mod tests {
             *heard.lock().unwrap() = format!("{} {}", consent.question, consent.consequence);
             true
         });
-        let emptied = act(&verbs, &empty, &yes);
+        let (emptied, _) = act(&verbs, &empty, &yes);
         assert_eq!(
             (emptied.done, emptied.report.as_str()),
             (true, "Emptied the Recycle Bin: 3 items deleted for good.")

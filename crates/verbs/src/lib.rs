@@ -81,6 +81,10 @@ pub trait Desktop: Send + Sync {
     /// returns when it was due and its text.
     fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String>;
 
+    /// Takes back the reminder of `text` for `at` that Trice kept, that
+    /// one only; false if it no longer waits.
+    fn take_back_reminder(&self, at: Timestamp, text: &str) -> Result<bool, String>;
+
     /// What the trash holds now.
     fn trash(&self) -> Result<Trash, String>;
 
@@ -164,6 +168,114 @@ pub struct Consent {
 
 /// Asks the user for consent and says whether they gave it.
 pub type Ask = Arc<dyn Fn(&Consent) -> bool + Send + Sync>;
+
+/// What a run of a verb came to.
+#[derive(Debug)]
+pub struct Ran {
+    /// What the verb reported, or why it did not run or failed.
+    pub said: Result<String, String>,
+    /// What it changed, so it can be undone, even if it failed after.
+    pub undo: Undo,
+}
+
+/// What runs changed, as the host functions recorded it, so it can be
+/// put back (ADR 0015). Opening something is not recorded: the user
+/// closes what was opened.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Undo {
+    changes: Vec<Change>,
+    /// What the runs that changed something reported, in their order.
+    said: Vec<String>,
+}
+
+/// One change a host function made, with what it needs to be put back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Change {
+    /// The volume went from `before` to `after`.
+    Sound { before: Sound, after: Sound },
+    /// The computer switched to dark mode, or to light mode.
+    Dark(bool),
+    /// Media in `app` was played, or paused.
+    Played { app: String, playing: bool },
+    /// A reminder was kept.
+    Reminded { at: Timestamp, text: String },
+    /// A reminder was forgotten.
+    Forgot { at: Timestamp, text: String },
+}
+
+impl Undo {
+    /// Whether nothing was changed that can be put back.
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
+    /// What the runs it puts back reported, as the user saw it.
+    pub fn said(&self) -> String {
+        self.said.join(" ")
+    }
+
+    /// Adds what a later run changed.
+    pub fn then(&mut self, later: Undo) {
+        self.changes.extend(later.changes);
+        self.said.extend(later.said);
+    }
+}
+
+impl Change {
+    /// Puts this change back on `desktop` if it is still as the change
+    /// left it, and says what was done.
+    fn put_back(&self, desktop: &dyn Desktop) -> Result<String, String> {
+        let since = |what: &str| format!("{what} changed since then, so Trice left it.");
+        match self {
+            Self::Sound { before, after } => {
+                if desktop.sound()? != *after {
+                    return Err(since("The volume"));
+                }
+                desktop.set_sound(*before)?;
+                Ok(before.back_from(*after))
+            }
+            Self::Dark(dark) => {
+                if desktop.dark()? != *dark {
+                    return Err(since("Light or dark mode"));
+                }
+                desktop.set_dark(!dark)?;
+                Ok(match dark {
+                    true => "Switched back to light mode.".into(),
+                    false => "Switched back to dark mode.".into(),
+                })
+            }
+            Self::Played { app, playing } => {
+                let now = desktop.media(None)?;
+                if now.is_none_or(|now| now.app != *app || now.playing != *playing) {
+                    return Err(since("What plays"));
+                }
+                let back = if *playing {
+                    Playback::Pause
+                } else {
+                    Playback::Play
+                };
+                desktop.media(Some(back))?;
+                Ok(match playing {
+                    true => format!("Paused {app} again."),
+                    false => format!("Playing in {app} again."),
+                })
+            }
+            Self::Reminded { at, text } => match desktop.take_back_reminder(*at, text)? {
+                true => Ok(format!("Took back the reminder: {text}, {}.", when(*at))),
+                false => Err(format!("The reminder “{text}” is no longer waiting.")),
+            },
+            Self::Forgot { at, text } => {
+                if *at <= Timestamp::now() {
+                    return Err(format!(
+                        "The reminder “{text}” was for a time that has passed."
+                    ));
+                }
+                desktop.remind(*at, text)?;
+                Ok(format!("Brought back the reminder: {text}, {}.", when(*at)))
+            }
+        }
+    }
+}
 
 /// What the trash holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,6 +395,18 @@ pub struct Sound {
 impl Sound {
     /// What changed from `before` to this, in words: "Set the volume to
     /// 30% (it was 60%)."
+    /// Says that the sound went back to this from `now`.
+    fn back_from(self, now: Sound) -> String {
+        let level = format!("set the volume back to {}%", self.level);
+        match (now.muted, self.muted, now.level == self.level) {
+            (false, true, true) => "Muted the sound again.".into(),
+            (true, false, true) => "Turned the sound back on.".into(),
+            (false, true, false) => format!("Muted the sound again and {level}."),
+            (true, false, false) => format!("Turned the sound back on and {level}."),
+            _ => format!("S{}.", &level[1..]),
+        }
+    }
+
     fn since(self, before: Sound) -> String {
         let set = format!(
             "set the volume to {}% (it was {}%)",
@@ -487,6 +611,8 @@ struct Run {
     limits: StoreLimits,
     /// Requests made of the desktop so far.
     requests: u32,
+    /// What the run changed, latest last.
+    changes: Vec<Change>,
 }
 
 impl Verbs {
@@ -571,13 +697,49 @@ impl Verbs {
     /// describes. The answer is what the verb says it did; the error says
     /// why it did nothing or stopped, in words the model can act on.
     pub fn run(&self, name: &str, input: &str) -> Result<String, String> {
-        self.run_asking(name, input, Arc::new(|_| false))
+        self.run_asking(name, input, Arc::new(|_| false)).said
     }
 
     /// Runs the verb called `name` as `run` does, asking the user with
     /// `ask` before an effect that needs their consent. Without it, such
-    /// an effect does not happen.
-    pub fn run_asking(&self, name: &str, input: &str, ask: Ask) -> Result<String, String> {
+    /// an effect does not happen. Says too what the run changed.
+    pub fn run_asking(&self, name: &str, input: &str, ask: Ask) -> Ran {
+        let mut changes = Vec::new();
+        let said = self.run_into(name, input, ask, &mut changes);
+        let undo = match changes.is_empty() {
+            true => Undo::default(),
+            false => Undo {
+                said: vec![said.clone().unwrap_or_else(|why| why)],
+                changes,
+            },
+        };
+        Ran { said, undo }
+    }
+
+    /// Puts back what `undo` recorded, latest first, each change only while
+    /// the desktop is still as the run left it, and says what was done.
+    /// The first change that cannot be put back ends it.
+    pub fn undo(&self, undo: &Undo) -> Result<String, String> {
+        let mut said = Vec::new();
+        for change in undo.changes.iter().rev() {
+            match change.put_back(&*self.desktop) {
+                Ok(done) => said.push(done),
+                Err(why) => {
+                    said.push(why);
+                    return Err(said.join(" "));
+                }
+            }
+        }
+        Ok(said.join(" "))
+    }
+
+    fn run_into(
+        &self,
+        name: &str,
+        input: &str,
+        ask: Ask,
+        changes: &mut Vec<Change>,
+    ) -> Result<String, String> {
         let verb = self
             .verbs
             .iter()
@@ -596,6 +758,7 @@ impl Verbs {
                 .table_elements(TABLE)
                 .build(),
             requests: 0,
+            changes: Vec::new(),
         };
         let mut store = Store::new(&self.engine, run);
         store.limiter(|run| &mut run.limits);
@@ -605,7 +768,9 @@ impl Verbs {
         };
         store.set_fuel(FUEL).map_err(stopped)?;
         let instance = verb.ready.instantiate(&mut store).map_err(stopped)?;
-        instance.call_run(&mut store, input).map_err(stopped)?
+        let said = instance.call_run(&mut store, input).map_err(stopped);
+        *changes = std::mem::take(&mut store.data_mut().changes);
+        said?
     }
 }
 
@@ -850,6 +1015,10 @@ impl bindings::trice::verb::desktop::Host for Run {
         }
         let at = ahead(&at)?;
         self.desktop.remind(at, &text)?;
+        self.changes.push(Change::Reminded {
+            at,
+            text: text.clone(),
+        });
         Ok(when(at))
     }
 
@@ -869,7 +1038,9 @@ impl bindings::trice::verb::desktop::Host for Run {
     fn forget_reminder(&mut self, about: String) -> Result<String, String> {
         self.may(Permission::ForgetReminder)?;
         let (at, text) = self.desktop.forget_reminder(about.trim())?;
-        Ok(format!("{text}, {}", when(at)))
+        let said = format!("{text}, {}", when(at));
+        self.changes.push(Change::Forgot { at, text });
+        Ok(said)
     }
 
     fn empty_trash(&mut self) -> Result<String, String> {
@@ -922,7 +1093,16 @@ impl bindings::trice::verb::desktop::Host for Run {
             muted: muted.or(unmute).unwrap_or(before.muted),
         };
         if after != before {
-            self.desktop.set_sound(after)?;
+            if let Err(failed) = self.desktop.set_sound(after) {
+                // Set in part, the sound is as it is now.
+                if let Ok(now) = self.desktop.sound()
+                    && now != before
+                {
+                    self.changes.push(Change::Sound { before, after: now });
+                }
+                return Err(failed);
+            }
+            self.changes.push(Change::Sound { before, after });
         }
         Ok(after.since(before))
     }
@@ -930,12 +1110,26 @@ impl bindings::trice::verb::desktop::Host for Run {
     fn media(&mut self, act: Option<Act>) -> Result<String, String> {
         self.may(Permission::Media)?;
         let act = act.map(Playback::from);
+        // Playing or pausing is undone only where it changed something.
+        let before = match act {
+            Some(Playback::Play | Playback::Pause) => self.desktop.media(None).ok().flatten(),
+            _ => None,
+        };
         let Some(now) = self.desktop.media(act)? else {
             return match act {
                 None => Ok("Nothing is playing, and no app that plays media is open.".into()),
                 Some(_) => Err("No app that plays media is open.".into()),
             };
         };
+        if let (Some(act @ (Playback::Play | Playback::Pause)), Some(before)) = (act, before) {
+            let playing = act == Playback::Play;
+            if before.app == now.app && before.playing != playing {
+                self.changes.push(Change::Played {
+                    app: now.app.clone(),
+                    playing,
+                });
+            }
+        }
         let app = &now.app;
         let track = now.track();
         Ok(match (act, track) {
@@ -964,6 +1158,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             Some(dark) if dark == was => format!("The computer was already in {}.", mode(was)),
             Some(dark) => {
                 self.desktop.set_dark(dark)?;
+                self.changes.push(Change::Dark(dark));
                 format!("Switched to {}.", mode(dark))
             }
         })
@@ -998,6 +1193,8 @@ mod tests {
         sound: Mutex<Sound>,
         dark: Mutex<bool>,
         playing: Mutex<Option<Playing>>,
+        /// The reminders kept, each when and what of.
+        reminders: Mutex<Vec<(i64, String)>>,
         /// Someone else empties the trash just as Trice tries to.
         emptied_elsewhere: bool,
         trash_gone: Mutex<bool>,
@@ -1035,7 +1232,17 @@ mod tests {
 
         fn remind(&self, at: Timestamp, text: &str) -> Result<(), String> {
             self.note(format!("remind {} {text}", at.as_millisecond()));
+            let kept = (at.as_millisecond(), text.to_owned());
+            self.reminders.lock().unwrap().push(kept);
             Ok(())
+        }
+
+        fn take_back_reminder(&self, at: Timestamp, text: &str) -> Result<bool, String> {
+            self.note(format!("take back {text}"));
+            let mut kept = self.reminders.lock().unwrap();
+            let meant = (at.as_millisecond(), text.to_owned());
+            let at = kept.iter().position(|reminder| *reminder == meant);
+            Ok(at.map(|at| kept.remove(at)).is_some())
         }
 
         fn trash(&self) -> Result<Trash, String> {
@@ -1291,6 +1498,94 @@ mod tests {
     }
 
     #[test]
+    fn what_a_run_changed_is_put_back_while_it_stands() {
+        let (verbs, desktop) = builtin();
+        let ran = |name: &str, input: &str| verbs.run_asking(name, input, Arc::new(|_| false));
+        let sound = |level| Sound {
+            level,
+            muted: false,
+        };
+        *desktop.sound.lock().unwrap() = sound(50);
+        let quieter = ran("volume", r#"{"level":20}"#);
+        assert_eq!(quieter.undo.said(), "Set the volume to 20% (it was 50%).");
+        assert_eq!(
+            verbs.undo(&quieter.undo).as_deref(),
+            Ok("Set the volume back to 50%.")
+        );
+        assert_eq!(*desktop.sound.lock().unwrap(), sound(50));
+        // Turned since, the volume stays where the user left it.
+        let quieter = ran("volume", r#"{"level":20}"#);
+        *desktop.sound.lock().unwrap() = sound(35);
+        assert_eq!(
+            verbs.undo(&quieter.undo).unwrap_err(),
+            "The volume changed since then, so Trice left it."
+        );
+        assert_eq!(*desktop.sound.lock().unwrap(), sound(35));
+
+        let dark = ran("appearance", r#"{"dark":true}"#);
+        assert_eq!(
+            verbs.undo(&dark.undo).as_deref(),
+            Ok("Switched back to light mode.")
+        );
+        assert!(!*desktop.dark.lock().unwrap());
+
+        *desktop.playing.lock().unwrap() = Some(Playing {
+            app: "Spotify".into(),
+            playing: true,
+            ..Playing::default()
+        });
+        // Asked to play what already plays, Trice changed nothing.
+        assert!(ran("media", r#"{"act":"play"}"#).undo.is_empty());
+        let paused = ran("media", r#"{"act":"pause"}"#);
+        assert_eq!(
+            verbs.undo(&paused.undo).as_deref(),
+            Ok("Playing in Spotify again.")
+        );
+        assert!(desktop.playing.lock().unwrap().as_ref().unwrap().playing);
+
+        let forgot = ran("forget-reminder", r#"{"about":"Anna"}"#);
+        let back = verbs.undo(&forgot.undo).unwrap();
+        assert!(
+            back.starts_with("Brought back the reminder: call Anna, "),
+            "{back}"
+        );
+        // The reminder kept is the one taken back, and only while it waits.
+        let (_, civil) = local_in(60);
+        let input = serde_json::json!({ "at": civil, "text": "stretch" }).to_string();
+        let reminded = ran("remind", &input);
+        let taken = verbs.undo(&reminded.undo).unwrap();
+        assert!(
+            taken.starts_with("Took back the reminder: stretch, "),
+            "{taken}"
+        );
+        assert!(
+            desktop
+                .reminders
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|(_, text)| text != "stretch")
+        );
+        let reminded = ran("remind", &input);
+        desktop.reminders.lock().unwrap().clear();
+        assert_eq!(
+            verbs.undo(&reminded.undo).unwrap_err(),
+            "The reminder “stretch” is no longer waiting."
+        );
+
+        // What only shows something, changes nothing or has no exact
+        // inverse leaves nothing to put back.
+        assert!(
+            ran("open-link", r#"{"url":"https://example.com"}"#)
+                .undo
+                .is_empty()
+        );
+        assert!(ran("volume", r#"{"level":35}"#).undo.is_empty());
+        assert!(ran("media", r#"{"act":"next"}"#).undo.is_empty());
+        assert_eq!(Undo::default().said(), "");
+    }
+
+    #[test]
     fn the_volume_changes_from_where_it_was() {
         let desktop = Arc::new(Recorder {
             sound: Mutex::new(Sound {
@@ -1542,6 +1837,9 @@ mod tests {
             fn forget_reminder(&self, _: &str) -> Result<(Timestamp, String), String> {
                 Err("no".into())
             }
+            fn take_back_reminder(&self, _: Timestamp, _: &str) -> Result<bool, String> {
+                Err("no".into())
+            }
             fn trash(&self) -> Result<Trash, String> {
                 Err("no".into())
             }
@@ -1722,6 +2020,7 @@ mod tests {
 
         let no = verbs
             .run_asking("empty-trash", "{}", answer(false))
+            .said
             .unwrap_err();
         assert_eq!(
             no,
@@ -1731,7 +2030,10 @@ mod tests {
         assert!(verbs.run("empty-trash", "{}").is_err());
         assert!(!desktop.asked().contains(&"empty trash".to_owned()));
 
-        let yes = verbs.run_asking("empty-trash", "{}", answer(true)).unwrap();
+        let yes = verbs
+            .run_asking("empty-trash", "{}", answer(true))
+            .said
+            .unwrap();
         assert_eq!(
             yes,
             "Emptied the Recycle Bin: 23 items (1.2 GB) deleted for good."
@@ -1761,6 +2063,7 @@ mod tests {
         assert!(
             verbs
                 .run_asking("empty-trash", "{}", answer(true))
+                .said
                 .unwrap()
                 .starts_with("Emptied the Recycle Bin")
         );

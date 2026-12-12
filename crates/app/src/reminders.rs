@@ -131,6 +131,24 @@ impl Reminders {
     }
 }
 
+impl Reminders {
+    /// Takes back exactly `reminder`, as when keeping it is undone; false
+    /// if it no longer waits.
+    pub fn take_back(&self, reminder: &Reminder) -> Result<bool, String> {
+        let mut waiting = self.shared.lock();
+        let Some(at) = waiting.iter().position(|r| r == reminder) else {
+            return Ok(false);
+        };
+        let taken = waiting.remove(at);
+        if let Err(e) = write(&self.shared.path, &waiting) {
+            waiting.insert(at, taken);
+            return Err(format!("The reminder could not be taken back: {e}"));
+        }
+        self.shared.changed.notify_all();
+        Ok(true)
+    }
+}
+
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Vec<Reminder>> {
         self.waiting.lock().unwrap_or_else(|e| e.into_inner())
@@ -284,6 +302,19 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(read(&path).len(), 1);
+    }
+
+    #[test]
+    fn only_the_reminder_kept_is_taken_back() {
+        let path = folder();
+        let reminders = Reminders::start(path.clone(), |_| {});
+        let sooner = reminder(3_600_000, "Stretch");
+        let later = reminder(7_200_000, "Stretch");
+        reminders.add(sooner.clone()).unwrap();
+        reminders.add(later.clone()).unwrap();
+        assert_eq!(reminders.take_back(&later), Ok(true));
+        assert_eq!(read(&path), vec![sooner]);
+        assert_eq!(reminders.take_back(&later), Ok(false));
     }
 
     #[test]
