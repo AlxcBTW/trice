@@ -42,6 +42,14 @@ pub(crate) fn open_app(_: &str) -> Result<String, String> {
     Err("Opening apps is not supported on this system yet.".into())
 }
 
+pub(crate) fn folder(_: crate::Folder) -> Result<std::path::PathBuf, String> {
+    Err("Opening folders is not supported on this system yet.".into())
+}
+
+pub(crate) fn open_path(_: &std::path::Path) -> Result<(), String> {
+    Err("Opening folders is not supported on this system yet.".into())
+}
+
 pub(crate) const TRASH: &str = "trash";
 
 pub(crate) fn trash() -> Result<(u64, Option<u64>), String> {

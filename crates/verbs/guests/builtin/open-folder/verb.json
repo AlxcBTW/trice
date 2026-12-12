@@ -1,0 +1,14 @@
+{
+  "name": "open-folder",
+  "does": "Opens one of the user's own folders in Explorer or Finder: their home folder, the desktop, documents, downloads, pictures, music or videos. Use it when the user asks to open or show one of these folders.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "folder": { "type": "string", "enum": ["home", "desktop", "documents", "downloads", "pictures", "music", "videos"] }
+    },
+    "required": ["folder"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["open-folder"]
+}

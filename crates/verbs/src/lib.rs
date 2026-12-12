@@ -23,7 +23,7 @@ mod bindings {
     wasmtime::component::bindgen!({ world: "verb", path: "wit" });
 }
 
-use bindings::trice::verb::desktop::Loudness;
+use bindings::trice::verb::desktop::{Folder as Place, Loudness};
 
 include!(concat!(env!("OUT_DIR"), "/guests.rs"));
 
@@ -66,6 +66,9 @@ pub trait Desktop: Send + Sync {
     /// Opens the installed app the user knows as `name`, and returns the
     /// name it goes by.
     fn open_app(&self, name: &str) -> Result<String, String>;
+
+    /// Opens one of the user's own folders in Explorer or Finder.
+    fn open_folder(&self, folder: Folder) -> Result<(), String>;
 
     /// Opens a draft in the user's mail app from `mailto`, a `mailto:`
     /// address Trice built from checked parts.
@@ -183,6 +186,39 @@ impl Trash {
     }
 }
 
+/// One of the user's own folders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Folder {
+    /// The folder that holds all the others.
+    Home,
+    /// What the desktop shows.
+    Desktop,
+    /// Documents.
+    Documents,
+    /// Where the browser saves downloads.
+    Downloads,
+    /// Pictures.
+    Pictures,
+    /// Music.
+    Music,
+    /// Videos.
+    Videos,
+}
+
+impl From<Place> for Folder {
+    fn from(place: Place) -> Self {
+        match place {
+            Place::Home => Self::Home,
+            Place::Desktop => Self::Desktop,
+            Place::Documents => Self::Documents,
+            Place::Downloads => Self::Downloads,
+            Place::Pictures => Self::Pictures,
+            Place::Music => Self::Music,
+            Place::Videos => Self::Videos,
+        }
+    }
+}
+
 /// How loud the speakers or headphones are.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sound {
@@ -240,6 +276,8 @@ pub enum Permission {
     OpenLink,
     /// Open an installed app.
     OpenApp,
+    /// Open one of the user's own folders.
+    OpenFolder,
     /// Open a mail draft in the mail app.
     ComposeMail,
     /// Set a reminder.
@@ -261,6 +299,7 @@ impl Permission {
         match self {
             Self::OpenLink => "open links",
             Self::OpenApp => "open apps",
+            Self::OpenFolder => "open folders",
             Self::ComposeMail => "write mail",
             Self::Remind => "set reminders",
             Self::ForgetReminder => "forget reminders",
@@ -285,6 +324,7 @@ impl Permission {
         match self {
             Self::OpenLink
             | Self::OpenApp
+            | Self::OpenFolder
             | Self::ComposeMail
             | Self::Remind
             | Self::ForgetReminder
@@ -689,6 +729,11 @@ impl bindings::trice::verb::desktop::Host for Run {
         self.desktop.open_app(&name)
     }
 
+    fn open_folder(&mut self, folder: Place) -> Result<(), String> {
+        self.may(Permission::OpenFolder)?;
+        self.desktop.open_folder(folder.into())
+    }
+
     fn compose_mail(
         &mut self,
         to: Vec<String>,
@@ -868,6 +913,11 @@ mod tests {
             })
         }
 
+        fn open_folder(&self, folder: Folder) -> Result<(), String> {
+            self.note(format!("folder {folder:?}"));
+            Ok(())
+        }
+
         fn empty_trash(&self) -> Result<(), String> {
             self.note("empty trash".into());
             if self.emptied_elsewhere {
@@ -934,6 +984,7 @@ mod tests {
                 "exchange",
                 "forget-reminder",
                 "open-app",
+                "open-folder",
                 "open-link",
                 "remind",
                 "volume",
@@ -968,6 +1019,22 @@ mod tests {
         "daily":{"time":["2026-12-12","2026-12-13"],"weather_code":[61,71],
             "temperature_2m_min":[1.6,-0.4],"temperature_2m_max":[6.2,2.0],
             "precipitation_probability_max":[60,null]}}"#;
+
+    #[test]
+    fn only_the_users_own_folders_open() {
+        let (verbs, desktop) = builtin();
+        let run = |input: &str| verbs.run("open-folder", input);
+        assert_eq!(
+            run(r#"{"folder":"downloads"}"#).unwrap(),
+            "Opened the Downloads folder."
+        );
+        assert_eq!(
+            run(r#"{"folder":"home"}"#).unwrap(),
+            "Opened your home folder."
+        );
+        assert!(run(r#"{"folder":"C:\Windows"}"#).is_err());
+        assert_eq!(desktop.asked(), ["folder Downloads", "folder Home"]);
+    }
 
     #[test]
     fn dark_mode_is_switched_only_when_it_is_not_on() {
@@ -1241,6 +1308,9 @@ mod tests {
                 Err("no".into())
             }
             fn sound(&self) -> Result<Sound, String> {
+                Err("no".into())
+            }
+            fn open_folder(&self, _: Folder) -> Result<(), String> {
                 Err("no".into())
             }
             fn set_sound(&self, _: Sound) -> Result<(), String> {

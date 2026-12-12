@@ -1117,6 +1117,20 @@ impl trice_verbs::Desktop for Desktop {
         trice_desktop::set_sound(sound.level, sound.muted)
     }
 
+    fn open_folder(&self, folder: trice_verbs::Folder) -> std::result::Result<(), String> {
+        use trice_desktop::Folder as To;
+        use trice_verbs::Folder::*;
+        trice_desktop::open_folder(match folder {
+            Home => To::Home,
+            Desktop => To::Desktop,
+            Documents => To::Documents,
+            Downloads => To::Downloads,
+            Pictures => To::Pictures,
+            Music => To::Music,
+            Videos => To::Videos,
+        })
+    }
+
     fn dark(&self) -> std::result::Result<bool, String> {
         trice_desktop::dark()
     }

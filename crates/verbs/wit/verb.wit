@@ -10,6 +10,20 @@ interface desktop {
     /// the name the app goes by, which can be longer.
     open-app: func(name: string) -> result<string, string>;
 
+    /// One of the user's own folders.
+    enum folder {
+        home,
+        desktop,
+        documents,
+        downloads,
+        pictures,
+        music,
+        videos,
+    }
+
+    /// Opens one of the user's own folders in Explorer or Finder.
+    open-folder: func(folder: folder) -> result<_, string>;
+
     /// Opens a draft in the user's mail app, for the user to check and
     /// send. Recipients are plain addresses; any of the parts may be empty.
     compose-mail: func(to: list<string>, subject: string, body: string) -> result<_, string>;

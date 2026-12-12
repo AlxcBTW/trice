@@ -32,6 +32,25 @@ pub(crate) fn open_link(url: &str) -> Result<(), String> {
     open([OsStr::new(url)])
 }
 
+pub(crate) fn folder(folder: crate::Folder) -> Result<PathBuf, String> {
+    use crate::Folder::*;
+    let home = env::var_os("HOME").ok_or("Trice does not know your home folder.")?;
+    let home = PathBuf::from(home);
+    Ok(match folder {
+        Home => home,
+        Desktop => home.join("Desktop"),
+        Documents => home.join("Documents"),
+        Downloads => home.join("Downloads"),
+        Pictures => home.join("Pictures"),
+        Music => home.join("Music"),
+        Videos => home.join("Movies"),
+    })
+}
+
+pub(crate) fn open_path(path: &Path) -> Result<(), String> {
+    open([path.as_os_str()])
+}
+
 pub(crate) const TRASH: &str = "Trash";
 
 /// The items in the Trash. Finder does not say their size without adding

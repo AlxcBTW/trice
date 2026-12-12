@@ -958,6 +958,10 @@ mod tests {
             Ok(())
         }
 
+        fn open_folder(&self, _: trice_verbs::Folder) -> Result<(), String> {
+            Ok(())
+        }
+
         fn dark(&self) -> Result<bool, String> {
             Ok(false)
         }

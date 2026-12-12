@@ -155,6 +155,43 @@ pub fn compose_mail(mailto: &str) -> Result<(), String> {
     platform::open_link(mailto).map_err(|e| format!("No mail app took the draft: {e}"))
 }
 
+/// One of the user's own folders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Folder {
+    /// The folder that holds all the others.
+    Home,
+    /// What the desktop shows.
+    Desktop,
+    /// Documents.
+    Documents,
+    /// Where the browser saves downloads.
+    Downloads,
+    /// Pictures.
+    Pictures,
+    /// Music.
+    Music,
+    /// Videos, which macOS calls Movies.
+    Videos,
+}
+
+impl Folder {
+    /// Every folder, for tests and lists.
+    pub const ALL: [Folder; 7] = [
+        Folder::Home,
+        Folder::Desktop,
+        Folder::Documents,
+        Folder::Downloads,
+        Folder::Pictures,
+        Folder::Music,
+        Folder::Videos,
+    ];
+}
+
+/// Opens `folder` in Explorer or Finder.
+pub fn open_folder(folder: Folder) -> Result<(), String> {
+    platform::open_path(&platform::folder(folder)?)
+}
+
 /// Opens the installed app the user means by `name` and returns the name
 /// it goes by, which can be longer: "chrome" opens "Google Chrome".
 pub fn open_app(name: &str) -> Result<String, String> {
@@ -355,6 +392,19 @@ mod tests {
                 assert_eq!(before, after);
             }
             Err(said) => assert_eq!(said, "No speakers or headphones are connected."),
+        }
+    }
+
+    #[test]
+    #[cfg(any(windows, target_os = "macos"))]
+    fn the_users_folders_are_found_where_the_system_keeps_them() {
+        // Only looks them up; nothing opens.
+        for folder in Folder::ALL {
+            let path = std::thread::spawn(move || platform::folder(folder))
+                .join()
+                .unwrap()
+                .unwrap();
+            assert!(path.is_absolute(), "{folder:?}: {path:?}");
         }
     }
 

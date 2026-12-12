@@ -9,6 +9,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -22,10 +23,11 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT,
-    SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW,
-    SHGetKnownFolderItem, SHQUERYRBINFO, SHQueryRecycleBinW, SIGDN, SIGDN_NORMALDISPLAY,
-    SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
+    BHID_EnumItems, FOLDERID_AppsFolder, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads,
+    FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_Videos, IEnumShellItems,
+    IShellItem, KF_FLAG_DEFAULT, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND,
+    SHEmptyRecycleBinW, SHGetKnownFolderItem, SHGetKnownFolderPath, SHQUERYRBINFO,
+    SHQueryRecycleBinW, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, w};
@@ -229,6 +231,38 @@ pub(crate) fn open_app(name: &str) -> Result<String, String> {
     let (found, id) = &apps[meant];
     shell_open(&format!("shell:AppsFolder\\{id}"))?;
     Ok(found.clone())
+}
+
+pub(crate) fn folder(folder: crate::Folder) -> Result<PathBuf, String> {
+    use crate::Folder::*;
+    let id = match folder {
+        Home => &FOLDERID_Profile,
+        Desktop => &FOLDERID_Desktop,
+        Documents => &FOLDERID_Documents,
+        Downloads => &FOLDERID_Downloads,
+        Pictures => &FOLDERID_Pictures,
+        Music => &FOLDERID_Music,
+        Videos => &FOLDERID_Videos,
+    };
+    shell_thread();
+    // SAFETY: `id` is a known folder's id; the path the shell allocates is
+    // copied, then freed once.
+    unsafe {
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)
+            .map_err(|e| format!("Windows did not say where that folder is: {}", e.message()))?;
+        let copied = path.to_string();
+        CoTaskMemFree(Some(path.0 as *const c_void));
+        copied
+            .map(PathBuf::from)
+            .map_err(|_| "The folder's path is not valid text.".to_owned())
+    }
+}
+
+pub(crate) fn open_path(path: &Path) -> Result<(), String> {
+    let path = path
+        .to_str()
+        .ok_or("The folder's path is not valid text.")?;
+    shell_open(path)
 }
 
 /// Opens `target` as a double click would.

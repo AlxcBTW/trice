@@ -147,6 +147,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "open-folder"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "open-link"
 version = "0.0.0"
 dependencies = [
