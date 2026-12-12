@@ -75,7 +75,14 @@ pub fn run(paths: &Paths) -> Result {
     let log = Log::open(&paths.log)?;
     let conventions = Conventions::learn(&Log::read(&paths.log)?, unix_ms());
     let (spec, hotkey) = hotkey(paths)?;
-    let microphone = default_microphone().ok_or("no microphone is set as the default input")?;
+    let replay = std::env::var_os(REPLAY_VAR).map(PathBuf::from);
+    // A replayed file stands in for the microphone, so a machine without
+    // one, such as a test runner, can still drive the gesture.
+    let microphone = match (default_microphone(), &replay) {
+        (Some(name), _) => name,
+        (None, Some(_)) => "none".into(),
+        (None, None) => return Err("no microphone is set as the default input".into()),
+    };
     let provider = Provider::configured(paths).map(Arc::new);
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
@@ -121,7 +128,7 @@ pub fn run(paths: &Paths) -> Result {
         island,
         press: None,
         panel: None,
-        replay: std::env::var_os(REPLAY_VAR).map(PathBuf::from),
+        replay,
     };
     if let Some(file) = &gesture.replay {
         println!("Replaying {} instead of the microphone.", file.display());

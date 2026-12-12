@@ -26,3 +26,34 @@ jobs:
       - run: cargo test --workspace
       - name: Start at login, then remove it again
         run: cargo test -p trice -- --ignored
+
+  # The whole gesture on a real Windows desktop: the key is held, a spoken
+  # sentence stands in for the microphone, and its text must land in
+  # Notepad; an edit to it must come back as a reaction.
+  gesture:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gesture
+      - uses: actions/cache@v6
+        with:
+          path: ~\AppData\Roaming\Trice\models
+          key: speech-model-parakeet-tdt-0.6b-v3-int8
+      - name: Speak a sentence into a WAV file
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+          $voice.SetOutputToWaveFile("$env:GITHUB_WORKSPACE\speech.wav", $format)
+          $voice.Speak("Please send the weekly report to the whole team before Friday.")
+          $voice.Dispose()
+      - name: Recognise it, fetching the model on a cold cache
+        run: cargo run --release --locked -p trice -- transcribe speech.wav
+      - name: Hold the key and check where the text lands
+        env:
+          TRICE_E2E_WAV: ${{ github.workspace }}\speech.wav
+        run: cargo test --release --locked -p trice --test gesture -- --ignored --nocapture
