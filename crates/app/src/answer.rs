@@ -22,7 +22,8 @@ use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Pace, Token
 use trice_desktop::Selected;
 use trice_verbs::{Ask, Contract, Picture, Ran, Undo, Verbs};
 
-use crate::watch::Watch;
+use crate::plan::{Attempt, Plan};
+use crate::watch::{Watch, guarded};
 use crate::{Paths, settings};
 
 const CLAUDE_API: &str = "https://api.anthropic.com/v1";
@@ -117,7 +118,9 @@ did not work.\n\
 - When you are done, say in one short sentence what happened. When the user asked a question, \
 answer it in a few sentences.\n\
 - Trice itself asks the user before anything that reaches other people or cannot be undone, so \
-do not ask for permission yourself.\n\
+do not ask for permission yourself. It collects those steps into one plan that the user approves \
+at the end: a tool that reports it waits for the plan has done nothing yet, so carry on with \
+what does not depend on it, and say in your last sentence what waits for the user's yes.\n\
 - Answer in the language the user speaks or writes. Write plain text: no Markdown, since most \
 apps show the characters literally.\n\
 - The context says where the user came from. A <selected> part is the text the user had \
@@ -133,6 +136,8 @@ pub struct Question<'a> {
     /// What the user had selected in that app, if anything.
     pub selected: Option<&'a Selected>,
     pub autonomy: Autonomy,
+    /// Collects what needs the user's yes, to be approved once at the end.
+    pub plan: Option<&'a Plan>,
 }
 
 /// Why no model can be used, and how to fix it.
@@ -299,8 +304,8 @@ impl Provider {
         loop {
             // A verb the model has called whole may start while it still
             // streams the next, one at a time and in order.
-            let mut streamed =
-                verbs.map(|verbs| Streamed::new(verbs, ask, &watch, self.may_decline()));
+            let mut streamed = verbs
+                .map(|verbs| Streamed::new(verbs, ask, &watch, self.may_decline(), question.plan));
             let turn = match self.turn(&agent, SYSTEM, &messages, &tools, so_far, streamed.as_mut())
             {
                 Ok(turn) => turn,
@@ -334,7 +339,10 @@ impl Provider {
                 }
                 // What clicks, typing and keys did only the apps show: Trice
                 // checks, and the model finishes what is missing (ADR 0019).
-                let unconfirmed = verbs.filter(|verbs| unconfirmed(verbs, actions));
+                // Steps that wait for the plan are checked once it has run.
+                let unconfirmed = verbs.filter(|verbs| {
+                    unconfirmed(verbs, actions) && !question.plan.is_some_and(Plan::waits)
+                });
                 if let Some(verbs) = unconfirmed
                     && checks < CHECKS
                 {
@@ -545,6 +553,27 @@ impl Provider {
         found
     }
 
+    /// Checks, after a plan ran, what its steps left in the apps, if only
+    /// the apps can confirm it (ADR 0029). The model hears nothing of it.
+    pub fn check_plan(
+        &self,
+        question: &Question,
+        verbs: &Verbs,
+        actions: &[Action],
+        run: &mut Run,
+        tokens: &mut Tokens,
+        mut on_run: impl FnMut(&Run),
+    ) -> Option<Check> {
+        if !unconfirmed(verbs, actions) {
+            return None;
+        }
+        let mut so_far = Progress {
+            run,
+            on_run: &mut on_run,
+        };
+        self.check_result(&agent(), question, verbs, actions, &mut so_far, tokens)
+    }
+
     fn inspect(
         &self,
         agent: &ureq::Agent,
@@ -601,7 +630,7 @@ impl Provider {
             let mut results = Vec::with_capacity(turn.calls.len());
             let mut pictured = Vec::new();
             for call in &turn.calls {
-                let (action, _, pictures) = act(&looking, call, &nobody);
+                let (action, _, pictures) = act(&looking, call, &nobody, None, None);
                 results.push(self.result(call, &action, &pictures));
                 pictured.extend(pictures);
             }
@@ -909,6 +938,17 @@ impl Run {
         }
     }
 
+    /// Adds a step already ended, for an action that ran after the model's
+    /// words did.
+    pub fn finished(&mut self, action: &Action) {
+        self.lines.push(Line::Step {
+            text: String::new(),
+            state: Step::Running,
+        });
+        let at = self.lines.len() - 1;
+        self.end(at, action);
+    }
+
     /// Ends the step at `at` with what `action` came to.
     fn end(&mut self, at: usize, action: &Action) {
         if let Some(Line::Step { text, state }) = self.lines.get_mut(at) {
@@ -1002,6 +1042,7 @@ struct Streamed<'a> {
     ask: &'a Ask,
     /// What the run read from outside (ADR 0030).
     watch: &'a Watch,
+    plan: Option<&'a Plan>,
     /// The service may drop the calls of a declined attempt, so only verbs
     /// that find something out may start before the message ends.
     cautious: bool,
@@ -1042,11 +1083,18 @@ struct Taken {
 }
 
 impl<'a> Streamed<'a> {
-    fn new(verbs: &'a Verbs, ask: &'a Ask, watch: &'a Watch, cautious: bool) -> Self {
+    fn new(
+        verbs: &'a Verbs,
+        ask: &'a Ask,
+        watch: &'a Watch,
+        cautious: bool,
+        plan: Option<&'a Plan>,
+    ) -> Self {
         Self {
             verbs,
             ask,
             watch,
+            plan,
             cautious,
             held: false,
             steps: Vec::new(),
@@ -1115,8 +1163,9 @@ impl<'a> Streamed<'a> {
         so_far: &mut Progress,
     ) -> (Action, Undo, Vec<Picture>, Duration) {
         let began = Instant::now();
-        let ask = self.watch.guard(self.ask, &call.input);
-        let (action, changed, pictures) = act(self.verbs, call, &ask);
+        let note = self.watch.note(&call.input);
+        let (action, changed, pictures) =
+            act(self.verbs, call, self.ask, self.plan, note.as_deref());
         if let Some(contract) = self.verbs.contract(&call.name) {
             self.watch.took(contract, &call.input, &action);
         }
@@ -1352,22 +1401,36 @@ enum Failure {
 /// `ask` to ask the user before an effect that needs their consent. The
 /// user asked in the panel, so the intent is direct. Says too what the
 /// run changed and the pictures it took.
-fn act(verbs: &Verbs, call: &Call, ask: &Ask) -> (Action, Undo, Vec<Picture>) {
+/// Runs `call` with `ask` for its consent. `note` says where a value in
+/// it came from, if one came from outside (ADR 0030); with a plan, an
+/// effect that needs a yes waits for it (ADR 0029).
+fn act(
+    verbs: &Verbs,
+    call: &Call,
+    ask: &Ask,
+    plan: Option<&Plan>,
+    note: Option<&str>,
+) -> (Action, Undo, Vec<Picture>) {
     let refused = |why| Ran {
         pictures: Vec::new(),
         said: Err(why),
         undo: Undo::default(),
     };
+    let attempt = plan.map(|plan| plan.attempt(&call.name, &call.input, ask, note));
+    let ask = attempt
+        .as_ref()
+        .map_or_else(|| guarded(ask, note), Attempt::ask);
     let ran = match verbs.contract(&call.name) {
         None => refused(format!("There is no verb called {}.", call.name)),
         Some(contract) => match refusal(contract.class) {
             Some(why) => refused(why),
-            None => verbs.run_asking(&call.name, &call.input, std::sync::Arc::clone(ask)),
+            None => verbs.run_asking(&call.name, &call.input, ask),
         },
     };
-    let (report, done) = match ran.said {
-        Ok(report) => (report, true),
-        Err(why) => (why, false),
+    let (report, done) = match (ran.said, attempt.and_then(|attempt| attempt.waiting())) {
+        (_, Some(waits)) => (waits, false),
+        (Ok(report), None) => (report, true),
+        (Err(why), None) => (why, false),
     };
     let action = Action {
         verb: call.name.clone(),
@@ -2357,16 +2420,28 @@ mod tests {
             &verbs,
             &call("open-link", r#"{"url":"https://example.com/x"}"#),
             &nobody(),
+            None,
+            None,
         );
         assert!(changed.is_empty());
         assert!(opened.done, "{}", opened.report);
         assert_eq!(opened.report, "Opened example.com.");
-        let (missing, _, _) = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#), &nobody());
+        let (missing, _, _) = act(
+            &verbs,
+            &call("open-app", r#"{"name":"Nope"}"#),
+            &nobody(),
+            None,
+            None,
+        );
         assert_eq!(
             (missing.done, missing.report.as_str()),
             (false, "No app called Nope is installed.")
         );
-        assert!(!act(&verbs, &call("format-disk", "{}"), &nobody()).0.done);
+        assert!(
+            !act(&verbs, &call("format-disk", "{}"), &nobody(), None, None)
+                .0
+                .done
+        );
     }
 
     #[test]
@@ -2377,7 +2452,7 @@ mod tests {
             name: "empty-trash".into(),
             input: "{}".into(),
         };
-        let (declined, _, _) = act(&verbs, &empty, &nobody());
+        let (declined, _, _) = act(&verbs, &empty, &nobody(), None, None);
         assert_eq!(
             (declined.done, declined.report.as_str()),
             (
@@ -2391,7 +2466,7 @@ mod tests {
             *heard.lock().unwrap() = format!("{} {}", consent.question, consent.consequence);
             true
         });
-        let (emptied, _, _) = act(&verbs, &empty, &yes);
+        let (emptied, _, _) = act(&verbs, &empty, &yes, None, None);
         assert_eq!(
             (emptied.done, emptied.report.as_str()),
             (true, "Emptied the Recycle Bin: 3 items deleted for good.")
@@ -2399,6 +2474,105 @@ mod tests {
         assert_eq!(
             *asked.lock().unwrap(),
             "Empty the Recycle Bin? 3 items will be deleted for good."
+        );
+    }
+
+    /// The model's call to empty the trash, and the reply that holds it.
+    fn planned_reply(verbs: &Verbs, plan: &Plan) -> Reply {
+        let empty = Call {
+            id: "1".into(),
+            name: "empty-trash".into(),
+            input: "{}".into(),
+        };
+        let (action, _, _) = act(verbs, &empty, &nobody(), Some(plan), None);
+        Reply {
+            text: Ok("I will empty it once you say yes.".into()),
+            actions: vec![action],
+            undo: Undo::default(),
+            check: None,
+            tokens: Tokens::default(),
+            pace: Pace::default(),
+            run: Run::default(),
+        }
+    }
+
+    #[test]
+    fn what_needs_a_yes_waits_for_the_plan_and_one_yes_runs_it_as_previewed() {
+        let verbs = verbs();
+        let plan = Plan::new(Autonomy::AskFirst);
+        let mut reply = planned_reply(&verbs, &plan);
+        let waiting = &reply.actions[0];
+        assert!(!waiting.done);
+        assert!(
+            waiting.report.ends_with(
+                "this will happen: Empty the Recycle Bin? 3 items will be deleted for good."
+            ),
+            "{}",
+            waiting.report
+        );
+        assert_eq!(plan.consents().len(), 1);
+        // The live preview is what the user saw, so nobody is asked again.
+        let again: Ask = std::sync::Arc::new(|_| panic!("the user already said yes"));
+        plan.resolve(&mut reply, &verbs, true, &again);
+        let ran = &reply.actions[0];
+        assert_eq!(
+            (ran.done, ran.report.as_str()),
+            (true, "Emptied the Recycle Bin: 3 items deleted for good.")
+        );
+        assert_eq!(
+            reply.text,
+            Ok("Emptied the Recycle Bin: 3 items deleted for good.".into())
+        );
+        assert_eq!(reply.run.lines.len(), 1);
+    }
+
+    #[test]
+    fn a_no_to_the_plan_runs_nothing_that_was_pending() {
+        let verbs = verbs();
+        let plan = Plan::new(Autonomy::AskFirst);
+        let mut reply = planned_reply(&verbs, &plan);
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let heard = std::sync::Arc::clone(&asked);
+        let ask: Ask = std::sync::Arc::new(move |_| {
+            heard.store(true, std::sync::atomic::Ordering::Relaxed);
+            true
+        });
+        plan.resolve(&mut reply, &verbs, false, &ask);
+        assert!(!asked.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(!reply.actions[0].done);
+        assert_eq!(
+            reply.actions[0].report,
+            "The user declined the plan, so nothing ran."
+        );
+        assert_eq!(reply.text, Ok("Nothing ran: you declined the plan.".into()));
+    }
+
+    #[test]
+    fn a_step_whose_live_preview_changed_asks_again_on_its_own() {
+        let verbs = verbs();
+        let plan = Plan::new(Autonomy::AskFirst);
+        let mut reply = planned_reply(&verbs, &plan);
+        // The user approved a preview of 2 items; the bin now holds 3.
+        let mut seen = plan.consents().remove(0);
+        seen.consequence = "2 items will be deleted for good.".into();
+        let stale = Plan::new(Autonomy::AskFirst);
+        assert!(!(stale.attempt("empty-trash", "{}", &nobody(), None).ask())(&seen));
+        reply.actions[0].report = reply.actions[0].report.replace("3 items", "2 items");
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = std::sync::Arc::clone(&heard);
+        let no: Ask = std::sync::Arc::new(move |consent| {
+            kept.lock().unwrap().push(consent.consequence.clone());
+            false
+        });
+        stale.resolve(&mut reply, &verbs, true, &no);
+        assert_eq!(
+            *heard.lock().unwrap(),
+            ["3 items will be deleted for good."]
+        );
+        assert!(!reply.actions[0].done);
+        assert_eq!(
+            reply.actions[0].report,
+            "The user chose not to empty the Recycle Bin, so nothing was deleted."
         );
     }
 
@@ -2470,6 +2644,7 @@ mod tests {
         title: "notes.txt",
         selected: None,
         autonomy: Autonomy::AskFirst,
+        plan: None,
     };
 
     #[test]
@@ -2692,6 +2867,7 @@ mod tests {
         let looking = verbs().finding_out();
         let question = Question {
             autonomy: Autonomy::LookOnly,
+            plan: None,
             ..QUESTION
         };
         let reply = provider.answer(&question, Some(&looking), &nobody(), |_| {});

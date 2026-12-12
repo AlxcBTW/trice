@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::{Window, WindowBuilder};
+use trice_verbs::Consent;
 use wry::{WebView, WebViewBuilder};
 
 use crate::Result;
@@ -82,9 +83,36 @@ pub enum View<'a> {
         consequence: &'a str,
         act: &'a str,
     },
+    /// Trice asks once for every step that needs a yes, each in its own
+    /// words and in the order they run; one button runs them all. `id`
+    /// comes back with the answer, as for a consent.
+    Plan {
+        id: u64,
+        steps: Vec<Planned<'a>>,
+        act: &'a str,
+    },
     /// Something the user has to act on, with how to fix it. `fix` is
     /// trusted markup written by Trice, never by a model.
     Problem { text: &'a str, fix: &'a str },
+}
+
+/// One step of a plan as the Island shows it.
+#[derive(Debug, Serialize)]
+pub struct Planned<'a> {
+    question: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exact: Option<&'a str>,
+    consequence: &'a str,
+}
+
+impl<'a> From<&'a Consent> for Planned<'a> {
+    fn from(consent: &'a Consent) -> Self {
+        Self {
+            question: &consent.question,
+            exact: consent.exact.as_deref(),
+            consequence: &consent.consequence,
+        }
+    }
 }
 
 /// A reminder as the Island shows it.

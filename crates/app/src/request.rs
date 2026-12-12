@@ -62,6 +62,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
                 title: "",
                 selected: None,
                 autonomy,
+                plan: None,
             };
             let mut shown = 0;
             let mut out = std::io::stdout();

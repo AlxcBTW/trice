@@ -29,8 +29,9 @@ use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Line, Provider, Question, Run, Unset};
 use crate::insert::Inserter;
-use crate::island::{Due, Island, Mark, Message, View, escape};
+use crate::island::{Due, Island, Mark, Message, Planned, View, escape};
 use crate::learned;
+use crate::plan::{self, Plan};
 use crate::reaction::Reactions;
 use crate::reminders::{Reminder, Reminders};
 use crate::routines::{Clock, Due as RoutineDue, Queue, Routines};
@@ -305,6 +306,13 @@ enum Event {
     Asked {
         generation: u64,
         consent: Consent,
+        reply: mpsc::Sender<bool>,
+    },
+    /// The panel's question number `generation` ended with steps that wait
+    /// for the user's yes; `reply` carries their answer to the whole plan.
+    Planned {
+        generation: u64,
+        consents: Vec<Consent>,
         reply: mpsc::Sender<bool>,
     },
     /// A reminder came due.
@@ -627,6 +635,11 @@ impl Gesture {
                 consent,
                 reply,
             } => self.asked(generation, &consent, reply),
+            Event::Planned {
+                generation,
+                consents,
+                reply,
+            } => self.planned(generation, &consents, reply),
             Event::Reminded(reminder) => self.reminded(reminder),
             Event::Routine(due) => {
                 println!("trice: routine due: {}", due.routine.request);
@@ -954,6 +967,33 @@ impl Gesture {
         self.island.take_keyboard();
     }
 
+    /// Shows the plan in the panel, if the question it is for is still the
+    /// panel's; otherwise the answer is no. One yes or no covers all of it.
+    fn planned(&mut self, generation: u64, consents: &[Consent], reply: mpsc::Sender<bool>) {
+        let Some(panel) = &mut self.panel else {
+            return;
+        };
+        if panel.generation != generation {
+            return;
+        }
+        self.consents += 1;
+        let id = self.consents;
+        let said: Vec<String> = (consents.iter())
+            .map(|consent| format!("{} {}", consent.question, consent.consequence))
+            .collect();
+        panel.consent = Some(Asking {
+            id,
+            said: said.join(" "),
+            reply,
+        });
+        self.island.show(&View::Plan {
+            id,
+            steps: consents.iter().map(Planned::from).collect(),
+            act: &plan::button(consents),
+        });
+        self.island.take_keyboard();
+    }
+
     /// The question for consent `id`, if it still waits for its answer.
     fn asking(&self, id: u64) -> Option<&Asking> {
         let panel = self.panel.as_ref().and_then(|panel| panel.consent.as_ref());
@@ -1134,6 +1174,7 @@ impl Gesture {
                     app: ROUTINE_FROM,
                     title: "",
                     selected: None,
+                    plan: None,
                     autonomy,
                 };
                 let verbs = verbs.as_deref();
@@ -1372,6 +1413,7 @@ impl Gesture {
             released: panel.opened,
         };
         let autonomy = self.autonomy();
+        let plan = Plan::new(autonomy);
         let forward = self.proxy.clone();
         let ask: Ask = Arc::new(move |consent: &Consent| {
             if !consent.asks(autonomy) {
@@ -1426,14 +1468,38 @@ impl Gesture {
                     title: &title,
                     selected: selected.as_ref(),
                     autonomy,
+                    plan: Some(&plan),
                 };
                 let verbs = verbs.as_deref();
-                let reply = provider.answer(&question, verbs, &ask, |run| {
+                let showing = |run: &Run| {
                     let _ = proxy.send_event(Event::Answering {
                         generation,
                         run: run.clone(),
                     });
-                });
+                };
+                let mut reply = provider.answer(&question, verbs, &ask, showing);
+                // What needs the user's yes is asked once, as a plan (ADR 0029).
+                if let (Some(verbs), true) = (verbs, plan.waits()) {
+                    let (answer, approval) = mpsc::channel();
+                    let consents = plan.consents();
+                    let shown = Event::Planned {
+                        generation,
+                        consents,
+                        reply: answer,
+                    };
+                    let approved =
+                        proxy.send_event(shown).is_ok() && approval.recv().unwrap_or(false);
+                    plan.resolve(&mut reply, verbs, approved, &ask);
+                    let (actions, run, tokens) =
+                        (&reply.actions, &mut reply.run, &mut reply.tokens);
+                    let checked = match approved {
+                        true => {
+                            provider.check_plan(&question, verbs, actions, run, tokens, showing)
+                        }
+                        false => None,
+                    };
+                    reply.check = checked.or(reply.check);
+                }
                 // Something done, such as a page opened, stands even if the
                 // words after it failed, as does what a failed verb changed;
                 // something found is for the answer.

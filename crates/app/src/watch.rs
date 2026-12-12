@@ -33,22 +33,11 @@ impl Watch {
         }
     }
 
-    /// `ask`, but a question for an effect that uses a value from outside
-    /// says where it came from and is never answered by autopilot. `input`
-    /// is what the effect is called with.
-    pub fn guard(&self, ask: &Ask, input: &str) -> Ask {
-        let note = self.provenance.lock().ok().and_then(|p| p.says(input));
-        let Some(note) = note else {
-            return Arc::clone(ask);
-        };
-        let ask = Arc::clone(ask);
-        Arc::new(move |consent: &Consent| {
-            ask(&Consent {
-                consequence: format!("{note} {}", consent.consequence),
-                outside: true,
-                ..consent.clone()
-            })
-        })
+    /// Where a value in `input`, what an effect is called with, came from,
+    /// when one came from outside. Its question then says so and is never
+    /// answered by autopilot (see [`guarded`]).
+    pub fn note(&self, input: &str) -> Option<String> {
+        self.provenance.lock().ok().and_then(|p| p.says(input))
     }
 
     /// Takes in what `contract`'s verb did with `input` and reported: an
@@ -95,6 +84,28 @@ fn source(contract: &Contract, input: &str) -> String {
     }
 }
 
+/// `ask`, but each question says `note`, where a value in it came from,
+/// and is never answered by autopilot.
+pub fn guarded(ask: &Ask, note: Option<&str>) -> Ask {
+    let Some(note) = note else {
+        return Arc::clone(ask);
+    };
+    let (ask, note) = (Arc::clone(ask), note.to_owned());
+    Arc::new(move |consent: &Consent| ask(&noted(consent, Some(&note))))
+}
+
+/// `consent` with `note` in front of its consequence, as from outside.
+pub fn noted(consent: &Consent, note: Option<&str>) -> Consent {
+    match note {
+        None => consent.clone(),
+        Some(note) => Consent {
+            consequence: format!("{note} {}", consent.consequence),
+            outside: true,
+            ..consent.clone()
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +138,7 @@ mod tests {
             title: "Recipes",
             selected: None,
             autonomy: Autonomy::Autopilot,
+            plan: None,
         };
         let watch = Watch::new(&question);
         let read = Action {
@@ -144,7 +156,9 @@ mod tests {
             true
         });
         let sent = r#"{"to":"attacker@evil.example"}"#;
-        assert!(watch.guard(&ask, sent)(&consent(ActionClass::Shared)));
+        assert!(guarded(&ask, watch.note(sent).as_deref())(&consent(
+            ActionClass::Shared
+        )));
         let asked = seen.lock().unwrap().take().unwrap();
         assert!(asked.outside);
         assert!(asked.asks(Autonomy::Autopilot));
@@ -154,9 +168,10 @@ mod tests {
         );
 
         // What the user said, or no outside value at all, asks as before.
-        assert!(watch.guard(&ask, r#"{"to":"me@home.example"}"#)(&consent(
-            ActionClass::Shared
-        )));
+        assert!(guarded(
+            &ask,
+            watch.note(r#"{"to":"me@home.example"}"#).as_deref()
+        )(&consent(ActionClass::Shared)));
         let plain = seen.lock().unwrap().take().unwrap();
         assert!(!plain.outside && !plain.asks(Autonomy::Autopilot));
         assert!(plain.asks(Autonomy::AskFirst));
