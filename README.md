@@ -19,28 +19,33 @@
 </p>
 
 <p align="center">
-  <a href="#what-you-can-say">What you can say</a> ·
+  <a href="#hand-over-the-whole-job">What it does</a> ·
   <a href="#why-trice">Why Trice</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#roadmap-to-v010">Roadmap</a>
 </p>
 
-> **v0.1.0 is close.** Trice is pre-release and changes every day. Star the repo and pick *Watch → Custom → Releases* to get the one-line installer for Mac and Windows the day it ships.
+> **v0.1.0 ships when Trice can do every job below.** Star the repo and pick *Watch → Custom → Releases* to get the one-line installer for Mac and Windows on release day.
 
-## What you can say
+## Hand over the whole job
 
-| You say | Trice does |
+Hold a key, say the job, and go back to what you were doing. Trice works through it in your apps and files, and asks you before anything that leaves your computer or can't be taken back.
+
+| You say | Trice |
 | --- | --- |
-| "Play my playlist typaa on Spotify" | Opens Spotify, finds the playlist, starts it and tells you which song is playing |
-| "Open YouTube, play a Fortnite video and skip the first two minutes" | Finds a video in your browser, plays it and jumps to 2:00 |
-| "Translate this", with text selected | Shows the translation; Enter types it into your app |
-| "Reply that I'll send the report on Friday" | Writes the reply where your cursor was |
-| "Rename the photos in Holiday to Italy-2026 and a number" | Shows the exact PowerShell command and runs it once you say yes |
-| "Empty the recycle bin" | Says how many items and how much space go for good, then waits for your yes |
-| "Every weekday at 8, tell me what is in my calendar" | Keeps it as a routine and does it at 8 each weekday, as if you had asked, with the same questions before anything you can't take back |
-| "A bit quieter", "next song", "dark mode" | Does it at once. Tap the key and press Ctrl+Z to undo |
+| "File every invoice that came in by email this month, log it in Invoices.xlsx and tell me what's due this week" | Saves each PDF to your Invoices folder, adds supplier, amount and due date as a row, and names the ones due by Friday |
+| "Enter every customer in this sheet into our order system" | Types each row into the desktop app your company runs on, the one with no API, and checks every record it saved |
+| "Compare the supplier's new price list with our order sheet" | Reads the PDF and the spreadsheet side by side and marks every price that went up, with the old price beside it |
+| "Watch how I do this one" | Follows along while you do it once, then does the next forty the same way |
+| "Every Friday at 5, put this week's sales in the report and draft the email to the team" | Fills in the report and leaves the email ready for you to send |
+| "Free up 20 GB on C:" | Shows what it would remove and how much each part frees, cleans up after your yes, and says what you got back |
+| "Brief me on Anna before my 2 pm call" | Reads your last threads with her, what she sent and what is still open, and puts a one-page brief in front of you |
+| "Fill in this form with the details from that email" | Reads both windows and fills every field, then leaves Submit to you |
+| "Read the lease in Downloads and put every deadline in my calendar" | Adds an event for each deadline. With a local model, the lease never leaves your computer |
 
-Tap the key instead of holding it to type. While Trice works, the Island at the top of your screen says what it is about to do and shows every step.
+Each job is a task in Trice's benchmark, judged by the files, rows and records it leaves behind on a clean Windows PC. [See where each one stands.](docs/benchmark.md#the-jobs-for-v010)
+
+The small things work too: "next song", "dark mode", "translate this" with text selected. Tap the key and press Ctrl+Z to undo any of them.
 
 ## Why Trice
 
@@ -149,8 +154,12 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 - [x] Every action reports what it changed, so long tasks need fewer model turns
 - [x] Add-ons from remote MCP servers, behind the same consent
 - [x] Routines: "every Friday at five, put this week's invoices in one folder"
-- [ ] Screen pictures as a fallback for apps a screen reader can't see
-- [ ] Multi-step tasks learned from your verified runs, replayed without the model
+- [x] Screen pictures for apps a screen reader can't see, on Windows
+- [x] Paths learned from its own checked work, replayed without the model
+- [ ] Reads and writes PDFs, spreadsheets and documents directly
+- [ ] Learns a job from watching you do it once
+- [ ] Several requests in one breath: "move my 3 pm, tell the team and mute Slack until 4"
+- [ ] Every job in [Hand over the whole job](#hand-over-the-whole-job) passing in the benchmark
 - [ ] One-line install for Mac and Windows
 - [ ] Public benchmark results for Trice with each major model
 
@@ -174,7 +183,7 @@ Trice is one Rust binary with a small webview for the Island. Each capability is
 
 ## Benchmarks
 
-Every model gets measured the same way. A benchmark workflow gives Trice a fixed set of real tasks on a Windows desktop and judges each one by what it left behind: the file, the text, the setting. Public results on [WindowsAgentArena](https://github.com/microsoft/WindowsAgentArena) come with v0.1.0. See [docs/benchmark.md](docs/benchmark.md).
+Every model gets measured the same way. A benchmark workflow gives Trice a fixed set of real tasks on a clean Windows desktop, from one-line edits up to the jobs above, and judges each one by what it left behind: the file, the row, the record, the setting. Public results on [WindowsAgentArena](https://github.com/microsoft/WindowsAgentArena) come with v0.1.0. See [docs/benchmark.md](docs/benchmark.md).
 
 ## Contributing
 
