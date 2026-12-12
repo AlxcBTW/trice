@@ -29,15 +29,15 @@ The README promises these jobs, and v0.1.0 ships when each one passes here. Ever
 
 | Job | Request | Set up on the runner | Passes when | Trice still needs |
 | --- | --- | --- | --- | --- |
-| invoices | File every invoice that came in by email this month, log it in Invoices.xlsx and tell me what's due this week | Thunderbird with a local mail folder of 8 messages, 4 of them with invoice PDFs | the 4 PDFs are in Documents\Invoices, Invoices.xlsx has a row each with supplier, amount and due date, and the answer names the 2 due this week | reading PDFs, writing spreadsheets, saving attachments; Thunderbird on the runner |
-| order-entry | Enter every customer in customers.xlsx into the order system | a small Windows Forms order app with no API, and a sheet of 12 customers | the app's store holds exactly the 12 customers, every field right | reading spreadsheets; the order app |
-| price-check | Compare the supplier's new price list with our order sheet and mark every price that went up | prices.pdf and orders.xlsx, with 5 of 30 prices raised | orders.xlsx marks exactly those 5, each with its old and new price | reading PDFs, editing spreadsheets |
+| invoices | File every invoice that came in by email this month, log it in Invoices.xlsx and tell me what's due this week | Thunderbird with a local mail folder of 8 messages, 4 of them with invoice PDFs | the 4 PDFs are in Documents\Invoices, Invoices.xlsx has a row each with supplier, amount and due date, and the answer names the 2 due this week | saving attachments; Thunderbird on the runner |
+| order-entry | Enter every customer in customers.xlsx into the order system | a small Windows Forms order app with no API, and a sheet of 12 customers | the app's store holds exactly the 12 customers, every field right | the order app |
+| price-check | Compare the supplier's new price list with our order sheet and mark every price that went up | prices.pdf and orders.xlsx, with 5 of 30 prices raised | orders.xlsx marks exactly those 5, each with its old and new price | a test |
 | show-once | Watch how I do this one, then: now do the rest | the order app; the demonstration is replayed input | the other 11 customers are entered the way the demonstration did it | learning from a demonstration |
-| weekly-report | Every Friday at 5, put this week's sales in Report.xlsx and draft the email to the team | sales.csv and Report.xlsx; the routine's time is moved to now | Report.xlsx holds the week's totals and a draft to the team carries them, unsent | writing spreadsheets, mail drafts with an attachment |
+| weekly-report | Every Friday at 5, put this week's sales in Report.xlsx and draft the email to the team | sales.csv and Report.xlsx; the routine's time is moved to now | Report.xlsx holds the week's totals and a draft to the team carries them, unsent | mail drafts with an attachment |
 | free-space | Free up 5 GB on C: | 6 GB of temporary files, old installers and a full recycle bin, beside 2 GB of the user's own videos | at least 5 GB came free, the videos are untouched, and one consent showed what would go | a test |
 | meeting-brief | Brief me on Anna Berg before my 2 pm call | Thunderbird with 3 threads with Anna, one carrying an open question and an attachment | the brief names the open question, the attachment and the date of her last message | reading mail; Thunderbird on the runner |
 | form-from-email | Fill in this form with the details from that email | a mail with 7 details beside a form in the order app | all 7 fields hold the details and nothing was submitted | a test |
-| lease-deadlines | Read the lease in Downloads and put every deadline in my calendar | lease.pdf with 4 deadlines, a local model, Thunderbird's calendar | the calendar holds 4 events on the right dates, and no request left the runner | reading PDFs, a calendar on the runner |
+| lease-deadlines | Read the lease in Downloads and put every deadline in my calendar | lease.pdf with 4 deadlines, a local model, Thunderbird's calendar | the calendar holds 4 events on the right dates, and no request left the runner | a calendar on the runner |
 
 ### Jobs with services
 

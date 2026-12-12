@@ -2387,6 +2387,21 @@ impl Desktop {
     }
 }
 
+/// The desktop crate's name for one of the user's folders.
+fn to_folder(folder: trice_verbs::Folder) -> trice_desktop::Folder {
+    use trice_desktop::Folder as To;
+    use trice_verbs::Folder::*;
+    match folder {
+        Home => To::Home,
+        Desktop => To::Desktop,
+        Documents => To::Documents,
+        Downloads => To::Downloads,
+        Pictures => To::Pictures,
+        Music => To::Music,
+        Videos => To::Videos,
+    }
+}
+
 impl trice_verbs::Desktop for Desktop {
     fn open_link(&self, url: &str) -> std::result::Result<(), String> {
         trice_desktop::open_link(url)?;
@@ -2581,6 +2596,10 @@ impl trice_verbs::Desktop for Desktop {
 
     fn set_sound(&self, sound: trice_verbs::Sound) -> std::result::Result<(), String> {
         trice_desktop::set_sound(sound.level, sound.muted)
+    }
+
+    fn folder_path(&self, folder: trice_verbs::Folder) -> Option<std::path::PathBuf> {
+        trice_desktop::folder_path(to_folder(folder)).ok()
     }
 
     fn open_folder(&self, folder: trice_verbs::Folder) -> std::result::Result<(), String> {

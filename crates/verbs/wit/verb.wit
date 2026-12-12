@@ -140,6 +140,18 @@ interface desktop {
     /// what is there.
     click-at: func(x: u32, y: u32, what: string) -> result<string, string>;
 
+    /// Reads the document at `path`, a text, CSV, XLSX, PDF or DOCX file
+    /// among the user's own, and returns what it holds as text, cut to a
+    /// budget with a note of what was left out. `pages` picks pages of a
+    /// PDF, `sheet` a sheet of a workbook, and `rows` rows of a sheet or
+    /// lines of a page or file; each is a number or a range such as 2-4.
+    read-document: func(path: string, pages: option<string>, sheet: option<string>, rows: option<string>) -> result<string, string>;
+
+    /// Makes or changes a spreadsheet, an XLSX or CSV file among the
+    /// user's own, as `request`, JSON, says, keeping what the file held so
+    /// that it can be put back, and says what was done.
+    edit-spreadsheet: func(request: string) -> result<string, string>;
+
     /// Runs `command` in the computer's own shell, once the user has said
     /// yes to it exactly as it is, and returns what it printed and how it
     /// ended.

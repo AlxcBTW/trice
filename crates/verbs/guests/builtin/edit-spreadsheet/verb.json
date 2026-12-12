@@ -1,0 +1,37 @@
+{
+  "name": "edit-spreadsheet",
+  "does": "Makes or changes a spreadsheet file, XLSX or CSV, with a list of edits applied in order. An existing workbook keeps everything else in it: other sheets, formats, charts and formulas. edits: {op:\"append-rows\", rows:[[...],[...]]} adds rows after the last one that holds anything; {op:\"set\", cell:\"B2\", value} sets one cell; {op:\"add-column\", header, column (optional letter), values:[...]} adds a column after the last one, header in the first row; {op:\"mark\", cells:[\"D5\",\"D9\"], color} fills cells so they stand out (yellow, orange, red, green, blue or gray; XLSX only), which is how to mark rows, and a column of notes beside them can say why. A value is text, a number, true, false or null to clear; text is never run as a formula, and Trice does not write over formulas. Cells are named like B2 and rows count from 1. Give new:true to make a file that is not there yet, and replace:true with it to start an existing one over; sheet names the sheet. Say where the file goes, such as Documents/Invoices.xlsx; the folder must exist. Look at the file with read-document first, so the cells you name are the right ones. Everything is checked by reading it back before it is written, and the user can undo it right after. Use it to log rows, fill a report or mark prices that went up.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "path": { "type": "string", "description": "The file, such as Documents/Invoices.xlsx" },
+      "sheet": { "type": "string", "description": "The sheet to change, by name or number; the first one if left out. With new, the name of the first sheet" },
+      "new": { "type": "boolean", "description": "Make the file; it must not be there unless replace is also given" },
+      "replace": { "type": "boolean", "description": "With new: start a file that is there over" },
+      "edits": {
+        "type": "array",
+        "description": "The edits, in order",
+        "items": {
+          "type": "object",
+          "properties": {
+            "op": { "type": "string", "enum": ["append-rows", "set", "add-column", "mark"] },
+            "rows": { "type": "array", "items": { "type": "array", "items": {} }, "description": "append-rows: rows of values" },
+            "cell": { "type": "string", "description": "set: the cell, such as B2" },
+            "value": { "description": "set: text, a number, true, false or null" },
+            "header": { "type": "string", "description": "add-column: the heading" },
+            "column": { "type": "string", "description": "add-column: the column letter, if not the next free one" },
+            "values": { "type": "array", "items": {}, "description": "add-column: the values below the heading" },
+            "cells": { "type": "array", "items": { "type": "string" }, "description": "mark: the cells" },
+            "color": { "type": "string", "description": "mark: yellow, orange, red, green, blue or gray" }
+          },
+          "required": ["op"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["path", "edits"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["edit-document"]
+}

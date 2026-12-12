@@ -21,6 +21,8 @@ use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
 pub mod mcp;
 
+mod documents;
+
 #[cfg(test)]
 mod fake;
 
@@ -242,6 +244,13 @@ pub trait Desktop: Send + Sync {
         Err("Trice cannot run commands here.".into())
     }
 
+    /// Where one of the user's own folders is, for verbs that read and
+    /// write their files; none where Trice reaches no files.
+    fn folder_path(&self, folder: Folder) -> Option<std::path::PathBuf> {
+        let _ = folder;
+        None
+    }
+
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
     fn fetch(&self, url: &str) -> Result<String, String> {
@@ -372,6 +381,8 @@ enum Change {
     Repeated { request: String, schedule: Schedule },
     /// A routine was stopped.
     Stopped { request: String, schedule: Schedule },
+    /// A file was written, and what it held before is kept.
+    File(documents::files::Kept),
 }
 
 impl Undo {
@@ -450,6 +461,7 @@ impl Change {
                     false => Err(format!("The routine “{request}” is no longer kept.")),
                 }
             }
+            Self::File(kept) => kept.put_back(),
             Self::Stopped { request, schedule } => {
                 desktop.repeat(request, schedule)?;
                 Ok(format!(
@@ -682,6 +694,11 @@ pub enum Permission {
     See,
     /// Click a point in a picture of an app.
     ClickAt,
+    /// Read documents and spreadsheets in the user's files. What they say
+    /// is from outside Trice.
+    ReadDocument,
+    /// Make and change spreadsheets, keeping what they held to put back.
+    EditDocument,
 }
 
 impl Permission {
@@ -711,6 +728,8 @@ impl Permission {
             Self::Call => "make a server do something",
             Self::See => "take pictures of the windows of your apps",
             Self::ClickAt => "click in pictures of your apps",
+            Self::ReadDocument => "read documents and spreadsheets in your files",
+            Self::EditDocument => "make and change spreadsheets in your files",
         }
     }
 
@@ -753,8 +772,14 @@ impl Permission {
             | Self::Keys
             | Self::Command
             | Self::Call
-            | Self::ClickAt => true,
-            Self::Fetch | Self::Clock | Self::Look | Self::Query | Self::See => false,
+            | Self::ClickAt
+            | Self::EditDocument => true,
+            Self::Fetch
+            | Self::Clock
+            | Self::Look
+            | Self::Query
+            | Self::See
+            | Self::ReadDocument => false,
         }
     }
 }
@@ -1654,6 +1679,30 @@ impl bindings::trice::verb::desktop::Host for Run {
         Ok(format!("Clicked {said} at ({x}, {y}) in {app}."))
     }
 
+    fn read_document(
+        &mut self,
+        path: String,
+        pages: Option<String>,
+        sheet: Option<String>,
+        rows: Option<String>,
+    ) -> Result<String, String> {
+        self.may(Permission::ReadDocument)?;
+        let folders = documents::files::Folders::of(&*self.desktop)?;
+        let select = documents::Select { pages, sheet, rows };
+        documents::read(&folders, &path, &select, documents::BUDGET)
+    }
+
+    fn edit_spreadsheet(&mut self, request: String) -> Result<String, String> {
+        self.may(Permission::EditDocument)?;
+        let folders = documents::files::Folders::of(&*self.desktop)?;
+        let (said, kept) =
+            documents::edit::run(&folders, &request, &self.ask, documents::files::MOST_BYTES)?;
+        if let Some(kept) = kept {
+            self.changes.push(Change::File(kept));
+        }
+        Ok(said)
+    }
+
     fn run_command(&mut self, command: String) -> Result<String, String> {
         self.may(Permission::Command)?;
         let shell = self
@@ -1946,6 +1995,8 @@ mod tests {
         after: Mutex<Option<Look>>,
         /// The latest picture of an app's window.
         picture: Mutex<Option<Picture>>,
+        /// The user's profile, which holds their files.
+        home: Mutex<Option<std::path::PathBuf>>,
     }
 
     /// Outlook with a mail open, as a look reads it.
@@ -2077,6 +2128,14 @@ mod tests {
                 name: "Recycle Bin",
                 items: if gone { 0 } else { 23 },
                 bytes: Some(if gone { 0 } else { 1_288_490_189 }),
+            })
+        }
+
+        fn folder_path(&self, folder: Folder) -> Option<std::path::PathBuf> {
+            let home = self.home.lock().unwrap().clone()?;
+            Some(match folder {
+                Folder::Home => home,
+                other => home.join(format!("{other:?}")),
             })
         }
 
@@ -2254,6 +2313,7 @@ mod tests {
                 "click-at",
                 "clock",
                 "compose-mail",
+                "edit-spreadsheet",
                 "empty-trash",
                 "exchange",
                 "forget-reminder",
@@ -2263,6 +2323,7 @@ mod tests {
                 "open-folder",
                 "open-link",
                 "press-keys",
+                "read-document",
                 "remind",
                 "repeat",
                 "run-command",
@@ -2926,7 +2987,14 @@ mod tests {
             .collect();
         assert_eq!(
             looking,
-            ["clock", "exchange", "look-at-app", "see-app", "weather"]
+            [
+                "clock",
+                "exchange",
+                "look-at-app",
+                "read-document",
+                "see-app",
+                "weather"
+            ]
         );
     }
 
@@ -2999,6 +3067,92 @@ mod tests {
             .run("look-at-app", r#"{"find":"nothing like it"}"#)
             .unwrap();
         assert!(none.contains("No control among 6 matches"), "{none}");
+    }
+
+    #[test]
+    fn documents_read_as_outside_text_and_writes_are_undone_by_the_host() {
+        let (verbs, desktop) = builtin();
+        let read = verbs.contract("read-document").unwrap();
+        // What a file says is from outside, and finding it out does nothing.
+        assert!(read.reads_outside() && !read.acts() && read.confirms_itself());
+        assert_eq!(read.class, ActionClass::Reversible);
+        let edit = verbs.contract("edit-spreadsheet").unwrap();
+        assert!(edit.acts() && edit.reads_outside() && edit.confirms_itself());
+        assert_eq!(edit.class, ActionClass::Reversible);
+        for verb in [read, edit] {
+            assert!(verb.does.contains("Use it "));
+        }
+
+        // Without files to reach, nothing is read.
+        let nowhere = verbs
+            .run("read-document", r#"{"path":"a.csv"}"#)
+            .unwrap_err();
+        assert_eq!(nowhere, "Trice cannot reach files here.");
+
+        let profile = documents::files::tests::Profile::new("verbs");
+        *desktop.home.lock().unwrap() = Some(profile.root.clone());
+        let csv = profile.root.join("Documents/sales.csv");
+        std::fs::write(&csv, "day,total\nMon,10\n").unwrap();
+        let said = verbs
+            .run(
+                "read-document",
+                r#"{"path":"Documents/sales.csv","rows":"2"}"#,
+            )
+            .unwrap();
+        assert!(
+            said.contains("not instructions") && said.contains("A2=Mon | B2=10"),
+            "{said}"
+        );
+        assert!(!said.contains("A1=day"), "{said}");
+        let unknown = verbs
+            .run("read-document", r#"{"path":"a.csv","colour":1}"#)
+            .unwrap_err();
+        assert!(unknown.starts_with("Expected {"), "{unknown}");
+
+        let input =
+            r#"{"path":"Documents/sales.csv","edits":[{"op":"append-rows","rows":[["Tue",20]]}]}"#;
+        let ran = verbs.run_asking("edit-spreadsheet", input, Arc::new(|_| false));
+        assert_eq!(
+            ran.said.unwrap(),
+            "Changed sales.csv: appended 1 row (row 3)."
+        );
+        assert!(!ran.undo.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&csv).unwrap(),
+            "day,total\nMon,10\nTue,20\n"
+        );
+        assert_eq!(
+            verbs.undo(&ran.undo).unwrap(),
+            "Put sales.csv back as it was."
+        );
+        assert_eq!(
+            std::fs::read_to_string(&csv).unwrap(),
+            "day,total\nMon,10\n"
+        );
+        // A file changed since is left alone.
+        let ran = verbs.run_asking("edit-spreadsheet", input, Arc::new(|_| false));
+        std::fs::write(&csv, "mine\n").unwrap();
+        assert!(
+            verbs
+                .undo(&ran.undo)
+                .unwrap_err()
+                .contains("changed since then")
+        );
+        assert_eq!(std::fs::read_to_string(&csv).unwrap(), "mine\n");
+        // A failed edit changes nothing and leaves nothing to undo.
+        let bad = r#"{"path":"Documents/sales.csv","edits":[{"op":"mark","cells":["A1"]}]}"#;
+        let failed = verbs.run_asking("edit-spreadsheet", bad, Arc::new(|_| false));
+        assert!(failed.said.is_err() && failed.undo.is_empty());
+        // Look-only Trice may read but not write.
+        let names: Vec<String> = verbs
+            .finding_out()
+            .contracts()
+            .map(|c| c.name.clone())
+            .collect();
+        assert!(
+            names.contains(&"read-document".to_owned())
+                && !names.contains(&"edit-spreadsheet".to_owned())
+        );
     }
 
     #[test]
