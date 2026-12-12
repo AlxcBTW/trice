@@ -17,6 +17,8 @@ RUN playwright install-deps chromium >/dev/null 2>&1 || true
 COPY src/win-arena-container/vm/setup/. /shared/
 COPY src/win-arena-container/vm/unattend-files/dev_win11x64-enterprise-eval.xml /run/assets/win11x64-enterprise-eval.xml
 ENV FOLDER_NAME=shared DEPLOY_MODE=dev
+COPY patches/patch_setup.py /tmp/patch_setup.py
+RUN python /tmp/patch_setup.py /shared
 COPY src/win-arena-container/client /client
 COPY src/win-arena-container/entry_setup.sh /entry_setup.sh
 COPY src/win-arena-container/start_client.sh /start_client.sh
