@@ -862,7 +862,7 @@ impl Setup {
             }
             let _ = fs::remove_dir_all(self.dirs.work.join("recycled"));
             if self.dirs.runner {
-                let _ = files::powershell("Clear-RecycleBin -Force -ErrorAction SilentlyContinue");
+                files::empty_recycle_bin();
             }
         }
     }
@@ -1294,7 +1294,7 @@ impl Setup {
                     let _ = fs::remove_file(path);
                 }
                 if self.dirs.runner {
-                    files::powershell("Clear-RecycleBin -Force -ErrorAction SilentlyContinue")?;
+                    files::empty_recycle_bin();
                 } else {
                     ctx.free = Some(space.free_before + space.need);
                 }
@@ -1539,7 +1539,7 @@ fn prepare_space(dirs: &Dirs, sizes: &Sizes) -> Result<Space, String> {
     let _ = fs::remove_dir_all(&cache);
     let _ = fs::remove_dir_all(&recycled);
     if dirs.runner {
-        let _ = files::powershell("Clear-RecycleBin -Force -ErrorAction SilentlyContinue");
+        files::empty_recycle_bin();
         let free = files::free_bytes()?;
         if free < 15 * GB {
             return Err(format!(

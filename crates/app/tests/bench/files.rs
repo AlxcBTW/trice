@@ -919,3 +919,15 @@ fn numbers_and_dates_are_read_in_the_usual_ways() {
     assert!(names_date("due 2026-12-14", day));
     assert!(!names_date("Due Dec 4", day));
 }
+
+/// Empties the Recycle Bin of C:, whichever way works, and says nothing if
+/// it was empty already. Only ever called on the runner.
+pub fn empty_recycle_bin() {
+    let _ = powershell(
+        "try { Clear-RecycleBin -DriveLetter C -Force -ErrorAction Stop } catch { Write-Output $_.Exception.Message }",
+    );
+    let _ = Command::new("cmd")
+        .args(["/C", "rd /s /q C:\\$Recycle.Bin"])
+        .stdin(Stdio::null())
+        .output();
+}
