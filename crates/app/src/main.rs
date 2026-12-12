@@ -23,6 +23,7 @@ mod onboard;
 mod reaction;
 mod reminders;
 mod request;
+mod servers;
 mod settings;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -38,6 +39,8 @@ usage: trice [command]
   status       say whether it runs
   doctor       check everything Trice needs; --fix repairs what it can
   config       show the settings; config set NAME [VALUE], config unset NAME
+  add URL [NAME]  add a remote MCP server; its tools become verbs
+  remove NAME     remove a server
   uninstall    stop Trice and no longer start it at login
   report       summarise the local log
   transcribe   time speech recognition on a .wav file
@@ -57,6 +60,8 @@ pub struct Paths {
     settings: PathBuf,
     /// Reminders that wait.
     reminders: PathBuf,
+    /// The remote MCP servers added, with the tools they listed.
+    servers: PathBuf,
 }
 
 impl Paths {
@@ -69,6 +74,7 @@ impl Paths {
             failure: root.join("failure.txt"),
             settings: root.join("settings.json"),
             reminders: root.join("reminders.json"),
+            servers: root.join("servers.json"),
         }
     }
 }
@@ -95,6 +101,9 @@ fn main() -> ExitCode {
         ["do", words @ ..] if !words.is_empty() => {
             request::run(&paths, &words.join(" ")).map_err(Into::into)
         }
+        ["add", url] => servers::add_command(&paths, url, None).map_err(Into::into),
+        ["add", url, name] => servers::add_command(&paths, url, Some(name)).map_err(Into::into),
+        ["remove", name] => servers::remove_command(&paths, name).map_err(Into::into),
         ["report"] => report(&paths),
         ["transcribe", file] => transcribe(&paths, Path::new(file)),
         [command] if *command == background::RUN => run(&paths),
@@ -191,6 +200,13 @@ fn config(paths: &Paths) -> Result {
         println!("{:<18} {what}", "");
     }
     println!("\nChange one with trice config set NAME VALUE; leave out VALUE to type it unseen.");
+    let added = servers::lines(paths, &servers::System);
+    if !added.is_empty() {
+        println!("\nServers (trice add URL, trice remove NAME):");
+        for line in added {
+            println!("  {line}");
+        }
+    }
     Ok(())
 }
 

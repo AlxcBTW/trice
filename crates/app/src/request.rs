@@ -16,7 +16,7 @@ use crate::Paths;
 use crate::answer::{Line, Provider, Question, Reply, Run, Step};
 use crate::gesture::{Chore, Desktop, Hands, Keys};
 use crate::insert::Inserter;
-use crate::settings;
+use crate::{servers, settings};
 
 /// What the request comes from, as the model hears it.
 const FROM: &str = "Trice's command line";
@@ -38,6 +38,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
     let hands: Hands = Box::new(move |chore| chores.send(Message::Chore(chore)).is_ok());
     let verbs = Verbs::builtin(Arc::new(Desktop::new(None, Some(hands))))
         .map_err(|e| format!("the verbs could not load: {e}"))?;
+    let verbs = verbs.with_remotes(&servers::load(paths, &servers::System));
     let verbs = match autonomy.acts() {
         true => verbs,
         false => verbs.finding_out(),

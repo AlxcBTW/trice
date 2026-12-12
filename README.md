@@ -94,6 +94,16 @@ You need Rust 1.97 or newer; on Windows, the MSVC toolchain. The first start set
 
 Set it with `trice config set TRICE_AUTONOMY ask`.
 
+### Add services when you want them
+
+Trice works the apps on your computer. A service such as Linear, GitHub or Notion can also come in from outside, through its remote MCP server:
+
+```sh
+trice add https://mcp.linear.app/mcp
+```
+
+Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools that say they only read run unasked; every other call first shows you the server, the tool and the exact arguments. Access tokens stay in your system keychain. Servers that need a browser sign-in (OAuth) come later; see [ADR 0023](docs/adr/0023-remote-servers-are-optional-add-on-verbs.md).
+
 <details>
 <summary><strong>All settings</strong></summary>
 
@@ -119,6 +129,7 @@ Set it with `trice config set TRICE_AUTONOMY ask`.
 | `trice doctor [--fix]` | Checks the model, microphone, hotkey and background instance, and repairs what it can |
 | `trice do "turn on dark mode"` | Does one request from a terminal or script; consent is asked there, and the command fails when the task was not done |
 | `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, and how many tokens a request took |
+| `trice add URL [NAME]`, `trice remove NAME` | Adds or removes a remote MCP server and its tools |
 | `trice run` | Runs Trice in the terminal, for development |
 | `trice transcribe <file.wav>` | Measures speech recognition on a recording |
 | `trice uninstall` | Removes Trice from login |
@@ -133,9 +144,9 @@ Set it with `trice config set TRICE_AUTONOMY ask`.
 - [x] Takes your selected text along ("translate this", "reply to this")
 - [x] Three autonomy presets: look, ask, autopilot
 - [x] Every action reports what it changed, so long tasks need fewer model turns
+- [x] Add-ons from remote MCP servers, behind the same consent
 - [ ] Routines: "every Friday at five, put this week's invoices in one folder"
 - [ ] Screen pictures as a fallback for apps a screen reader can't see
-- [ ] Add-ons from any MCP server, behind the same consent
 - [ ] Multi-step tasks learned from your verified runs, replayed without the model
 - [ ] One-line install for Mac and Windows
 - [ ] Public benchmark results for Trice with each major model
