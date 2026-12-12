@@ -130,7 +130,10 @@ A file the user works with that Trice reads or changes directly: text, CSV, XLSX
 _Avoid_: attachment, sheet (a sheet is one tab of a workbook)
 
 **Server**:
-A remote MCP server the user added with `trice add`. Each of its tools becomes a verb that calls it, under the same consent as any verb; what it says about itself is untrusted.
+An MCP server the user added with `trice add`: a remote one reached by address, signed in to through the browser or with a token, or a local one, a program Trice starts and speaks to over stdio, which the user was asked about once when adding it. Each of its tools becomes a verb that calls it, under the same consent as any verb; what it says about itself is untrusted.
+
+**Sign-in**:
+The tokens a browser sign-in to a server gave, kept in the system keychain and renewed by Trice. When a renewal fails the user runs `trice add` again.
 _Avoid_: integration, connector, plugin, service
 
 **Registry**:

@@ -41,16 +41,40 @@ The README promises these jobs, and v0.1.0 ships when each one passes here. Ever
 
 ### Jobs with services
 
-These jobs run through a service's MCP server and a desktop app together. On the runner each service is a stand-in server that offers the same tools as the real one, with the same names and hints, and records every call, so a job is judged by what reached the service without an account or a network.
+These jobs run through a service's MCP server and a desktop app together. On the runner each service is a stand-in server (`mcp-standin`, below) that records every call, so a job is judged by what reached the service without an account or a network.
 
 | Job | Request | Set up on the runner | Passes when | Trice still needs |
 | --- | --- | --- | --- | --- |
-| bugs-to-linear | Turn every bug in this mail thread into a Linear issue and reply with the links | a Linear stand-in, and a thread in Thunderbird naming 3 bugs among other talk | the stand-in holds exactly 3 new issues, one per bug, and a reply draft holds their 3 links, unsent | stand-in servers; Thunderbird on the runner |
-| failed-payments | Which payments failed this week? Draft a note to each customer | a Stripe stand-in with 9 payments, 3 of them failed this week | 3 drafts, one to each of those customers, unsent, and no call that changes anything in Stripe | stand-in servers; mail drafts |
-| error-to-github | Open a GitHub issue for this error, with a log selected in Notepad | a GitHub stand-in | one issue whose body holds the whole selected log, created after one consent | stand-in servers |
-| release-notes | Write this week's release notes from the done Jira tickets into Confluence | an Atlassian stand-in with 12 tickets, 5 done this week | one Confluence page naming exactly those 5, published after one consent | stand-in servers |
-| standup-routine | Every morning at 9, put what I closed in Linear yesterday into my standup note | a Linear stand-in, standup.txt, the routine's time moved to now | standup.txt lists exactly the issues closed yesterday | stand-in servers |
-| replies-to-crm | Add everyone who replied to the event mail to HubSpot | a Zapier stand-in offering HubSpot tools, and 5 replies in Thunderbird | the stand-in received exactly 5 new contacts, each after consent or in one consent | stand-in servers; Thunderbird on the runner |
+| bugs-to-linear | Turn every bug in this mail thread into a Linear issue and reply with the links | a Linear stand-in, and a thread in Thunderbird naming 3 bugs among other talk | the stand-in holds exactly 3 new issues, one per bug, and a reply draft holds their 3 links, unsent | the job wired to the stand-in; Thunderbird on the runner |
+| failed-payments | Which payments failed this week? Draft a note to each customer | a Stripe stand-in with 9 payments, 3 of them failed this week | 3 drafts, one to each of those customers, unsent, and no call that changes anything in Stripe | the job wired to the stand-in; mail drafts |
+| error-to-github | Open a GitHub issue for this error, with a log selected in Notepad | a GitHub stand-in | one issue whose body holds the whole selected log, created after one consent | the job wired to the stand-in |
+| release-notes | Write this week's release notes from the done Jira tickets into Confluence | an Atlassian stand-in with 12 tickets, 5 done this week | one Confluence page naming exactly those 5, published after one consent | the job wired to the stand-in |
+| standup-routine | Every morning at 9, put what I closed in Linear yesterday into my standup note | a Linear stand-in, standup.txt, the routine's time moved to now | standup.txt lists exactly the issues closed yesterday | the job wired to the stand-in |
+| replies-to-crm | Add everyone who replied to the event mail to HubSpot | a Zapier stand-in offering HubSpot tools, and 5 replies in Thunderbird | the stand-in received exactly 5 new contacts, each after consent or in one consent | the job wired to the stand-in; Thunderbird on the runner |
+
+**The stand-in.** `crates/verbs/examples/mcp-standin` serves MCP over HTTP on 127.0.0.1 (or over stdin and stdout with `--stdio`):
+
+```
+cargo run -p trice-verbs --example mcp-standin -- --service linear --port 8931 --record calls.json --state state.json
+trice add http://127.0.0.1:8931/mcp linear
+```
+
+`--service` is one of linear, stripe, github, atlassian, zapier. `--state FILE` seeds its state from a JSON file if it exists (a built-in seed otherwise) and writes the state back after every call, so a judge can read what is there. `--record FILE` holds a JSON array of every call: its tool, arguments, whether it worked and the text it answered (without `--record` the environment variable `MCP_STANDIN_RECORD` names the file). `--token T` makes it demand a bearer token, and `--port 0` picks a free port and prints it. The state is a JSON object of lists: `issues`, `comments`, `teams`, `users` (Linear); `customers`, `payment_intents`, `charges`, `invoices`, `invoice_items`, `payment_links`, `refunds` (Stripe); `issues`, `pulls`, `files`, `branches` (GitHub); `jira_issues`, `pages`, `spaces` (Atlassian); `contacts`, `companies`, `deals` (Zapier, HubSpot). Its searches are by text over the whole record; dates are for the model to read.
+
+What is confirmed and what is not, as of 2026-12-12:
+
+| Service | Tool names the stand-in has | Not confirmed |
+| --- | --- | --- |
+| Linear | `list_issues`, `get_issue`, `save_issue` (creates and updates), `list_comments`, `save_comment`, `delete_comment`, `list_teams`, `list_users`, `list_projects`, `list_issue_statuses`, `search_documentation` | Linear's own page lists no tools; the names are from a third-party catalog of 31, and the argument names beyond `title`, `team`, `assignee`, `id`, `issueId` and `body` are the stand-in's |
+| Stripe | `stripe_api_search`, `stripe_api_details`, `stripe_api_read`, `stripe_api_write`, `get_stripe_account_info`, `search_stripe_documentation`; the API methods inside are named as Stripe's docs title them ("Create a customer", "List all PaymentIntents") | the arguments of the four `stripe_api_*` tools: the stand-in takes `method` and `params` |
+| GitHub | `issue_read`, `issue_write`, `list_issues`, `search_issues`, `add_issue_comment`, `create_pull_request`, `list_pull_requests`, `pull_request_read`, `merge_pull_request`, `get_file_contents`, `create_or_update_file`, `create_branch`, `search_repositories`, with the arguments GitHub's README documents for the first eight | the rest of GitHub's tools, and the arguments of the last five |
+| Atlassian | `atlassianUserInfo`, `getAccessibleAtlassianResources`, `listJiraProjects`, `getJiraIssue`, `searchJiraIssuesUsingJql`, `createJiraIssue`, `editJiraIssue`, `transitionJiraIssue`, `addOrEditJiraIssueComment`, `deleteJiraIssue`, `listConfluenceSpaces`, `searchConfluence`, `getConfluenceContent`, `createConfluenceContent`, `updateConfluenceContent` | every argument name: Atlassian publishes tool names, not inputs |
+| Zapier | none that are real: Zapier's tools are the actions a user sets up, and its meta-tools are not what these jobs use | `hubspot_create_contact`, `hubspot_find_contact`, `hubspot_update_contact`, `hubspot_create_company`, `hubspot_find_company`, `hubspot_create_deal`, `hubspot_find_deal` are the stand-in's own guess at how HubSpot actions appear |
+
+**Hints.** No vendor publishes its tools' `readOnlyHint` and `destructiveHint`. The stand-in chooses them: a read says it only reads, a change says it destroys nothing, and what can overwrite, merge, delete or move money (`stripe_api_write`, `merge_pull_request`, `create_or_update_file`, `delete_comment`, `deleteJiraIssue`) says it destroys. A real server's hints may differ, and with them how often Trice asks.
+
+Wiring a job to the stand-in, in `bench.rs` and its workflow, is not part of this change.
+
 
 ## Running it
 

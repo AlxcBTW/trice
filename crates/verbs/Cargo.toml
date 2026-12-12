@@ -12,14 +12,18 @@ unsafe_code = "forbid"
 missing_docs = "warn"
 
 [dependencies]
+base64 = "0.23"
 calamine = "0.40"
 encoding_rs = "0.8"
+getrandom = "0.4"
 jiff = "1"
 pdf-extract = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 trice-core = { path = "../core" }
 ureq = "3"
+url = "2"
 # Only what running a component needs: no WASI, no async, no caches.
 wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 # Only what .xlsx and .docx use: deflate, no encryption or other codecs.
