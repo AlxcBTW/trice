@@ -32,6 +32,9 @@ use bindings::trice::verb::desktop::{
     Day as Weekday, Folder as Place, Loudness, Playback as Act, Repeating,
 };
 
+mod job;
+pub use job::{Plan, Undo};
+
 mod schedule;
 pub use schedule::{Day, FEWEST_MINUTES, MOST_MINUTES, Schedule};
 
@@ -345,16 +348,6 @@ pub struct Ran {
     pub pictures: Vec<Picture>,
 }
 
-/// What runs changed, as the host functions recorded it, so it can be
-/// put back (ADR 0015). Opening something is not recorded: the user
-/// closes what was opened.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Undo {
-    changes: Vec<Change>,
-    /// What the runs that changed something reported, in their order.
-    said: Vec<String>,
-}
-
 /// One change a host function made, with what it needs to be put back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Change {
@@ -374,41 +367,47 @@ enum Change {
     Stopped { request: String, schedule: Schedule },
 }
 
-impl Undo {
-    /// Whether nothing was changed that can be put back.
-    pub fn is_empty(&self) -> bool {
-        self.changes.is_empty()
-    }
-
-    /// What the runs it puts back reported, as the user saw it.
-    pub fn said(&self) -> String {
-        self.said.join(" ")
-    }
-
-    /// Adds what a later run changed.
-    pub fn then(&mut self, later: Undo) {
-        self.changes.extend(later.changes);
-        self.said.extend(later.said);
-    }
-}
-
 impl Change {
+    /// Whether the desktop is still as this change left it. What waits in
+    /// Trice itself (reminders, routines) is checked when it is put back.
+    fn holds(&self, desktop: &dyn Desktop) -> Result<(), String> {
+        let since = |what: &str| format!("{what} changed since then, so Trice left it.");
+        match self {
+            Self::Sound { after, .. } if desktop.sound()? != *after => Err(since("The volume")),
+            Self::Dark(dark) if desktop.dark()? != *dark => Err(since("Light or dark mode")),
+            Self::Played { app, playing }
+                if desktop
+                    .media(None)?
+                    .is_none_or(|now| now.app != *app || now.playing != *playing) =>
+            {
+                Err(since("What plays"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// What this change is about: a later change to the same thing is put
+    /// back first, so an earlier one is checked once, not against it.
+    fn thing(&self) -> Option<String> {
+        match self {
+            Self::Sound { .. } => Some("sound".into()),
+            Self::Dark(_) => Some("dark".into()),
+            Self::Played { app, .. } => Some(format!("media {app}")),
+            _ => None,
+        }
+    }
+
     /// Puts this change back on `desktop` if it is still as the change
     /// left it, and says what was done.
     fn put_back(&self, desktop: &dyn Desktop) -> Result<String, String> {
-        let since = |what: &str| format!("{what} changed since then, so Trice left it.");
         match self {
             Self::Sound { before, after } => {
-                if desktop.sound()? != *after {
-                    return Err(since("The volume"));
-                }
+                self.holds(desktop)?;
                 desktop.set_sound(*before)?;
                 Ok(before.back_from(*after))
             }
             Self::Dark(dark) => {
-                if desktop.dark()? != *dark {
-                    return Err(since("Light or dark mode"));
-                }
+                self.holds(desktop)?;
                 desktop.set_dark(!dark)?;
                 Ok(match dark {
                     true => "Switched back to light mode.".into(),
@@ -416,10 +415,7 @@ impl Change {
                 })
             }
             Self::Played { app, playing } => {
-                let now = desktop.media(None)?;
-                if now.is_none_or(|now| now.app != *app || now.playing != *playing) {
-                    return Err(since("What plays"));
-                }
+                self.holds(desktop)?;
                 let back = if *playing {
                     Playback::Pause
                 } else {
@@ -793,6 +789,24 @@ impl Contract {
         self.permissions.iter().any(|p| p.acts())
     }
 
+    /// Whether it may change something the host does not record, so that
+    /// undo has nothing to put back (ADR 0033).
+    fn leaves_unrecorded(&self) -> bool {
+        self.permissions.iter().any(|permission| {
+            matches!(
+                permission,
+                Permission::Write
+                    | Permission::Click
+                    | Permission::Type
+                    | Permission::Keys
+                    | Permission::ClickAt
+                    | Permission::Command
+                    | Permission::Media
+                    | Permission::Call
+            )
+        })
+    }
+
     /// Whether what it reports is all there is to know of its effect. A
     /// click, typed text or keys do whatever the app makes of them, which
     /// only looking at the app afterwards shows.
@@ -1069,35 +1083,12 @@ impl Verbs {
         let mut changes = Vec::new();
         let mut pictures = Vec::new();
         let said = self.run_into(name, input, ask, &mut changes, &mut pictures);
-        let undo = match changes.is_empty() {
-            true => Undo::default(),
-            false => Undo {
-                said: vec![said.clone().unwrap_or_else(|why| why)],
-                changes,
-            },
-        };
+        let undo = Undo::of(self.contract(name), &said, changes);
         Ran {
             said,
             undo,
             pictures,
         }
-    }
-
-    /// Puts back what `undo` recorded, latest first, each change only while
-    /// the desktop is still as the run left it, and says what was done.
-    /// The first change that cannot be put back ends it.
-    pub fn undo(&self, undo: &Undo) -> Result<String, String> {
-        let mut said = Vec::new();
-        for change in undo.changes.iter().rev() {
-            match change.put_back(&*self.desktop) {
-                Ok(done) => said.push(done),
-                Err(why) => {
-                    said.push(why);
-                    return Err(said.join(" "));
-                }
-            }
-        }
-        Ok(said.join(" "))
     }
 
     fn run_into(
@@ -2510,6 +2501,89 @@ mod tests {
         assert!(ran("volume", r#"{"level":35}"#).undo.is_empty());
         assert!(ran("media", r#"{"act":"next"}"#).undo.is_empty());
         assert_eq!(Undo::default().said(), "");
+    }
+
+    #[test]
+    fn a_job_is_put_back_newest_first_and_names_what_stays() {
+        let (verbs, desktop) = builtin();
+        let yes: Ask = Arc::new(|_| true);
+        let ran = |name: &str, input: &str| verbs.run_asking(name, input, Arc::clone(&yes));
+        let sound = |level| Sound {
+            level,
+            muted: false,
+        };
+        *desktop.sound.lock().unwrap() = sound(50);
+        *desktop.playing.lock().unwrap() = Some(Playing {
+            app: "Spotify".into(),
+            playing: true,
+            ..Playing::default()
+        });
+        let mut job = Undo::default();
+        for ran in [
+            ran("volume", r#"{"level":20}"#),
+            ran("empty-trash", "{}"),
+            ran("appearance", r#"{"dark":true}"#),
+            ran("media", r#"{"act":"next"}"#),
+            // Shows the user something: no step at all.
+            ran("open-link", r#"{"url":"https://example.com"}"#),
+            // Finds something out: no step either.
+            ran("clock", r#"{"zone":"UTC"}"#),
+        ] {
+            job.then(ran.undo);
+        }
+        assert!(!job.is_empty());
+        // Two steps change the desktop; the trash and the skipped track stay.
+        let plan = verbs.plan(&job);
+        assert!(!plan.is_clear());
+        let consent = plan.consent();
+        assert_eq!(consent.question, "Put back 2 of 4 steps?");
+        assert_eq!(consent.act, "Put back 2 steps");
+        assert!(consent.consequence.contains("It cannot come back."));
+        assert!(consent.consequence.contains("Trice kept nothing"));
+        assert!(
+            consent
+                .consequence
+                .ends_with("The other 2 steps come back.")
+        );
+        assert_eq!(consent.class, ActionClass::Reversible);
+
+        // The walk starts at the newest and goes on past what stays.
+        let said = verbs.undo(&job).unwrap();
+        assert!(said.starts_with("Put back 2 of 4 steps. "), "{said}");
+        assert!(!*desktop.dark.lock().unwrap());
+        assert_eq!(*desktop.sound.lock().unwrap(), sound(50));
+
+        // Turned since: that step is skipped and named, the rest comes back.
+        let mut job = Undo::default();
+        job.then(ran("volume", r#"{"level":20}"#).undo);
+        job.then(ran("appearance", r#"{"dark":true}"#).undo);
+        *desktop.sound.lock().unwrap() = sound(35);
+        let plan = verbs.plan(&job);
+        assert!(!plan.is_clear());
+        assert_eq!(plan.consent().question, "Put back 1 of 2 steps?");
+        assert_eq!(
+            verbs.undo(&job).unwrap(),
+            "Put back 1 of 2 steps. \
+             The volume changed since then, so Trice left it."
+        );
+        assert_eq!(*desktop.sound.lock().unwrap(), sound(35));
+
+        // Two changes of one thing hold together: the older is put back
+        // over the newer, and nothing asks.
+        *desktop.sound.lock().unwrap() = sound(50);
+        let mut job = Undo::default();
+        job.then(ran("volume", r#"{"level":30}"#).undo);
+        job.then(ran("volume", r#"{"level":10}"#).undo);
+        assert!(verbs.plan(&job).is_clear());
+        assert_eq!(verbs.undo(&job).unwrap(), "Put back all 2 steps.");
+        assert_eq!(*desktop.sound.lock().unwrap(), sound(50));
+
+        // Nothing that comes back is not a question, only an answer.
+        let mut job = Undo::default();
+        job.then(ran("volume", r#"{"level":30}"#).undo);
+        *desktop.sound.lock().unwrap() = sound(45);
+        assert!(verbs.plan(&job).is_clear());
+        assert!(verbs.undo(&job).is_err());
     }
 
     #[test]

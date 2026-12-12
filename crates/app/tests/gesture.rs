@@ -760,6 +760,77 @@ fn an_action_is_undone_with_one_key() {
     drop((trice, notepad));
 }
 
+#[test]
+#[ignore = "presses keys on the desktop and switches it to dark or light; CI runs it with TRICE_E2E_WAV set"]
+fn a_job_of_two_steps_is_undone_with_one_key() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    let was = trice_desktop::dark().expect("light or dark mode can be read");
+    // One request, two actions: the other mode, and a reminder for tomorrow.
+    let (address, _requests) = model_service(|_, turn, _| match turn {
+        0 => {
+            let at = jiff::ZonedDateTime::now()
+                .checked_add(jiff::SignedDuration::from_hours(24))
+                .unwrap()
+                .strftime("%Y-%m-%dT%H:%M:%S")
+                .to_string();
+            let remind = json!({"at": at, "text": "Stretch your legs"}).to_string();
+            let mode = json!({ "dark": !trice_desktop::dark().unwrap_or(false) }).to_string();
+            vec![json!({"choices": [{"delta": {"tool_calls": [
+                    {"index": 0, "id": "call_0", "function": {"name": "appearance", "arguments": mode}},
+                    {"index": 1, "id": "call_1", "function": {"name": "remind", "arguments": remind}}
+                ]}, "finish_reason": "tool_calls"}]})]
+        }
+        _ => vec![said_piece("Done.")],
+    });
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    let open_panel = |keys: &mut Enigo| {
+        press_hotkey(keys, Duration::from_millis(60));
+        wait(Duration::from_secs(5), || {
+            Focus::current().filter(|focus| focus.app() != "Notepad")
+        })
+        .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+        thread::sleep(Duration::from_millis(300));
+    };
+
+    open_panel(&mut keys);
+    keys.text("Switch the mode and remind me tomorrow to stretch")
+        .unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+    said(&lines, &["Reminder set for"], Duration::from_secs(30));
+    assert_eq!(trice_desktop::dark(), Ok(!was));
+    let acted = last(|e| e.outcome == Outcome::Acted).expect("the job was logged");
+    assert_eq!(acted.actions.len(), 2);
+
+    // Nothing stays, so Ctrl+Z puts back both steps at once, no question.
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() == "Notepad")
+    })
+    .unwrap_or_else(|| panic!("acting left the keyboard with {}", holder()));
+    open_panel(&mut keys);
+    keys.key(Key::Control, Direction::Press).unwrap();
+    keys.key(Key::Unicode('z'), Direction::Click).unwrap();
+    keys.key(Key::Control, Direction::Release).unwrap();
+    said(
+        &lines,
+        &[&format!(
+            "undone {}: Put back all 2 steps.",
+            acted.started_at_ms
+        )],
+        Duration::from_secs(10),
+    );
+    assert_eq!(trice_desktop::dark(), Ok(was));
+    let undone = last(|e| e.started_at_ms == acted.started_at_ms).expect("the job is in the log");
+    assert_eq!(undone.reaction, Some(Reaction::Undone));
+    drop((trice, notepad));
+}
+
 /// Ends the browsers a test opened, which would take the keyboard from the
 /// next test.
 fn close_browsers() {
