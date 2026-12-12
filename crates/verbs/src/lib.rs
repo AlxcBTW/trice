@@ -19,10 +19,19 @@ use trice_core::{ActionClass, Control, Kind, Look, Operation, Reach};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
+mod local;
 pub mod mcp;
+pub mod oauth;
 
 #[cfg(test)]
 mod fake;
+#[cfg(test)]
+mod fakeauth;
+#[cfg(test)]
+#[path = "../examples/mcp-standin/standin.rs"]
+mod standin;
+#[cfg(test)]
+mod standin_tests;
 
 mod bindings {
     wasmtime::component::bindgen!({ world: "verb", path: "wit" });

@@ -54,7 +54,7 @@ Add the services you use with `trice add`, and one job runs through your desktop
 | "Every morning at 9, put what I closed in Linear yesterday into my standup note" | Runs as a routine and has the note ready before your standup |
 | "Add everyone who replied to the event mail to HubSpot" | Reads the replies in your mail app and adds each person through Zapier's server, which reaches the apps you connected there |
 
-Linear, Stripe, GitHub, Atlassian and Zapier connect with an access token today. Services that need a browser sign-in, such as Notion and Slack, come with v0.1.0.
+Linear, GitHub, Stripe, Atlassian, Zapier, Notion, Sentry and Supabase are known by name, so `trice add linear` opens your browser to sign in; those that take an access token accept one too. The sign-in follows the MCP authorization specification and is tested against a stand-in authorization server, not yet against each service. Other services come in by address or, as a program on your computer, with `--command`.
 
 Each job is a task in Trice's benchmark, judged by the files, rows and records it leaves behind on a clean Windows PC. [See where each one stands.](docs/benchmark.md#the-jobs-for-v010)
 
@@ -118,10 +118,23 @@ Set it with `trice config set TRICE_AUTONOMY ask`.
 Trice works the apps on your computer. A service such as Linear, GitHub or Notion can also come in from outside, through its remote MCP server:
 
 ```sh
-trice add https://mcp.linear.app/mcp
+trice add linear                      # opens your browser to sign in
+trice add https://example.com/mcp     # any remote server, by address
+trice add github --token              # an access token instead of the browser
 ```
 
-Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools that say they only read run unasked; every other call first shows you the server, the tool and the exact arguments. Access tokens stay in your system keychain. Servers that need a browser sign-in (OAuth) come later; see [ADR 0023](docs/adr/0023-remote-servers-are-optional-add-on-verbs.md).
+`trice add` with a word it does not know lists the servers it knows: Linear, GitHub, Stripe, Atlassian, Zapier, Notion, Sentry and Supabase.
+
+Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools that say they only read run unasked; every other call first shows you the server, the tool and the exact arguments. Sign-ins and access tokens stay in your system keychain, and Trice renews a sign-in itself; when that stops working it tells you to run `trice add` again.
+
+A program on your computer can be a server too:
+
+```sh
+trice add --command "npx -y @modelcontextprotocol/server-everything" demo
+trice add --command "my-server --root D:\notes" notes --env REGION=eu --secret API_KEY
+```
+
+It runs with your rights, so Trice shows the exact command and asks once before adding it. It starts when a verb of it is first needed and stops when Trice quits or after ten idle minutes. Secret values are asked for without echo and kept in the keychain. See [ADR 0023](docs/adr/0023-remote-servers-are-optional-add-on-verbs.md) and [ADR 0027](docs/adr/0027-oauth-and-local-servers.md).
 
 <details>
 <summary><strong>All settings</strong></summary>

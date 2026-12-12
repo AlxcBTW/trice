@@ -15,6 +15,7 @@ use trice_voice::{Audio, MODEL_NAME, Transcriber, ensure_model, missing_model_fi
 
 mod answer;
 mod background;
+mod catalog;
 mod doctor;
 mod gesture;
 mod insert;
@@ -41,7 +42,10 @@ usage: trice [command]
   status       say whether it runs
   doctor       check everything Trice needs; --fix repairs what it can
   config       show the settings; config set NAME [VALUE], config unset NAME
-  add URL [NAME]  add a remote MCP server; its tools become verbs
+  add ADDRESS|NAME [NAME]  add a remote MCP server (signs in through the browser,
+                  or asks for a token); NAME may be linear, github, stripe, ...
+  add --command \"PROGRAM ARGS\" NAME  add a program on this computer as a server;
+                  --env K=V and --secret K give it variables
   remove NAME     remove a server
   uninstall    stop Trice and no longer start it at login
   routines     list the routines Trice keeps and when each runs next
@@ -111,8 +115,9 @@ fn main() -> ExitCode {
         ["do", words @ ..] if !words.is_empty() => {
             request::run(&paths, &words.join(" ")).map_err(Into::into)
         }
-        ["add", url] => servers::add_command(&paths, url, None).map_err(Into::into),
-        ["add", url, name] => servers::add_command(&paths, url, Some(name)).map_err(Into::into),
+        ["add", rest @ ..] if !rest.is_empty() => {
+            servers::add_command(&paths, rest).map_err(Into::into)
+        }
         ["remove", name] => servers::remove_command(&paths, name).map_err(Into::into),
         ["routines"] => routines(&paths),
         ["report"] => report(&paths),

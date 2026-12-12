@@ -3841,11 +3841,15 @@ dependencies = [
 name = "trice-verbs"
 version = "0.0.0"
 dependencies = [
+ "base64",
+ "getrandom 0.4.4",
  "jiff",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "trice-core",
  "ureq",
+ "url",
  "wasmtime",
 ]
 

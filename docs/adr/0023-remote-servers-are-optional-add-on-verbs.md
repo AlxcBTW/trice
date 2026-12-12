@@ -2,6 +2,8 @@
 
 Trice's core operates the apps already on the computer. Services such as Linear, GitHub or Notion come from outside, and a company may have its own. They already speak the Model Context Protocol (MCP), and ADR 0001 says an imported MCP server is taken apart into verbs. This decides how, and keeps the core free of any one service: no code per service, no bridge, no sign-in in onboarding.
 
+_Browser sign-in and local servers, left out below, were added by [ADR 0027](0027-oauth-and-local-servers.md)._
+
 `trice add URL [NAME]` connects to a remote MCP server over the Streamable HTTP transport (protocol revisions 2025-11-25, 2025-06-18 and 2025-03-26: `initialize`, `notifications/initialized`, `tools/list` page by page, `tools/call`; the `MCP-Session-Id` and `MCP-Protocol-Version` headers; answers as JSON or as an event stream). It asks for an access token without echo, reads the tools, keeps them on disk, and each tool becomes one verb named after its server, such as `linear-create-issue`. `trice remove NAME` takes it away; `trice config` lists the servers. Adding the same name again reads the tools again.
 
 **The verb is a call, not a guest.** A verb's run is either a WebAssembly guest or a call to its server. The contract has the same shape: the name, the tool's input schema, the host of the server in `hosts`, and one permission, `query` (asks the server for something, changes nothing) or `call` (makes the server do something). The consent is asked where the call leaves (ADR 0013).

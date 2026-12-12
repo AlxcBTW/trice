@@ -5,14 +5,16 @@
 //! annotations and its results. Only its schemas keep their shape.
 
 use std::io::{BufRead, BufReader, Read};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trice_core::ActionClass;
 
+use crate::local::Local;
+pub use crate::local::{command_line, split_command};
 use crate::{Contract, Permission, cut, excerpt, valid_host, valid_name};
 
 /// The protocol revisions Trice speaks, newest first.
@@ -100,18 +102,39 @@ pub struct Called {
 
 /// Why a request did not come to an answer.
 enum Fault {
-    /// The server wants a sign-in.
-    SignIn,
+    /// The server wants a sign-in; holds its `WWW-Authenticate` challenge.
+    SignIn(Option<String>),
     /// The server no longer knows the session.
     Gone,
     Words(String),
 }
 
-/// One remote MCP server, reached over Streamable HTTP.
+/// How a request to a signed-in server gets its token: the sign-in keeps
+/// it fresh (ADR 0027).
+pub trait Auth: Send + Sync {
+    /// The access token to send now, renewed first if it ran out.
+    fn token(&self) -> Option<String>;
+    /// Gets a new token after the server refused the one in use. The
+    /// error says plainly what the user has to do.
+    fn refresh(&self) -> Result<String, String>;
+}
+
+/// One MCP server: a remote one reached over Streamable HTTP, or a
+/// program on this computer spoken to over stdio.
 pub struct Server {
+    transport: Transport,
+}
+
+enum Transport {
+    Http(Http),
+    Local(Local),
+}
+
+struct Http {
     url: String,
     host: String,
     token: Option<String>,
+    auth: Option<Arc<dyn Auth>>,
     agent: ureq::Agent,
     next: AtomicU64,
     session: Mutex<Option<Session>>,
@@ -164,6 +187,16 @@ pub fn host_of(url: &str) -> Result<String, String> {
 impl Server {
     /// A server at `url`, with the access token it asks for, if any.
     pub fn new(url: &str, token: Option<String>) -> Result<Self, String> {
+        Self::http(url, token, None)
+    }
+
+    /// A server at `url` that Trice is signed in to: `auth` keeps the
+    /// token fresh.
+    pub fn with_auth(url: &str, auth: Arc<dyn Auth>) -> Result<Self, String> {
+        Self::http(url, None, Some(auth))
+    }
+
+    fn http(url: &str, token: Option<String>, auth: Option<Arc<dyn Auth>>) -> Result<Self, String> {
         let host = host_of(url)?;
         let agent = ureq::Agent::config_builder()
             .https_only(false)
@@ -172,18 +205,70 @@ impl Server {
             .build()
             .into();
         Ok(Self {
-            url: url.to_owned(),
-            host,
-            token: token.filter(|token| !token.trim().is_empty()),
-            agent,
-            next: AtomicU64::new(1),
-            session: Mutex::new(None),
+            transport: Transport::Http(Http {
+                url: url.to_owned(),
+                host,
+                token: token.filter(|token| !token.trim().is_empty()),
+                auth,
+                agent,
+                next: AtomicU64::new(1),
+                session: Mutex::new(None),
+            }),
         })
     }
 
-    /// Its host, which a verb's contract names.
+    /// A program on this computer, started when first needed and spoken to
+    /// over its standard input and output.
+    pub fn local(program: &str, args: &[String], env: Vec<(String, String)>) -> Self {
+        Self {
+            transport: Transport::Local(Local::new(program, args, env)),
+        }
+    }
+
+    /// The same, stopping the program after `idle` without a request.
+    #[must_use]
+    pub fn idle_after(self, idle: Duration) -> Self {
+        match self.transport {
+            Transport::Local(local) => Self {
+                transport: Transport::Local(local.idle_after(idle)),
+            },
+            http => Self { transport: http },
+        }
+    }
+
+    /// Its host, which a verb's contract names. A local program has none.
     pub fn host(&self) -> &str {
-        &self.host
+        match &self.transport {
+            Transport::Http(http) => &http.host,
+            Transport::Local(_) => "",
+        }
+    }
+
+    /// Where it is, for the user: the host, or the program on this
+    /// computer.
+    pub fn place(&self) -> String {
+        match &self.transport {
+            Transport::Http(http) => http.host.clone(),
+            Transport::Local(local) => format!("this computer: {}", local.command_line()),
+        }
+    }
+
+    /// Whether it is a program on this computer.
+    pub fn is_local(&self) -> bool {
+        matches!(self.transport, Transport::Local(_))
+    }
+
+    /// Asks without a token whether the server wants a sign-in: its
+    /// `WWW-Authenticate` challenge if it does, nothing if it answers.
+    pub fn challenge(&self) -> Result<Option<String>, String> {
+        match &self.transport {
+            Transport::Http(http) => match http.handshake() {
+                Err(Fault::SignIn(header)) => Ok(Some(header.unwrap_or_default())),
+                Err(fault) => Err(http.words(fault)),
+                Ok(_) => Ok(None),
+            },
+            Transport::Local(_) => Ok(None),
+        }
     }
 
     /// Every tool the server lists, page by page.
@@ -262,6 +347,29 @@ impl Server {
         Ok(called)
     }
 
+    fn request(&self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
+        match &self.transport {
+            Transport::Http(http) => http.request(method, params, wait),
+            Transport::Local(local) => local.request(method, params, wait),
+        }
+    }
+}
+
+/// The parameters of `initialize`, which both transports send.
+pub(crate) fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": PROTOCOLS[0],
+        "capabilities": {},
+        "clientInfo": {"name": "trice", "version": env!("CARGO_PKG_VERSION")},
+    })
+}
+
+/// Whether Trice speaks protocol revision `version`.
+pub(crate) fn speaks(version: &str) -> bool {
+    PROTOCOLS.contains(&version)
+}
+
+impl Http {
     /// Sends one JSON-RPC request in a session, starting one if there is
     /// none, and starting another once if the server dropped it.
     fn request(&self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
@@ -280,26 +388,25 @@ impl Server {
         Err(format!("{} keeps ending the session.", self.host))
     }
 
+    /// `initialize`, without a session: its result and the session id.
+    fn handshake(&self) -> Result<(Value, Option<String>), Fault> {
+        let mut id = None;
+        let result = self.exchange(None, "initialize", initialize_params(), LISTING, &mut id)?;
+        Ok((result, id))
+    }
+
     /// The open session, after the handshake if there is none yet.
     fn session(&self) -> Result<Session, String> {
         let mut open = self.session.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(session) = open.as_ref() {
             return Ok(session.clone());
         }
-        let params = json!({
-            "protocolVersion": PROTOCOLS[0],
-            "capabilities": {},
-            "clientInfo": {"name": "trice", "version": env!("CARGO_PKG_VERSION")},
-        });
-        let mut id = None;
-        let result = self
-            .exchange(None, "initialize", params, LISTING, &mut id)
-            .map_err(|fault| self.words(fault))?;
+        let (result, id) = self.handshake().map_err(|fault| self.words(fault))?;
         let version = result
             .get("protocolVersion")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if !PROTOCOLS.contains(&version) {
+        if !speaks(version) {
             return Err(format!(
                 "{} speaks protocol {version:?}, which Trice does not.",
                 self.host
@@ -355,7 +462,23 @@ impl Server {
         Ok(message.get("result").cloned().unwrap_or(Value::Null))
     }
 
+    /// One POST. A server that refuses the sign-in's token gets one new
+    /// token and one more try.
     fn post(
+        &self,
+        session: Option<&Session>,
+        body: &Value,
+        wait: Duration,
+    ) -> Result<Reply, Fault> {
+        let first = self.post_once(session, body, wait);
+        if let (Err(Fault::SignIn(_)), Some(auth)) = (&first, &self.auth) {
+            auth.refresh().map_err(Fault::Words)?;
+            return self.post_once(session, body, wait);
+        }
+        first
+    }
+
+    fn post_once(
         &self,
         session: Option<&Session>,
         body: &Value,
@@ -366,7 +489,11 @@ impl Server {
             .post(&self.url)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream");
-        if let Some(token) = &self.token {
+        let token = match &self.auth {
+            Some(auth) => auth.token(),
+            None => self.token.clone(),
+        };
+        if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
         if let Some(session) = session {
@@ -396,7 +523,7 @@ impl Server {
         let session_id = header("mcp-session-id")
             .filter(|id| !id.is_empty() && id.bytes().all(|b| (0x21..=0x7e).contains(&b)));
         if status.as_u16() == 401 {
-            return Err(Fault::SignIn);
+            return Err(Fault::SignIn(header("www-authenticate")));
         }
         if status.as_u16() == 404 && session.is_some_and(|s| s.id.is_some()) {
             return Err(Fault::Gone);
@@ -445,13 +572,16 @@ impl Server {
         match fault {
             Fault::Words(words) => words,
             Fault::Gone => format!("{host} no longer knows the session."),
-            Fault::SignIn if self.token.is_some() => format!(
-                "{host} did not accept the access token. Check it, or this server needs a \
-                 sign-in that Trice cannot do yet."
+            Fault::SignIn(_) if self.auth.is_some() => {
+                format!("{host} did not accept the sign-in. Run trice add again to sign in.")
+            }
+            Fault::SignIn(_) if self.token.is_some() => format!(
+                "{host} did not accept the access token. Check it, or add the server again \
+                 to give a new one."
             ),
-            Fault::SignIn => format!(
-                "{host} needs a sign-in that Trice cannot do yet. If it takes a personal \
-                 access token, add the server again and give the token."
+            Fault::SignIn(_) => format!(
+                "{host} wants a sign-in. Run trice add again; it signs in through the browser, \
+                 or asks for an access token if the server takes one."
             ),
         }
     }
@@ -547,7 +677,10 @@ pub fn offer(
                 input: schema,
                 class,
                 permissions: vec![permission],
-                hosts: vec![host.to_owned()],
+                hosts: match host.is_empty() {
+                    true => vec![],
+                    false => vec![host.to_owned()],
+                },
                 credit: None,
                 inverse: None,
             },
@@ -846,7 +979,7 @@ mod tests {
         });
         let why = server(&fake, None).tools().unwrap_err();
         assert!(
-            why.contains("needs a sign-in that Trice cannot do yet"),
+            why.contains("wants a sign-in. Run trice add again"),
             "{why}"
         );
         let why = server(&fake, Some("wrong-token")).tools().unwrap_err();

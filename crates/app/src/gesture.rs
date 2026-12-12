@@ -155,8 +155,9 @@ pub fn run(paths: &Paths) -> Result {
         .with_routines(Arc::clone(&routines));
     let verbs = match Verbs::builtin(Arc::new(desktop)) {
         Ok(verbs) => {
-            let remotes = servers::load(paths, &servers::System);
-            servers::refresh_later(paths, Arc::new(servers::System));
+            let keys: Arc<dyn servers::Keychain> = Arc::new(servers::System);
+            let remotes = servers::load(paths, &keys);
+            servers::refresh_later(paths, keys);
             Some(Arc::new(verbs.with_remotes(&remotes)))
         }
         Err(why) => {
