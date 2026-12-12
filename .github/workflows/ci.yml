@@ -27,7 +27,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - name: Start at login, then remove it again
-        run: cargo test -p trice -- --ignored
+        run: cargo test -p trice --bin trice -- --ignored
       - name: Switch to dark mode and back
         if: runner.os == 'Windows'
         run: cargo test -p trice-desktop dark_mode_is_switched_and_back -- --ignored
