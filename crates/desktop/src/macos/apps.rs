@@ -46,6 +46,20 @@ pub(crate) fn window_at(focus: &Target) -> Option<WindowTarget> {
         .map(|_| WindowTarget(focus.0))
 }
 
+/// The regular apps that run, each with no window title.
+pub(crate) fn open_windows() -> Vec<(String, String)> {
+    let running = NSWorkspace::sharedWorkspace().runningApplications();
+    (0..running.count())
+        .map(|i| running.objectAtIndex(i))
+        .filter(|running| running.activationPolicy() == NSApplicationActivationPolicy::Regular)
+        .filter_map(|running| {
+            running
+                .localizedName()
+                .map(|n| (n.to_string(), String::new()))
+        })
+        .collect()
+}
+
 pub(crate) fn find_window(app: &str) -> Option<WindowTarget> {
     let running = NSWorkspace::sharedWorkspace().runningApplications();
     let apps: Vec<(String, String, i32)> = (0..running.count())

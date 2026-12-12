@@ -85,6 +85,19 @@ pub(crate) fn find_window(app: &str) -> Option<WindowTarget> {
     crate::best_app(app, pairs).map(|i| WindowTarget(windows[i] as isize))
 }
 
+/// The app and title of each window a user can switch to, front first.
+pub(crate) fn open_windows() -> Vec<(String, String)> {
+    app_windows()
+        .into_iter()
+        .map(|window| {
+            let app = process_path(window)
+                .map(|path| app_name_from_path(&path))
+                .unwrap_or_default();
+            (app, window_title(window))
+        })
+        .collect()
+}
+
 /// The windows a user can switch to, front first, without Trice's own.
 fn app_windows() -> Vec<HWND> {
     unsafe extern "system" fn each(window: HWND, list: LPARAM) -> i32 {

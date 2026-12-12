@@ -32,7 +32,7 @@ mod window;
 pub use picture::Shot;
 pub use shell::{Printed, SHELL, run_command};
 pub use watch::Recorder;
-pub use window::{MOVED, Operated, Typed, Window};
+pub use window::{MOVED, Operated, Typed, Window, open_windows};
 
 /// The app that had the keyboard at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]

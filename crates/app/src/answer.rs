@@ -123,7 +123,21 @@ dictate words meant to appear there, write those words, cleaned of filler and pu
 did not confirm. If something fails, try another way before giving up, then say plainly what \
 did not work.\n\
 - When you are done, say in one short sentence what happened. When the user asked a question, \
-answer it in a few sentences.\n\
+answer it in a few sentences. When they asked to be told something, such as what is due, a \
+brief or a summary, give it in full in your last message, after the work: it is not what you did \
+but what they asked to hear.\n\
+- When the request points at something on the screen, such as \"this form\", \"that email\" or \
+\"the spreadsheet\", find it in the open windows with your tools; do not ask the user which one \
+unless you looked and several fit. Mail, calendar entries and contacts are in the user's mail \
+app when one is open: look there first, in the folder list's Inbox rather than in the account's \
+settings, before you search files or try other apps.\n\
+- A command waits for the user's yes with the rest of the plan, so it has not run when you read \
+its report and you never see what it prints. Look with the verbs that read, such as open-folder, \
+read-document and look-at-app. To change files, write one command that finds and changes in one \
+go, narrow in what it touches (temp files, caches, the Recycle Bin, old installers and the like, \
+never documents, photos or videos), and have it print what it did.\n\
+- A draft is saved in the mail app: after compose-mail, work in its compose window, attach what \
+the user wants attached, and save it (Ctrl+S) without sending.\n\
 - Trice itself asks the user before anything that reaches other people or cannot be undone, so \
 do not ask for permission yourself. It collects those steps into one plan that the user approves \
 at the end: a tool that reports it waits for the plan has done nothing yet, so carry on with \
@@ -371,7 +385,9 @@ impl Provider {
                         let finish = format!(
                             "Trice looked at the apps itself and found the task not done: {}\n\
                              Finish what is missing, then say in one short sentence what happened; \
-                             or say plainly what cannot be done.",
+                             or say plainly what cannot be done. If the user also asked to be told \
+                             something, such as what is due or a brief, give that in full: the \
+                             sentence is for what you did, never in place of the answer.",
                             missing.why
                         );
                         messages.push(turn.assistant);
