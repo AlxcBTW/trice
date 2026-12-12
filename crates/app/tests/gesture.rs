@@ -320,17 +320,17 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     ));
     assert_ne!(recycle_bin(), 0, "the file never reached the Recycle Bin");
 
-    // The model asks to empty it twice; the user says no, then yes.
+    // The model asks to empty it three times; the user closes the panel,
+    // says no, then yes.
     fn empty(id: &str) -> Vec<Value> {
         vec![
             json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": "empty-trash", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]}),
         ]
     }
     let (address, requests) = model_service(|_, turn| match turn {
-        0 => empty("call_1"),
-        1 => vec![said_piece("I left it as it is.")],
-        2 => empty("call_2"),
-        _ => vec![said_piece("Emptied it.")],
+        0 | 2 | 4 => empty(&format!("call_{turn}")),
+        5.. => vec![said_piece("Emptied it.")],
+        _ => vec![said_piece("I left it as it is.")],
     });
     let (notepad, field) = notepad();
     let model = [
@@ -349,7 +349,43 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     keys.text("Empty my recycle bin").unwrap();
     keys.key(Key::Return, Direction::Click).unwrap();
 
-    // Cancel has the keyboard, so Enter says no.
+    // Escape closes the panel, which says no, and gives the keyboard back.
+    said(
+        &lines,
+        &["asks: Empty the Recycle Bin?"],
+        Duration::from_secs(30),
+    );
+    thread::sleep(Duration::from_millis(300));
+    keys.key(Key::Escape, Direction::Click).unwrap();
+    let _first = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the model was asked");
+    let closed = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("closing the panel came back as a no");
+    assert!(
+        closed.contains("chose not to empty the Recycle Bin"),
+        "{closed}"
+    );
+    assert_ne!(
+        recycle_bin(),
+        0,
+        "closing the panel emptied the Recycle Bin"
+    );
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() == "Notepad")
+    })
+    .unwrap_or_else(|| panic!("Escape left the keyboard with {}", holder()));
+
+    // In a new gesture, Cancel has the keyboard, so Enter says no.
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard again; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    keys.text("Empty my recycle bin").unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
     said(
         &lines,
         &["asks: Empty the Recycle Bin?"],
@@ -358,9 +394,9 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     thread::sleep(Duration::from_millis(300));
     keys.key(Key::Return, Direction::Click).unwrap();
     said(&lines, &["consent refused"], Duration::from_secs(10));
-    let _first = requests
+    let _second = requests
         .recv_timeout(Duration::from_secs(20))
-        .expect("the model was asked");
+        .expect("the model was asked again");
     let declined = requests
         .recv_timeout(Duration::from_secs(20))
         .expect("the no came back");
@@ -386,9 +422,9 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     keys.key(Key::Tab, Direction::Click).unwrap();
     keys.key(Key::Return, Direction::Click).unwrap();
     said(&lines, &["consent given"], Duration::from_secs(10));
-    let _again = requests
+    let _third = requests
         .recv_timeout(Duration::from_secs(20))
-        .expect("the model was asked again");
+        .expect("the model was asked a third time");
     let emptied = requests
         .recv_timeout(Duration::from_secs(20))
         .expect("the yes came back");
