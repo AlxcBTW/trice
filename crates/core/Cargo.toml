@@ -1,0 +1,12 @@
+[package]
+name = "trice-core"
+version = "0.0.0"
+description = "Domain rules shared by every Trice shell and verb host"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"

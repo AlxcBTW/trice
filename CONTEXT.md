@@ -1,0 +1,69 @@
+# Trice
+
+A personal AI driven by one gesture. This is the project's vocabulary; use these words in code, docs and conversation.
+
+## Interaction
+
+**Gesture**:
+One interaction: press a key, say or type, release. Tapping to start and stop is an equivalent setting.
+_Avoid_: command, prompt, session
+
+**Island**:
+The small surface at the top of the screen that shows a gesture's context, progress and outcome.
+_Avoid_: widget, overlay, popup, notch
+
+**Intent**:
+What the user wants from one gesture.
+_Avoid_: command, task, request
+
+**Episode**:
+One gesture from key press to outcome, together with the user's reaction to it.
+_Avoid_: interaction, turn, session
+
+**Reaction**:
+What the user did with an outcome: accepted it, edited it, or undid it.
+_Avoid_: feedback, rating
+
+**Effort**:
+What an accepted intent cost the user, in words, seconds and corrections.
+_Avoid_: latency, cost
+
+## Capabilities
+
+**Verb**:
+The smallest capability: one action with a verb contract, running in a sandbox.
+_Avoid_: tool, skill, plugin, connector, integration
+
+**Verb contract**:
+The declared input and output types, permissions, inverse and replay cases of a verb.
+_Avoid_: manifest, schema, spec
+
+**Inverse**:
+The verb that undoes another verb's effect.
+_Avoid_: undo handler, rollback
+
+**Action class**:
+How far a verb's effect reaches: Reversible (only the user, with an inverse), Shared (visible to other people) or Irreversible.
+_Avoid_: risk level, severity
+
+**Registry**:
+The open index where verbs are published with their contracts and replay cases.
+_Avoid_: marketplace, store, hub
+
+## Learning
+
+**Convention**:
+A learned, scoped mapping from what the user says to what Trice does. It has an expiry and stays only while replay shows it saves effort.
+_Avoid_: shortcut, skill, memory, rule, habit, macro
+
+**Replay**:
+Re-running past episodes to test whether a convention saves effort without making any other episode worse.
+_Avoid_: eval, backtest
+
+**Guard rule**:
+A rule the user writes that learning can never create, change or weaken.
+_Avoid_: policy, setting, safety rule
+
+**Log**:
+The local record of every episode and every action taken.
+_Avoid_: history, telemetry, audit trail

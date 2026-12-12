@@ -1,0 +1,3 @@
+# Conventions earn their place by replay and expire
+
+Everything Trice learns is a convention with a scope and an expiry. A convention is kept only when replay against the user's own episodes shows it saves effort and leaves every protected episode at least as good; the default is to discard it. The convention library has a fixed budget, so a new convention enters only by saving more than the weakest one it displaces. We chose this over an ever-growing memory or skill library because large skill libraries measurably degrade agents (up to 21% at 202 skills, arXiv 2605.24050), and because a gesture must never silently change its meaning.
