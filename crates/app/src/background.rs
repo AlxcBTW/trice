@@ -1,9 +1,10 @@
 //! Trice in the background: one running instance per user, started at
 //! login and controlled from the command line.
 //!
-//! The running instance writes its process id to a file. That answers
-//! whether Trice runs, keeps a second instance from starting, and lets
-//! `trice stop` end it. Starting at login uses what each system offers a
+//! The running instance writes its process id to a file, with the build
+//! it runs. That answers whether Trice runs, keeps a second instance from
+//! starting, lets `trice stop` end it, and lets `trice start` replace an
+//! instance still running an older build. Starting at login uses what each system offers a
 //! user without administrator rights: a LaunchAgent on macOS, the `Run`
 //! registry key on Windows.
 
@@ -35,6 +36,13 @@ pub fn state(paths: &Paths) -> State {
     }
 }
 
+/// Whether the running instance runs another build than this program,
+/// such as one built before Trice was updated.
+pub fn runs_another_build(paths: &Paths) -> bool {
+    matches!(state(paths), State::Running(pid) if pid != std::process::id())
+        && read_build(&paths.pid) != build()
+}
+
 /// Makes this process the running instance. Fails while another runs.
 pub fn claim(paths: &Paths) -> Result<(), String> {
     if let State::Running(pid) = state(paths)
@@ -45,7 +53,12 @@ pub fn claim(paths: &Paths) -> Result<(), String> {
         ));
     }
     let _ = fs::remove_file(&paths.failure);
-    write_file(&paths.pid, &std::process::id().to_string())
+    let mut claimed = std::process::id().to_string();
+    if let Some(build) = build() {
+        claimed.push('\n');
+        claimed.push_str(&build);
+    }
+    write_file(&paths.pid, &claimed)
 }
 
 /// Remembers why the running instance stopped, for `trice start`.
@@ -53,9 +66,13 @@ pub fn record_failure(paths: &Paths, why: &str) {
     let _ = write_file(&paths.failure, why);
 }
 
-/// Starts Trice in the background unless it already runs, and waits until
-/// it has claimed its place. Returns its process id.
+/// Starts Trice in the background unless this build already runs, and
+/// waits until it has claimed its place. An instance of another build is
+/// stopped first. Returns the process id.
 pub fn start(paths: &Paths) -> Result<u32, String> {
+    if runs_another_build(paths) {
+        stop(paths)?;
+    }
     if let State::Running(pid) = state(paths) {
         return Ok(pid);
     }
@@ -110,7 +127,32 @@ fn current_exe() -> Result<PathBuf, String> {
 }
 
 fn read_pid(file: &Path) -> Option<u32> {
-    fs::read_to_string(file).ok()?.trim().parse().ok()
+    fs::read_to_string(file)
+        .ok()?
+        .lines()
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The build the running instance claimed with; none from builds that
+/// did not say.
+fn read_build(file: &Path) -> Option<String> {
+    let text = fs::read_to_string(file).ok()?;
+    Some(text.lines().nth(1)?.trim().to_owned()).filter(|build| !build.is_empty())
+}
+
+/// This program's build, told apart by when its file was written and how
+/// long it is.
+fn build() -> Option<String> {
+    let file = fs::metadata(std::env::current_exe().ok()?).ok()?;
+    let written = file
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!("{}-{}", written.as_secs(), file.len()))
 }
 
 fn write_file(path: &Path, text: &str) -> Result<(), String> {
@@ -405,6 +447,15 @@ mod tests {
         assert_eq!(state(&paths), State::Stopped);
         write_file(&paths.pid, "not a number").unwrap();
         assert_eq!(state(&paths), State::Stopped);
+        // A build before builds were written down says only its process.
+        write_file(&paths.pid, "4242").unwrap();
+        assert_eq!(read_pid(&paths.pid), Some(4242));
+        assert_eq!(read_build(&paths.pid), None);
+        write_file(&paths.pid, "4242\n1765530000-46283776\n").unwrap();
+        assert_eq!(
+            read_build(&paths.pid).as_deref(),
+            Some("1765530000-46283776")
+        );
         let _ = fs::remove_dir_all(&folder);
     }
 
@@ -416,7 +467,11 @@ mod tests {
         record_failure(&paths, "no microphone");
         claim(&paths).unwrap();
         assert_eq!(read_pid(&paths.pid), Some(std::process::id()));
+        assert_eq!(read_build(&paths.pid), build());
+        assert!(build().is_some());
         assert!(!paths.failure.exists());
+        // This process is the one running, so no other build runs.
+        assert!(!runs_another_build(&paths));
         let _ = fs::remove_dir_all(&folder);
     }
 

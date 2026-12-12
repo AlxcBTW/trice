@@ -136,10 +136,14 @@ fn run(paths: &Paths) -> Result {
 }
 
 fn start(paths: &Paths) -> Result {
+    let replacing = background::runs_another_build(paths);
     let pid = background::start(paths)?;
     let (spec, _) = gesture::hotkey(paths)?;
-    println!("Trice is running (process {pid}).");
-    println!("Hold {spec} and speak to dictate; tap it to ask.");
+    match replacing {
+        true => println!("Trice is running (process {pid}), in place of an older build."),
+        false => println!("Trice is running (process {pid})."),
+    }
+    println!("Hold {spec} and say what to do; tap it to type.");
     Ok(())
 }
 
