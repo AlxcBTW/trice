@@ -83,7 +83,8 @@ pub struct Transcriber {
 }
 
 impl Transcriber {
-    /// Loads the model from `folder`. This takes a second or two; do it once.
+    /// Loads the model from `folder` and runs it once, so the first real
+    /// transcription is as fast as later ones. This takes a few seconds; do it once.
     pub fn load(folder: &Path) -> Result<Self, VoiceError> {
         // Speech stays on the device, and so does how the model is used.
         let environment = ort::init()
@@ -105,14 +106,16 @@ impl Transcriber {
             state_shape(&decoder, "input_states_2")?,
         ];
         let (pieces, blank) = read_vocabulary(&folder.join("vocab.txt"))?;
-        Ok(Self {
+        let mut transcriber = Self {
             preprocessor: open("nemo128.onnx")?,
             encoder: open("encoder-model.int8.onnx")?,
             decoder,
             pieces,
             blank,
             states,
-        })
+        };
+        transcriber.transcribe(&Audio::new(&[0.0; 16_000], 1, 16_000))?;
+        Ok(transcriber)
     }
 
     /// Returns what was said in `audio`, or an empty string if nothing was.

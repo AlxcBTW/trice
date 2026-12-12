@@ -52,13 +52,18 @@ fn paths() -> Paths {
     }
 }
 
-/// Downloads the model if needed and loads it, saying what takes time.
-fn load_model(paths: &Paths) -> Result<Transcriber> {
+/// Downloads whatever part of the speech model is missing, saying so.
+fn download_model(paths: &Paths) -> Result {
     ensure_model(&paths.model, |name, size| {
         println!("Downloading {name} ({} MB)…", size / 1_000_000);
     })?;
+    Ok(())
+}
+
+/// Loads the speech model and says how long that took.
+fn load_model(folder: &Path) -> std::result::Result<Transcriber, String> {
     let started = Instant::now();
-    let transcriber = Transcriber::load(&paths.model)?;
+    let transcriber = Transcriber::load(folder).map_err(|e| e.to_string())?;
     println!("Speech model loaded in {}.", seconds(started.elapsed()));
     Ok(transcriber)
 }
@@ -73,7 +78,8 @@ fn report(paths: &Paths) -> Result {
 /// Transcribes a file once cold and five times warm, and reports the speed.
 fn transcribe(paths: &Paths, file: &Path) -> Result {
     let audio = Audio::from_wav(file)?;
-    let mut transcriber = load_model(paths)?;
+    download_model(paths)?;
+    let mut transcriber = load_model(&paths.model)?;
 
     let started = Instant::now();
     let text = transcriber.transcribe(&audio)?;

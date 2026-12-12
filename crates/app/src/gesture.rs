@@ -11,13 +11,13 @@ use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use trice_core::{Episode, Log, Outcome};
-use trice_voice::{Audio, Microphone, Transcriber, default_microphone};
+use trice_voice::{Audio, Microphone, default_microphone};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::window::WindowId;
 
-use crate::{Paths, Result, load_model};
+use crate::{Paths, Result, download_model, load_model};
 
 /// The gesture key unless `TRICE_HOTKEY` names another, such as "ctrl+alt+space".
 const DEFAULT_HOTKEY: &str = "ctrl+shift+space";
@@ -30,7 +30,7 @@ const MIN_HOLD: Duration = Duration::from_millis(250);
 const REPLAY_VAR: &str = "TRICE_REPLAY_WAV";
 
 pub fn run(paths: &Paths) -> Result {
-    let transcriber = load_model(paths)?;
+    download_model(paths)?;
     let log = Log::open(&paths.log)?;
     let spec = std::env::var("TRICE_HOTKEY").unwrap_or_else(|_| DEFAULT_HOTKEY.into());
     let hotkey: HotKey = spec
@@ -53,7 +53,7 @@ pub fn run(paths: &Paths) -> Result {
         microphone: Microphone::new(),
         keyboard: Enigo::new(&Settings::default())
             .map_err(|e| format!("cannot simulate the keyboard: {e}"))?,
-        transcriber: spawn_transcriber(transcriber, proxy),
+        transcriber: spawn_transcriber(paths, proxy),
         log,
         press: None,
         replay: std::env::var_os(REPLAY_VAR).map(PathBuf::from),
@@ -70,6 +70,8 @@ pub fn run(paths: &Paths) -> Result {
 enum Event {
     Hotkey(GlobalHotKeyEvent),
     Transcribed(Job, std::result::Result<String, String>),
+    /// The speech model could not be loaded, so no gesture can work.
+    ModelFailed(String),
 }
 
 /// The moment the key went down.
@@ -107,7 +109,7 @@ impl ApplicationHandler<Event> for Gesture {
 
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
 
-    fn user_event(&mut self, _: &ActiveEventLoop, event: Event) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
             Event::Hotkey(event) if event.id == self.hotkey.id() => match event.state {
                 HotKeyState::Pressed => self.down(),
@@ -115,6 +117,10 @@ impl ApplicationHandler<Event> for Gesture {
             },
             Event::Hotkey(_) => {}
             Event::Transcribed(job, text) => self.finish(job, text),
+            Event::ModelFailed(why) => {
+                eprintln!("trice: the speech model could not be loaded: {why}");
+                event_loop.exit();
+            }
         }
     }
 }
@@ -214,15 +220,22 @@ impl Gesture {
     }
 }
 
-/// Runs the transcriber on its own thread so the gesture loop never waits on it.
-fn spawn_transcriber(
-    mut transcriber: Transcriber,
-    proxy: EventLoopProxy<Event>,
-) -> mpsc::Sender<Job> {
+/// Loads the model and runs the transcriber on its own thread, so the key
+/// works at once and the gesture loop never waits. Gestures made while the
+/// model still loads wait in line.
+fn spawn_transcriber(paths: &Paths, proxy: EventLoopProxy<Event>) -> mpsc::Sender<Job> {
     let (jobs, inbox) = mpsc::channel::<Job>();
+    let model = paths.model.clone();
     thread::Builder::new()
         .name("trice-transcriber".into())
         .spawn(move || {
+            let mut transcriber = match load_model(&model) {
+                Ok(transcriber) => transcriber,
+                Err(why) => {
+                    let _ = proxy.send_event(Event::ModelFailed(why));
+                    return;
+                }
+            };
             for job in inbox {
                 let text = transcriber
                     .transcribe(&job.audio)
