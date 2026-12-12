@@ -14,7 +14,8 @@
 //! Undo: ask for the other mode, then tap the key and press Ctrl+Z, and
 //! the mode is back. Apps: the stand-in model reads Notepad's window,
 //! types into its text field by the number the look gives it, and presses
-//! keys there.
+//! keys there. The command line: `trice do` has the same done in Notepad,
+//! checks it, and ends in success.
 //!
 //! They press keys and take the foreground, and the last one ends the
 //! browsers, so they run only where `TRICE_E2E_WAV` names the sentence: on
@@ -54,6 +55,10 @@ const IN_APP: &str = "Type a line into Notepad and drop its last character";
 
 /// What the stand-in model types into Notepad.
 const TYPED: &str = "Typed by Trice!";
+
+/// What the user asks on the command line, and what gets typed for it.
+const ON_COMMAND_LINE: &str = "Write a note in Notepad";
+const NOTE: &str = "Noted from the command line.";
 
 /// What the user asks Trice to do, and the page the stand-in model opens.
 const ACT: &str = "Open my test page";
@@ -359,6 +364,65 @@ fn an_app_is_read_then_typed_into_and_given_keys() {
     let check = episode.check.expect("Trice checked the result");
     assert_eq!(check.verdict, Verdict::Done);
     drop((trice, notepad));
+}
+
+#[test]
+#[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn a_request_on_the_command_line_is_done_checked_and_logged() {
+    if wav().is_none() {
+        return;
+    }
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // Asked on the command line, the model names the app to look at, then
+    // types into its field; the check looks again and finds it done.
+    let (address, requests) = model_service(|_, turn, request| {
+        let call = |name: &str, input: Value| {
+            vec![
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("call_{turn}"), "type": "function", "function": {"name": name, "arguments": input.to_string()}}]}, "finish_reason": "tool_calls"}]}),
+            ]
+        };
+        match turn {
+            0 => call("look-at-app", json!({"app": "Notepad"})),
+            1 => {
+                let field = numbered(request, "document")
+                    .or_else(|| numbered(request, "field"))
+                    .unwrap_or(0);
+                call("type-into", json!({"control": field, "text": NOTE}))
+            }
+            2 => vec![said_piece("I wrote the note.")],
+            3 => call("look-at-app", json!({"app": "Notepad"})),
+            _ => vec![said_piece("DONE: Notepad holds the note.")],
+        }
+    });
+    let (notepad, field) = notepad();
+    let done = Command::new(env!("CARGO_BIN_EXE_trice"))
+        .args(["do", ON_COMMAND_LINE])
+        .env("OPENAI_BASE_URL", &address)
+        .env("TRICE_MODEL", "stand-in")
+        .stdin(Stdio::null())
+        .output()
+        .expect("trice do runs");
+    let out = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        done.status.success(),
+        "trice do failed: {out}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(requests.try_iter().count(), 5, "{out}");
+    assert_eq!(field.text().as_deref().map(str::trim), Some(NOTE));
+    for line in ["I wrote the note.", "  ✓ Checked: Notepad holds the note."] {
+        assert!(
+            out.lines().any(|shown| shown == line),
+            "{line:?} not in {out}"
+        );
+    }
+    let episode = last(|e| e.text == ON_COMMAND_LINE).expect("the request was logged");
+    assert_eq!(episode.outcome, Outcome::Acted);
+    assert_eq!(
+        episode.check.map(|check| check.verdict),
+        Some(Verdict::Done)
+    );
+    drop(notepad);
 }
 
 #[test]

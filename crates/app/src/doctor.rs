@@ -304,7 +304,7 @@ fn running(paths: &Paths, start: bool) -> Finding {
 }
 
 /// Island markup as terminal text: the code tags go, the words stay.
-fn plain(markup: &str) -> String {
+pub(crate) fn plain(markup: &str) -> String {
     markup
         .replace("<code>", "")
         .replace("</code>", "")

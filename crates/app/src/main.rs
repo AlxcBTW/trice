@@ -22,6 +22,7 @@ mod island;
 mod onboard;
 mod reaction;
 mod reminders;
+mod request;
 mod settings;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -30,6 +31,7 @@ const USAGE: &str = "\
 usage: trice [command]
 
   (none)       set Trice up the first time, start it afterwards
+  do REQUEST   do what REQUEST asks, here in the terminal
   onboard      set Trice up: model, microphone, key, start at login
   start        start Trice in the background
   stop         stop it
@@ -90,6 +92,9 @@ fn main() -> ExitCode {
         ["config", "set", name] => config_set(&paths, name, None),
         ["config", "set", name, value] => config_set(&paths, name, Some(value)),
         ["config", "unset", name] => config_set(&paths, name, Some("")),
+        ["do", words @ ..] if !words.is_empty() => {
+            request::run(&paths, &words.join(" ")).map_err(Into::into)
+        }
         ["report"] => report(&paths),
         ["transcribe", file] => transcribe(&paths, Path::new(file)),
         [command] if *command == background::RUN => run(&paths),
