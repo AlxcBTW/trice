@@ -45,6 +45,14 @@ These numbers only show the format; no run has been made yet.
 
 A result is quoted with: the commit, the task count, the runs and how they are combined, the model and its effort, the step limit (40 turns), the five-minute cap per task, and what Trice sees and does. Trice reads UI Automation, takes no screenshots and runs no shell.
 
+## Results
+
+| Date | Trice | Model | Passed | Median per task | Check agreed |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | [d759407](https://github.com/AlxcBTW/trice/actions/runs/48965419913) | qwen3:4b-instruct-2507-q4_K_M, served by Ollama on the runner's CPU | 6 of 12 (one run) | 86.1 s, 12,558 tokens | 4 of 5 |
+
+The first run used the smallest free model the runner can serve, to test the harness rather than to rank anything. It passed the tasks that take one verb (percent, weekday, dark mode, looking only) and typing a line into Notepad, and failed most edits of existing text and saving.
+
 ## Public benchmarks
 
 The in-house tasks show whether a change helps. Public benchmarks place Trice next to other agents.

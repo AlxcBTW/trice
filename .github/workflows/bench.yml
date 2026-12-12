@@ -62,8 +62,15 @@ jobs:
           OPENAI_BASE_URL: ${{ inputs.local && 'http://localhost:11434/v1' || inputs.base_url }}
           TRICE_BENCH_CAP: ${{ inputs.local && '900' || '300' }}
         run: cargo test --release --locked -p trice --test bench -- --ignored --nocapture
+      # Artifact names may not hold the colons and slashes model names do.
+      - id: name
+        if: always()
+        shell: bash
+        env:
+          MODEL: ${{ inputs.model }}
+        run: echo "artifact=bench-${MODEL//[:\/\\\"<>|*?]/-}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: bench-${{ inputs.model }}
+          name: ${{ steps.name.outputs.artifact }}
           path: bench.jsonl
