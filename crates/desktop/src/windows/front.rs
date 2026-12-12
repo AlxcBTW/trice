@@ -56,25 +56,37 @@ pub(super) fn bring_to_front(window: HWND) -> bool {
         // 1. The plain call: all that is needed where Trice may set the
         //    foreground, and cheap where it may not.
         if settled(window, || SetForegroundWindow(window) != 0) {
+            eprintln!("trice: window brought forward by SetForegroundWindow");
             return true;
         }
         // 2. Join the input queues of the foreground window's thread and the
         //    target's: Windows lets a thread that shares the foreground's
         //    input set it. Attached threads are always detached again.
         if with_attached_input(window) {
+            eprintln!("trice: window brought forward by attached input");
             return true;
         }
         // 3. UI Automation's focus on the window, which asks the app itself
         //    to take the keyboard, and so is not the foreground lock's to
         //    refuse.
         if uia_focus(window) && settled(window, || true) {
+            eprintln!("trice: window brought forward by UI Automation focus");
             return true;
         }
         // 4. An Alt key release lifts the foreground lock ("the system
         //    enables SetForegroundWindow if the user presses the ALT key"),
         //    with a mask key in between so no menu bar activates.
         alt_tap();
-        settled(window, || SetForegroundWindow(window) != 0)
+        let brought = settled(window, || SetForegroundWindow(window) != 0);
+        eprintln!(
+            "trice: window {} by the Alt tap",
+            if brought {
+                "brought forward"
+            } else {
+                "NOT brought forward, all four ways failed"
+            }
+        );
+        brought
     }
 }
 
