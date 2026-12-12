@@ -1,6 +1,7 @@
 name: release
 
-# Builds Trice for each system, tests the install scripts against those
+# Builds Trice for Windows x64 and Apple silicon Macs (ONNX Runtime ships
+# no build for Intel Macs), tests the install scripts against those
 # builds, and on a version tag publishes them as a GitHub release.
 on:
   push:
@@ -22,9 +23,6 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             asset: trice-macos-arm64.tar.gz
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            asset: trice-macos-x64.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/AlxcBTW/trice/main/install.sh | sh
 #
-# It downloads the latest release for this Mac into ~/.local/bin, checks
+# It downloads the latest release into ~/.local/bin, checks
 # its SHA-256, makes sure the folder is on the PATH and starts
 # `trice onboard`. No administrator rights are needed.
 #
@@ -15,13 +15,13 @@ case "$(uname -s)" in
   Darwin) ;;
   *) echo "Trice runs on macOS and Windows." >&2; exit 1 ;;
 esac
-case "$(uname -m)" in
-  arm64) arch=arm64 ;;
-  x86_64) arch=x64 ;;
-  *) echo "Trice has no build for $(uname -m) yet." >&2; exit 1 ;;
-esac
+# The speech model runs on ONNX Runtime, which has no build for Intel Macs.
+if [ "$(uname -m)" != "arm64" ]; then
+  echo "Trice needs a Mac with Apple silicon (M1 or later)." >&2
+  exit 1
+fi
 
-asset="trice-macos-$arch.tar.gz"
+asset="trice-macos-arm64.tar.gz"
 release="${TRICE_RELEASE:-https://github.com/AlxcBTW/trice/releases/latest/download}"
 bin="$HOME/.local/bin"
 temp="$(mktemp -d)"
