@@ -20,7 +20,7 @@ overlay() {
 }
 
 docker_run() { # extra docker args..., then the entrypoint command
-  docker run -d --name winarena --platform linux/amd64 --device=/dev/kvm \
+  docker run -d --name winarena --platform linux/amd64 --device=/dev/kvm --device=/dev/net/tun \
     -e RAM_SIZE="$RAM" -e CPU_CORES="$CORES" \
     -v "$STORAGE/.:/storage" -v "$SETUP/.:/shared" -v "$CLIENT/.:/client" \
     --cap-add NET_ADMIN --stop-timeout 120 --entrypoint /bin/bash "$@"
@@ -41,6 +41,8 @@ image)
   ;;
 prepare)
   mkdir -p "$STORAGE"
+  # The VM needs NAT in the container: the host kernel modules for it.
+  sudo modprobe ip_tables iptable_nat || true
   ISO="$WORK/setup.iso"
   # Windows 11 Enterprise Evaluation 24H2 (26100), English (US): the direct link of
   # Microsoft's evaluation download (the fwlink of the evaluation page leads to a form).
@@ -53,7 +55,7 @@ prepare)
   for i in $(seq 1 150); do # up to 150 x 30 s = 75 min
     state=$(docker inspect -f '{{.State.Status}}' winarena)
     [ "$state" = exited ] && break
-    if docker logs winarena 2>&1 | grep -q "ERROR"; then docker logs --tail 40 winarena; echo "::error::the Windows setup reported an error"; exit 1; fi
+    if docker logs winarena 2>&1 | grep "ERROR" | grep -qv "ip_tables"; then docker logs --tail 40 winarena; echo "::error::the Windows setup reported an error"; exit 1; fi
     sleep 30
     [ $((i % 10)) -eq 0 ] && { echo "--- prepare, $((i / 2)) min"; docker logs --tail 5 winarena 2>&1 || true; df -h / | tail -1; }
   done
