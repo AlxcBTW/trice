@@ -143,6 +143,21 @@ jobs:
         run: bench/waa/scripts/shard.sh image
       - name: Prepare the Windows image (golden image)
         run: bench/waa/scripts/shard.sh prepare
+      - name: Keep the golden image pictures and log tail
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          mkdir -p prep-evidence
+          cp -r work/prep/. prep-evidence/ 2>/dev/null || true
+          bench/waa/scripts/check-secrets.sh prep-evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: waa-prepare-${{ matrix.shard }}
+          path: prep-evidence
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Run this shard's tasks
         env:
           ANTHROPIC_API_KEY: ${{ env.DRY != 'true' && secrets.ANTHROPIC_API_KEY || '' }}

@@ -40,7 +40,8 @@ image)
   df -h / | tail -1
   ;;
 prepare)
-  mkdir -p "$STORAGE"
+  mkdir -p "$STORAGE" "$WORK/prep"
+  trap 'docker logs --tail 300 winarena > "$WORK/prep/container-tail.log" 2>&1 || true' EXIT
   # The VM needs NAT in the container: the host kernel modules for it.
   sudo modprobe ip_tables iptable_nat || true
   ISO="$WORK/setup.iso"
@@ -52,15 +53,21 @@ prepare)
   docker_run --mount "type=bind,source=$ISO,target=/custom.iso" "$IMAGE" \
     -c './entry.sh --prepare-image true --start-client false'
   # The image is ready when the container ends on its own after shutting Windows down.
-  for i in $(seq 1 150); do # up to 150 x 30 s = 75 min
+  for i in $(seq 1 240); do # up to 240 x 30 s = 120 min
     state=$(docker inspect -f '{{.State.Status}}' winarena)
     [ "$state" = exited ] && break
     if docker logs winarena 2>&1 | grep "ERROR" | grep -qv "ip_tables"; then docker logs --tail 40 winarena; echo "::error::the Windows setup reported an error"; exit 1; fi
     sleep 30
+    if [ $((i % 10)) -eq 1 ]; then # every 5 minutes: what the VM shows
+      n=$(printf %03d $((i / 10)))
+      docker cp "$OVERLAY/scripts/screendump.py" winarena:/tmp/screendump.py >/dev/null 2>&1 \
+        && docker exec winarena python /tmp/screendump.py /tmp/shot.png >/dev/null 2>&1 \
+        && docker cp winarena:/tmp/shot.png "$WORK/prep/screen-$n.png" >/dev/null 2>&1 || echo "(no screenshot at step $i)"
+    fi
     [ $((i % 10)) -eq 0 ] && { echo "--- prepare, $((i / 2)) min"; docker logs --tail 5 winarena 2>&1 || true; df -h / | tail -1; }
   done
   docker logs --tail 40 winarena 2>&1 || true
-  [ "$(docker inspect -f '{{.State.Status}}' winarena)" = exited ] || { echo "::error::golden image was not ready in 75 min"; exit 1; }
+  [ "$(docker inspect -f '{{.State.Status}}' winarena)" = exited ] || { echo "::error::golden image was not ready in 120 min"; exit 1; }
   docker rm winarena
   ls -lh "$STORAGE"
   du -sh "$STORAGE"
