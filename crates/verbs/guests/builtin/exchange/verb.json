@@ -1,0 +1,18 @@
+{
+  "name": "exchange",
+  "does": "Converts an amount from one currency to another at today's reference rate, or gives the rate. Use it when the user asks what an amount is worth in another currency or what a currency stands at, including gold (XAU) and the major crypto coins.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "amount": { "type": "number", "description": "How much of the currency to convert; 1 if left out" },
+      "from": { "type": "string", "description": "ISO 4217 code of the currency the amount is in, such as USD" },
+      "to": { "type": "string", "description": "ISO 4217 code of the currency to convert to, such as EUR" }
+    },
+    "required": ["from", "to"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["fetch"],
+  "hosts": ["api.frankfurter.dev"],
+  "credit": "Exchange rates: Frankfurter (frankfurter.dev)"
+}

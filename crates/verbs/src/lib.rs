@@ -787,6 +787,7 @@ mod tests {
             [
                 "compose-mail",
                 "empty-trash",
+                "exchange",
                 "forget-reminder",
                 "open-app",
                 "open-link",
@@ -822,6 +823,45 @@ mod tests {
         "daily":{"time":["2026-12-12","2026-12-13"],"weather_code":[61,71],
             "temperature_2m_min":[1.6,-0.4],"temperature_2m_max":[6.2,2.0],
             "precipitation_probability_max":[60,null]}}"#;
+
+    #[test]
+    fn an_amount_is_converted_at_the_days_rate() {
+        let desktop = Arc::new(Recorder {
+            pages: vec![
+                (
+                    "https://api.frankfurter.dev/v2/rate/usd/eur",
+                    r#"{"date":"2026-12-12","base":"USD","quote":"EUR","rate":0.92393}"#,
+                ),
+                (
+                    "https://api.frankfurter.dev/v2/rate/eur/btc",
+                    r#"{"date":"2026-12-12","base":"EUR","quote":"BTC","rate":0.0000108231}"#,
+                ),
+            ],
+            ..Recorder::default()
+        });
+        let verbs = Verbs::builtin(desktop.clone()).unwrap();
+        let run = |input: &str| verbs.run("exchange", input);
+        assert_eq!(
+            run(r#"{"amount":1250000,"from":"usd","to":"EUR"}"#).unwrap(),
+            "1,250,000 USD is 1,154,912.50 EUR at the reference rate of 2026-12-12 \
+             (1 USD = 0.92393 EUR)."
+        );
+        assert_eq!(
+            run(r#"{"from":"USD","to":"EUR"}"#).unwrap(),
+            "1 USD is 0.92393 EUR at the reference rate of 2026-12-12."
+        );
+        assert_eq!(
+            run(r#"{"amount":20,"from":"EUR","to":"BTC"}"#).unwrap(),
+            "20 EUR is 0.000216462 BTC at the reference rate of 2026-12-12 \
+             (1 EUR = 0.0000108231 BTC)."
+        );
+        assert!(
+            run(r#"{"amount":5,"from":"dollars","to":"EUR"}"#)
+                .unwrap_err()
+                .starts_with("dollars is not a currency code")
+        );
+        assert_eq!(desktop.asked().len(), 3);
+    }
 
     #[test]
     fn the_weather_is_looked_up_where_the_place_is() {
@@ -945,11 +985,11 @@ mod tests {
         assert_eq!(contract("irreversible"), None);
     }
 
-    /// Fetches the real weather once:
-    /// `cargo test -p trice-verbs -- --ignored --nocapture weather_from`.
+    /// Looks up the real weather and a real rate once:
+    /// `cargo test -p trice-verbs -- --ignored --nocapture real_web`.
     #[test]
-    #[ignore = "reaches open-meteo.com"]
-    fn the_weather_from_open_meteo() {
+    #[ignore = "reaches open-meteo.com and frankfurter.dev"]
+    fn lookups_on_the_real_web() {
         struct Web;
         impl Desktop for Web {
             fn open_link(&self, _: &str) -> Result<(), String> {
@@ -979,6 +1019,17 @@ mod tests {
         let said = verbs.run("weather", r#"{"place":"Berlin"}"#).unwrap();
         println!("{said} ({:?})", started.elapsed());
         assert!(said.starts_with("Berlin, "), "{said}");
+
+        let started = Instant::now();
+        let said = verbs
+            .run("exchange", r#"{"amount":100,"from":"USD","to":"EUR"}"#)
+            .unwrap();
+        println!("{said} ({:?})", started.elapsed());
+        assert!(said.starts_with("100 USD is "), "{said}");
+        let wrong = verbs
+            .run("exchange", r#"{"from":"USD","to":"XYZ"}"#)
+            .unwrap_err();
+        assert_eq!(wrong, "Frankfurter: invalid currency: XYZ.");
     }
 
     #[test]
