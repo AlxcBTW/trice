@@ -1,8 +1,8 @@
 # Trice
 
-A personal AI for Mac and Windows that you drive with one gesture: hold a key, say or type what you want, release. The result lands where you are working.
+**The more you use it, the less you say.**
 
-You say it, it happens. What you say often gets shorter on its own.
+Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
 
 > Pre-alpha: there is nothing to install yet, and Trice is a working name.
 
