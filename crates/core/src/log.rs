@@ -101,6 +101,8 @@ mod tests {
             started_at_ms: 1_765_500_000_000,
             held_ms: 1_200,
             latency_ms: 180,
+            app: Some("Mail".into()),
+            asked: false,
             text: text.into(),
             outcome,
             reaction: None,
@@ -118,7 +120,10 @@ mod tests {
     #[test]
     fn episodes_round_trip_in_order() {
         let path = scratch("round-trip.jsonl");
-        let first = episode("Rename the file to draft", Outcome::Inserted);
+        let first = episode(
+            "Rename the file to draft",
+            Outcome::Inserted("Rename the file to draft".into()),
+        );
         let second = episode("", Outcome::Failed("no microphone".into()));
 
         let mut log = Log::open(&path).unwrap();
@@ -131,7 +136,10 @@ mod tests {
     #[test]
     fn a_reaction_joins_its_episode() {
         let path = scratch("reaction.jsonl");
-        let mut first = episode("see you Thursday", Outcome::Inserted);
+        let mut first = episode(
+            "see you Thursday",
+            Outcome::Inserted("see you Thursday".into()),
+        );
         let mut second = first.clone();
         second.started_at_ms += 5_000;
 
@@ -157,7 +165,7 @@ mod tests {
     #[test]
     fn a_damaged_line_is_skipped() {
         let path = scratch("damaged.jsonl");
-        let kept = episode("hello", Outcome::Inserted);
+        let kept = episode("hello", Outcome::Inserted("hello".into()));
         let mut log = Log::open(&path).unwrap();
         log.append(&kept).unwrap();
         log.file.write_all(b"{\"started_at_ms\":17").unwrap();

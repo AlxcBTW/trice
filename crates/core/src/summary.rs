@@ -36,7 +36,7 @@ impl Summary {
             |wanted: fn(&Outcome) -> bool| episodes.iter().filter(|e| wanted(&e.outcome)).count();
         let inserted: Vec<&Episode> = episodes
             .iter()
-            .filter(|e| e.outcome == Outcome::Inserted)
+            .filter(|e| matches!(e.outcome, Outcome::Inserted(_)))
             .collect();
         let mut latencies: Vec<u64> = inserted.iter().map(|e| e.latency_ms).collect();
         latencies.sort_unstable();
@@ -111,6 +111,8 @@ mod tests {
             started_at_ms: 0,
             held_ms: 1_000,
             latency_ms,
+            app: None,
+            asked: false,
             text: text.into(),
             outcome,
             reaction: None,
@@ -128,7 +130,7 @@ mod tests {
     #[test]
     fn counts_each_outcome() {
         let summary = Summary::of(&[
-            episode(100, "one two", Outcome::Inserted),
+            episode(100, "one two", Outcome::Inserted("one two".into())),
             episode(0, "", Outcome::Empty),
             episode(0, "", Outcome::Aborted),
             episode(0, "", Outcome::Failed("x".into())),
@@ -147,7 +149,7 @@ mod tests {
     #[test]
     fn latency_counts_only_inserted_episodes() {
         let mut episodes: Vec<Episode> = (1..=10)
-            .map(|i| episode(i * 100, "a b c", Outcome::Inserted))
+            .map(|i| episode(i * 100, "a b c", Outcome::Inserted("a b c".into())))
             .collect();
         episodes.push(episode(9_999, "", Outcome::Failed("slow".into())));
 

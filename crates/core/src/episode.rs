@@ -19,8 +19,9 @@ pub enum Reaction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "detail")]
 pub enum Outcome {
-    /// The text landed where the user was working.
-    Inserted,
+    /// Text landed where the user was working; the detail is that text,
+    /// which conventions or an answer can make differ from what was said.
+    Inserted(String),
     /// Nothing was recognised, so nothing happened.
     Empty,
     /// The key was let go too soon to be a gesture.
@@ -39,7 +40,13 @@ pub struct Episode {
     pub held_ms: u64,
     /// From key release to the outcome.
     pub latency_ms: u64,
-    /// What the user said, as recognised.
+    /// The app the gesture was made in, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// Whether the user asked rather than dictated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
+    /// What the user said or typed, as recognised.
     pub text: String,
     /// How the episode ended.
     pub outcome: Outcome,

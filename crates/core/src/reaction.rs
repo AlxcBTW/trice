@@ -7,6 +7,7 @@
 use std::ops::Range;
 
 use crate::Reaction;
+use crate::words::{Word, words};
 
 /// Judges what the user did with `inserted`, given the text of the field
 /// it went into as that field reads now.
@@ -29,28 +30,6 @@ pub fn judge(inserted: &str, field: &str) -> Reaction {
         },
         _ => Reaction::Undone,
     }
-}
-
-/// A word: the form words are compared in, and where it stands in its text.
-struct Word {
-    key: String,
-    at: Range<usize>,
-}
-
-/// The words of `text`. Words compare regardless of case and of the
-/// punctuation around them.
-fn words(text: &str) -> Vec<Word> {
-    text.split_whitespace()
-        .map(|word| {
-            let start = word.as_ptr() as usize - text.as_ptr() as usize;
-            Word {
-                key: word
-                    .trim_matches(|c: char| !c.is_alphanumeric())
-                    .to_lowercase(),
-                at: start..start + word.len(),
-            }
-        })
-        .collect()
 }
 
 /// Finds the stretch of `field` that `inserted` turns into with the fewest
@@ -126,8 +105,14 @@ mod tests {
     }
 
     #[test]
-    fn words_compare_without_case_or_punctuation() {
-        assert_eq!(judge("send it today", "Send it today!"), Reaction::Accepted);
+    fn words_compare_without_punctuation_but_with_case() {
+        assert_eq!(judge("send it today", "send it today!"), Reaction::Accepted);
+        assert_eq!(
+            judge("I use tries daily", "I use Tries daily"),
+            Reaction::Edited {
+                to: "I use Tries daily".into()
+            }
+        );
     }
 
     #[test]

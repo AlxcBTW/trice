@@ -4,7 +4,8 @@
 //! where the user is working. Tap the key: the Island opens a panel to ask
 //! or instruct by typing or by holding the key again; the answer can then be
 //! sent to the app the user came from. Every finished gesture is logged, and
-//! so is what the user then did with the text, once Trice sees it.
+//! so is what the user then did with the text, once Trice sees it. Dictation
+//! is written the way the conventions learned from that log say.
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
@@ -16,7 +17,7 @@ use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use trice_core::{Episode, Log, Outcome, Reaction};
+use trice_core::{Conventions, Episode, Log, Outcome, Reaction};
 use trice_desktop::Focus;
 use trice_voice::{Audio, Microphone, default_microphone};
 
@@ -72,6 +73,7 @@ pub fn run(paths: &Paths) -> Result {
     background::claim(paths)?;
     download_model(paths)?;
     let log = Log::open(&paths.log)?;
+    let conventions = Conventions::learn(&Log::read(&paths.log)?, unix_ms());
     let (spec, hotkey) = hotkey(paths)?;
     let microphone = default_microphone().ok_or("no microphone is set as the default input")?;
     let provider = Provider::configured(paths).map(Arc::new);
@@ -108,6 +110,8 @@ pub fn run(paths: &Paths) -> Result {
     let mut gesture = Gesture {
         hotkey,
         reactions,
+        conventions,
+        log_path: paths.log.clone(),
         microphone: Microphone::new(),
         inserter: Inserter::new()?,
         transcriber: spawn_transcriber(paths, proxy.clone()),
@@ -123,6 +127,7 @@ pub fn run(paths: &Paths) -> Result {
         println!("Replaying {} instead of the microphone.", file.display());
     }
     println!("Microphone: {microphone}");
+    println!("Conventions: {}", gesture.conventions.iter().count());
     match &gesture.provider {
         Ok(provider) => println!("Model: {}", provider.model()),
         Err(unset) => println!("Model: none. {}", unset.text),
@@ -185,9 +190,11 @@ struct Press {
     focus: Option<Focus>,
 }
 
-/// When a gesture happened, as the episode records it.
+/// When and where a gesture happened, as the episode records it.
 struct Timing {
     started_unix_ms: u64,
+    /// The app the gesture was made in.
+    app: Option<String>,
     held: Duration,
     released: Instant,
 }
@@ -207,6 +214,8 @@ struct Panel {
     opened: Instant,
     /// Counts questions, so a late answer to an earlier one is ignored.
     generation: u64,
+    /// The latest question, and the answer to it once one came.
+    question: String,
     answer: Option<String>,
 }
 
@@ -222,6 +231,8 @@ struct Gesture {
     microphone: Microphone,
     inserter: Inserter,
     reactions: Reactions,
+    conventions: Conventions,
+    log_path: PathBuf,
     transcriber: mpsc::Sender<Job>,
     proxy: EventLoopProxy<Event>,
     provider: std::result::Result<Arc<Provider>, Unset>,
@@ -284,6 +295,7 @@ impl Gesture {
         };
         let timing = Timing {
             started_unix_ms: press.unix_ms,
+            app: press.focus.as_ref().map(|f| f.app().to_owned()),
             held: press.at.elapsed(),
             released: Instant::now(),
         };
@@ -367,9 +379,10 @@ impl Gesture {
             return;
         }
         let held = self.held_keys();
-        let (outcome, view) = match self.inserter.insert(&text, &held) {
+        let written = self.conventions.apply(&text, job.timing.app.as_deref());
+        let (outcome, view) = match self.inserter.insert(&written, &held) {
             Ok(()) => (
-                Outcome::Inserted,
+                Outcome::Inserted(written),
                 View::Outcome {
                     mark: Mark::Inserted,
                     label: "Inserted",
@@ -387,7 +400,7 @@ impl Gesture {
             ),
         };
         self.island.show(&view);
-        self.record(&job.timing, text, outcome);
+        self.record(&job.timing, text, outcome, false);
     }
 
     /// Ends a gesture that produced no text: logs it, and shows it in the
@@ -411,7 +424,7 @@ impl Gesture {
                 label: ending.label,
             });
         }
-        self.record(timing, String::new(), ending.outcome);
+        self.record(timing, String::new(), ending.outcome, into_panel);
     }
 
     fn message(&mut self, message: Message) {
@@ -436,6 +449,7 @@ impl Gesture {
             started_unix_ms,
             opened: Instant::now(),
             generation: 0,
+            question: String::new(),
             answer: None,
         });
         self.island.ask(&app);
@@ -459,6 +473,7 @@ impl Gesture {
         };
         panel.answer = None;
         panel.generation += 1;
+        panel.question.clone_from(&text);
         let provider = match &self.provider {
             Ok(provider) => Arc::clone(provider),
             Err(unset) => {
@@ -549,19 +564,20 @@ impl Gesture {
         let returned = panel.focus.as_ref().is_some_and(Focus::restore);
         let timing = Timing {
             started_unix_ms: panel.started_unix_ms,
+            app: panel.focus.as_ref().map(|f| f.app().to_owned()),
             held: Duration::ZERO,
             released: panel.opened,
         };
         if !returned {
             let why = "the app the panel was opened from is gone".into();
-            return self.record(&timing, answer, Outcome::Failed(why));
+            return self.record(&timing, panel.question, Outcome::Failed(why), true);
         }
         thread::sleep(REFOCUS);
         let outcome = match self.inserter.insert(&answer, &[]) {
-            Ok(()) => Outcome::Inserted,
+            Ok(()) => Outcome::Inserted(answer),
             Err(e) => Outcome::Failed(e),
         };
-        self.record(&timing, answer, outcome);
+        self.record(&timing, panel.question, outcome, true);
     }
 
     /// The keys of the gesture's modifiers, which the user may still hold
@@ -579,11 +595,15 @@ impl Gesture {
         .collect()
     }
 
-    fn record(&mut self, timing: &Timing, text: String, outcome: Outcome) {
+    /// Logs a finished gesture: `text` is what the user said or typed,
+    /// and `asked` whether they asked rather than dictated.
+    fn record(&mut self, timing: &Timing, text: String, outcome: Outcome, asked: bool) {
         let episode = Episode {
             started_at_ms: timing.started_unix_ms,
             held_ms: millis(timing.held),
             latency_ms: millis(timing.released.elapsed()),
+            app: timing.app.clone(),
+            asked,
             text,
             outcome,
             reaction: None,
@@ -592,9 +612,8 @@ impl Gesture {
         if let Err(e) = self.log.append(&episode) {
             eprintln!("trice: the log could not be written: {e}");
         }
-        if episode.outcome == Outcome::Inserted {
-            self.reactions
-                .inserted(episode.started_at_ms, &episode.text);
+        if let Outcome::Inserted(landed) = &episode.outcome {
+            self.reactions.inserted(episode.started_at_ms, landed);
         }
     }
 
@@ -607,6 +626,26 @@ impl Gesture {
         if let Err(e) = self.log.react(episode, reaction) {
             eprintln!("trice: the log could not be written: {e}");
         }
+        self.relearn();
+    }
+
+    /// Learns the conventions again from the log, which just gained a
+    /// reaction.
+    fn relearn(&mut self) {
+        let episodes = match Log::read(&self.log_path) {
+            Ok(episodes) => episodes,
+            Err(e) => return eprintln!("trice: the log could not be read: {e}"),
+        };
+        let learned = Conventions::learn(&episodes, unix_ms());
+        for convention in learned.iter() {
+            if !self.conventions.iter().any(|c| c.said == convention.said) {
+                println!(
+                    "  learned: {} \u{2192} {}",
+                    convention.said, convention.writes
+                );
+            }
+        }
+        self.conventions = learned;
     }
 }
 
@@ -645,7 +684,13 @@ fn describe(episode: &Episode) -> String {
         episode.held_ms, episode.latency_ms
     );
     match &episode.outcome {
-        Outcome::Inserted => format!("{timing}: {}", episode.text),
+        Outcome::Inserted(_) if episode.asked => {
+            format!("{timing}: inserted the answer to {}", episode.text)
+        }
+        Outcome::Inserted(landed) if *landed != episode.text => {
+            format!("{timing}: {} \u{2192} {landed}", episode.text)
+        }
+        Outcome::Inserted(_) => format!("{timing}: {}", episode.text),
         Outcome::Empty => format!("{timing}: nothing recognised"),
         Outcome::Aborted => "too short, ignored".into(),
         Outcome::Failed(why) => format!("{timing}: failed, {why}"),
@@ -664,7 +709,8 @@ fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 
-fn unix_ms() -> u64 {
+/// Now, in milliseconds since the Unix epoch.
+pub(crate) fn unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(millis)

@@ -36,6 +36,7 @@ The first start sets Trice up: it downloads the speech model (670 MB), listens t
 
 - **Dictate:** hold Ctrl+Shift+Space, speak, and let go. The text is typed where your cursor is.
 - **Ask:** tap Ctrl+Shift+Space. Type a question, or hold the key and say it. Press Enter to insert the answer into the app you came from, or Esc to close.
+- **Teach:** correct what Trice typed, as you would anyway. Once you have corrected the same words the same way in two dictations, Trice writes them your way, in that app or everywhere. `trice report` lists what it learned.
 
 Answers need a model. Onboarding asks for a Claude API key and keeps it in the system keychain; Trice then asks Claude Opus 5.5. `trice config` shows every setting, and `trice config set NAME [VALUE]` changes one:
 

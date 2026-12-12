@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use trice_core::{Log, Summary};
+use trice_core::{Conventions, Log, Summary};
 use trice_voice::{Audio, MODEL_NAME, Transcriber, ensure_model, missing_model_files};
 
 mod answer;
@@ -228,6 +228,26 @@ fn load_model(folder: &Path) -> std::result::Result<Transcriber, String> {
 fn report(paths: &Paths) -> Result {
     let episodes = Log::read(&paths.log)?;
     println!("{}", Summary::of(&episodes));
+    let conventions = Conventions::learn(&episodes, gesture::unix_ms());
+    if conventions.is_empty() {
+        println!(
+            "Conventions: none yet. Trice learns one when you correct the same words the same \
+             way in two dictations."
+        );
+    } else {
+        println!("Conventions:");
+        for c in conventions.iter() {
+            let scope = c
+                .app
+                .as_ref()
+                .map(|app| format!(" in {app}"))
+                .unwrap_or_default();
+            println!(
+                "  \u{201c}{}\u{201d} \u{2192} \u{201c}{}\u{201d}{scope}, saved {} corrections",
+                c.said, c.writes, c.saves
+            );
+        }
+    }
     println!("Log: {}", paths.log.display());
     Ok(())
 }

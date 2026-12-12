@@ -197,7 +197,7 @@ fn first_gesture(paths: &Paths) -> Result {
             continue;
         };
         for episode in episodes.iter().skip(reported) {
-            println!("  {}", first_words(&episode.outcome, &episode.text));
+            println!("  {}", first_words(&episode.outcome));
         }
         reported = reported.max(episodes.len());
     }
@@ -207,9 +207,9 @@ fn first_gesture(paths: &Paths) -> Result {
 }
 
 /// How a gesture during onboarding went, in a line.
-fn first_words(outcome: &Outcome, text: &str) -> String {
+fn first_words(outcome: &Outcome) -> String {
     match outcome {
-        Outcome::Inserted => format!("✓ Typed \u{201c}{text}\u{201d}"),
+        Outcome::Inserted(landed) => format!("✓ Typed \u{201c}{landed}\u{201d}"),
         Outcome::Empty => "· Nothing recognised. Hold the key a moment longer and speak.".into(),
         Outcome::Aborted => "· That was a tap. Hold the key while you speak.".into(),
         Outcome::Failed(why) => format!("✗ That didn't work: {why}"),
@@ -231,9 +231,9 @@ mod tests {
     #[test]
     fn gestures_read_as_one_line() {
         assert_eq!(
-            first_words(&Outcome::Inserted, "Hello"),
+            first_words(&Outcome::Inserted("Hello".into())),
             "✓ Typed \u{201c}Hello\u{201d}"
         );
-        assert!(first_words(&Outcome::Aborted, "").contains("Hold the key"));
+        assert!(first_words(&Outcome::Aborted).contains("Hold the key"));
     }
 }
