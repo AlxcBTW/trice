@@ -226,6 +226,38 @@ pub fn set_sound(level: u8, muted: bool) -> Result<(), String> {
     platform::set_sound(level.min(100), muted)
 }
 
+/// What to make the media that plays do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Playback {
+    /// Play, or go on playing.
+    Play,
+    /// Pause.
+    Pause,
+    /// Skip to the next track.
+    Next,
+    /// Go back to the previous track.
+    Previous,
+}
+
+/// What plays, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Playing {
+    /// The app it plays in, by the name the user knows it by.
+    pub app: String,
+    /// The track or video, where the app says.
+    pub title: String,
+    /// Who made it, where the app says.
+    pub artist: String,
+    /// Whether it plays now, rather than being paused.
+    pub playing: bool,
+}
+
+/// Has the app that plays media `act`, where given, and says what plays
+/// in it; `None` when no app plays media.
+pub fn media(act: Option<Playback>) -> Result<Option<Playing>, String> {
+    platform::media(act)
+}
+
 /// Whether apps and the system show themselves dark.
 pub fn dark() -> Result<bool, String> {
     platform::dark()
@@ -406,6 +438,13 @@ mod tests {
                 .unwrap();
             assert!(path.is_absolute(), "{folder:?}: {path:?}");
         }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_says_what_plays() {
+        // Only reads, and keeps what it read to itself.
+        assert!(media(None).is_ok(), "{:?}", media(None).err());
     }
 
     #[test]

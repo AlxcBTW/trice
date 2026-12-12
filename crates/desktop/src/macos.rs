@@ -20,6 +20,7 @@ use objc2_app_kit::{
 };
 use objc2_application_services::{AXError, AXUIElement};
 use objc2_core_foundation::{CFRetained, CFString, CFType};
+use objc2_foundation::NSString;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::Focus;
@@ -112,6 +113,69 @@ fn script(lines: &[&str], done: &str) -> Result<String, String> {
     }
 }
 
+/// The players Trice can ask, by bundle id and name; both understand the
+/// same AppleScript terms.
+const PLAYERS: [(&str, &str); 2] = [
+    ("com.spotify.client", "Spotify"),
+    ("com.apple.Music", "Music"),
+];
+
+pub(crate) fn media(act: Option<crate::Playback>) -> Result<Option<crate::Playing>, String> {
+    use crate::Playback::*;
+    // Only players already open: asking one that is not would start it.
+    let open = PLAYERS.into_iter().filter(|(id, _)| {
+        !NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id))
+            .is_empty()
+    });
+    let mut found = Vec::new();
+    for (id, name) in open {
+        found.push((id, player(id, name, PLAYING)?));
+    }
+    // The one that plays, else the first one open.
+    let Some(index) = found
+        .iter()
+        .position(|(_, now)| now.playing)
+        .or((!found.is_empty()).then_some(0))
+    else {
+        return Ok(None);
+    };
+    let (id, mut now) = found.swap_remove(index);
+    if let Some(act) = act {
+        let command = match act {
+            Play => "play",
+            Pause => "pause",
+            Next => "next track",
+            Previous => "previous track",
+        };
+        player(id, &now.app, command)?;
+        match act {
+            Play | Pause => now.playing = act == Play,
+            Next | Previous => now = player(id, &now.app, PLAYING)?,
+        }
+    }
+    Ok(Some(now))
+}
+
+/// What a player is asked for to say whether it plays and what.
+const PLAYING: &str = "set out to (player state as text)
+    try
+        set out to out & linefeed & (name of current track) & linefeed & (artist of current track)
+    end try
+    return out";
+
+/// Has the player `id`, called `name`, run `command`, and reads what it
+/// says as what plays.
+fn player(id: &str, name: &str, command: &str) -> Result<crate::Playing, String> {
+    let said = tell_block(&format!("application id \"{id}\""), name, command)?;
+    let mut lines = said.lines();
+    Ok(crate::Playing {
+        app: name.to_owned(),
+        playing: lines.next().is_some_and(|state| state.trim() == "playing"),
+        title: lines.next().unwrap_or_default().trim().to_owned(),
+        artist: lines.next().unwrap_or_default().trim().to_owned(),
+    })
+}
+
 pub(crate) fn dark() -> Result<bool, String> {
     let said = tell(
         "System Events",
@@ -135,7 +199,13 @@ fn finder(command: &str) -> Result<String, String> {
 
 /// Has `app` do `command`. macOS asks the user once whether Trice may.
 fn tell(app: &str, command: &str) -> Result<String, String> {
-    let script = format!("tell application \"{app}\" to {command}");
+    tell_block(&format!("application \"{app}\""), app, command)
+}
+
+/// Has `target`, an AppleScript app reference to the app called `app`,
+/// run `script`, which may be several lines.
+fn tell_block(target: &str, app: &str, script: &str) -> Result<String, String> {
+    let script = format!("tell {target}\n{script}\nend tell");
     let out = Command::new("osascript")
         .args(["-e", &script])
         .output()

@@ -68,6 +68,10 @@ pub(crate) fn set_sound(_: u8, _: bool) -> Result<(), String> {
     Err("Changing the volume is not supported on this system yet.".into())
 }
 
+pub(crate) fn media(_: Option<crate::Playback>) -> Result<Option<crate::Playing>, String> {
+    Err("Controlling media is not supported on this system yet.".into())
+}
+
 pub(crate) fn dark() -> Result<bool, String> {
     Err("Dark mode is not supported on this system yet.".into())
 }

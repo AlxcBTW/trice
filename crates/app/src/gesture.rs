@@ -1131,6 +1131,26 @@ impl trice_verbs::Desktop for Desktop {
         })
     }
 
+    fn media(
+        &self,
+        act: Option<trice_verbs::Playback>,
+    ) -> std::result::Result<Option<trice_verbs::Playing>, String> {
+        use trice_desktop::Playback as To;
+        use trice_verbs::Playback::*;
+        let act = act.map(|act| match act {
+            Play => To::Play,
+            Pause => To::Pause,
+            Next => To::Next,
+            Previous => To::Previous,
+        });
+        Ok(trice_desktop::media(act)?.map(|now| trice_verbs::Playing {
+            app: now.app,
+            title: now.title,
+            artist: now.artist,
+            playing: now.playing,
+        }))
+    }
+
     fn dark(&self) -> std::result::Result<bool, String> {
         trice_desktop::dark()
     }

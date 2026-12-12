@@ -962,6 +962,13 @@ mod tests {
             Ok(())
         }
 
+        fn media(
+            &self,
+            _: Option<trice_verbs::Playback>,
+        ) -> Result<Option<trice_verbs::Playing>, String> {
+            Ok(None)
+        }
+
         fn dark(&self) -> Result<bool, String> {
             Ok(false)
         }

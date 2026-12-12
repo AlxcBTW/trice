@@ -23,7 +23,7 @@ mod bindings {
     wasmtime::component::bindgen!({ world: "verb", path: "wit" });
 }
 
-use bindings::trice::verb::desktop::{Folder as Place, Loudness};
+use bindings::trice::verb::desktop::{Folder as Place, Loudness, Playback as Act};
 
 include!(concat!(env!("OUT_DIR"), "/guests.rs"));
 
@@ -93,6 +93,10 @@ pub trait Desktop: Send + Sync {
     /// Sets the volume, already checked to be at most 100, and mutes or
     /// unmutes.
     fn set_sound(&self, sound: Sound) -> Result<(), String>;
+
+    /// Has the app that plays media `act`, where given, and says what plays
+    /// in it; `None` when no app plays media.
+    fn media(&self, act: Option<Playback>) -> Result<Option<Playing>, String>;
 
     /// Whether apps and the system show themselves dark.
     fn dark(&self) -> Result<bool, String>;
@@ -219,6 +223,54 @@ impl From<Place> for Folder {
     }
 }
 
+/// What to make the media that plays do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Playback {
+    /// Play, or go on playing.
+    Play,
+    /// Pause.
+    Pause,
+    /// Skip to the next track.
+    Next,
+    /// Go back to the previous track.
+    Previous,
+}
+
+impl From<Act> for Playback {
+    fn from(act: Act) -> Self {
+        match act {
+            Act::Play => Self::Play,
+            Act::Pause => Self::Pause,
+            Act::Next => Self::Next,
+            Act::Previous => Self::Previous,
+        }
+    }
+}
+
+/// What plays, and where.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Playing {
+    /// The app it plays in, by the name the user knows it by.
+    pub app: String,
+    /// The track or video, where the app says.
+    pub title: String,
+    /// Who made it, where the app says.
+    pub artist: String,
+    /// Whether it plays now, rather than being paused.
+    pub playing: bool,
+}
+
+impl Playing {
+    /// "“Clair de Lune” by Debussy", or what of it the app said.
+    fn track(&self) -> Option<String> {
+        match (self.title.is_empty(), self.artist.is_empty()) {
+            (true, _) => None,
+            (false, true) => Some(format!("“{}”", self.title)),
+            (false, false) => Some(format!("“{}” by {}", self.title, self.artist)),
+        }
+    }
+}
+
 /// How loud the speakers or headphones are.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sound {
@@ -294,6 +346,8 @@ pub enum Permission {
     Volume,
     /// Switch between light and dark mode.
     Appearance,
+    /// Play, pause and skip media.
+    Media,
 }
 
 impl Permission {
@@ -310,6 +364,7 @@ impl Permission {
             Self::EmptyTrash => "empty the trash",
             Self::Volume => "change the volume",
             Self::Appearance => "switch between light and dark mode",
+            Self::Media => "control media",
         }
     }
 
@@ -333,7 +388,8 @@ impl Permission {
             | Self::ForgetReminder
             | Self::EmptyTrash
             | Self::Volume
-            | Self::Appearance => true,
+            | Self::Appearance
+            | Self::Media => true,
             Self::Fetch | Self::Clock => false,
         }
     }
@@ -861,6 +917,31 @@ impl bindings::trice::verb::desktop::Host for Run {
         Ok(after.since(before))
     }
 
+    fn media(&mut self, act: Option<Act>) -> Result<String, String> {
+        self.may(Permission::Media)?;
+        let act = act.map(Playback::from);
+        let Some(now) = self.desktop.media(act)? else {
+            return match act {
+                None => Ok("Nothing is playing, and no app that plays media is open.".into()),
+                Some(_) => Err("No app that plays media is open.".into()),
+            };
+        };
+        let app = &now.app;
+        let track = now.track();
+        Ok(match (act, track) {
+            (None, Some(track)) if now.playing => format!("{app} is playing {track}."),
+            (None, None) if now.playing => format!("{app} is playing."),
+            (None, Some(track)) => format!("{track} is paused in {app}."),
+            (None, None) => format!("{app} is paused."),
+            (Some(Playback::Play), Some(track)) => format!("Playing {track} in {app}."),
+            (Some(Playback::Play), None) => format!("Playing in {app}."),
+            (Some(Playback::Pause), Some(track)) => format!("Paused {track} in {app}."),
+            (Some(Playback::Pause), None) => format!("Paused {app}."),
+            (Some(Playback::Next), _) => format!("Skipped to the next track in {app}."),
+            (Some(Playback::Previous), _) => format!("Went back to the previous track in {app}."),
+        })
+    }
+
     fn appearance(&mut self, dark: Option<bool>) -> Result<String, String> {
         self.may(Permission::Appearance)?;
         let was = self.desktop.dark()?;
@@ -906,6 +987,7 @@ mod tests {
         pages: Vec<(&'static str, &'static str)>,
         sound: Mutex<Sound>,
         dark: Mutex<bool>,
+        playing: Mutex<Option<Playing>>,
         /// Someone else empties the trash just as Trice tries to.
         emptied_elsewhere: bool,
         trash_gone: Mutex<bool>,
@@ -979,6 +1061,18 @@ mod tests {
             Ok(())
         }
 
+        fn media(&self, act: Option<Playback>) -> Result<Option<Playing>, String> {
+            let mut now = self.playing.lock().unwrap();
+            if let (Some(act), Some(playing)) = (act, now.as_mut()) {
+                self.note(format!("media {act:?}"));
+                match act {
+                    Playback::Play | Playback::Pause => playing.playing = act == Playback::Play,
+                    Playback::Next | Playback::Previous => playing.title = "Next".into(),
+                }
+            }
+            Ok(now.clone())
+        }
+
         fn dark(&self) -> Result<bool, String> {
             Ok(*self.dark.lock().unwrap())
         }
@@ -1026,6 +1120,7 @@ mod tests {
                 "empty-trash",
                 "exchange",
                 "forget-reminder",
+                "media",
                 "open-app",
                 "open-folder",
                 "open-link",
@@ -1116,6 +1211,50 @@ mod tests {
         );
         assert!(run(r#"{"folder":"C:\Windows"}"#).is_err());
         assert_eq!(desktop.asked(), ["folder Downloads", "folder Home"]);
+    }
+
+    #[test]
+    fn media_is_played_and_paused_where_it_plays() {
+        let (verbs, desktop) = builtin();
+        let run = |input: &str| verbs.run("media", input);
+        assert_eq!(
+            run("{}").unwrap(),
+            "Nothing is playing, and no app that plays media is open."
+        );
+        assert_eq!(
+            run(r#"{"act":"pause"}"#).unwrap_err(),
+            "No app that plays media is open."
+        );
+        *desktop.playing.lock().unwrap() = Some(Playing {
+            app: "Spotify".into(),
+            title: "Clair de Lune".into(),
+            artist: "Debussy".into(),
+            playing: true,
+        });
+        for (input, said) in [
+            ("{}", "Spotify is playing “Clair de Lune” by Debussy."),
+            (
+                r#"{"act":"pause"}"#,
+                "Paused “Clair de Lune” by Debussy in Spotify.",
+            ),
+            ("{}", "“Clair de Lune” by Debussy is paused in Spotify."),
+            (
+                r#"{"act":"play"}"#,
+                "Playing “Clair de Lune” by Debussy in Spotify.",
+            ),
+            (r#"{"act":"next"}"#, "Skipped to the next track in Spotify."),
+            (
+                r#"{"act":"previous"}"#,
+                "Went back to the previous track in Spotify.",
+            ),
+        ] {
+            assert_eq!(run(input).unwrap(), said, "{input}");
+        }
+        assert_eq!(
+            desktop.asked(),
+            ["media Pause", "media Play", "media Next", "media Previous"]
+        );
+        assert!(run(r#"{"act":"rewind"}"#).is_err());
     }
 
     #[test]
@@ -1396,6 +1535,9 @@ mod tests {
                 Err("no".into())
             }
             fn set_sound(&self, _: Sound) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn media(&self, _: Option<Playback>) -> Result<Option<Playing>, String> {
                 Err("no".into())
             }
             fn dark(&self) -> Result<bool, String> {

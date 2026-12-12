@@ -12,6 +12,10 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSessionManager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::System::Com::{
@@ -368,6 +372,97 @@ fn speakers() -> Result<IAudioEndpointVolume, String> {
             .GetDefaultAudioEndpoint(eRender, eConsole)
             .and_then(|device| device.Activate::<IAudioEndpointVolume>(CLSCTX_INPROC_SERVER, None))
             .map_err(failed)
+    }
+}
+
+pub(crate) fn media(act: Option<crate::Playback>) -> Result<Option<crate::Playing>, String> {
+    // Waiting for WinRT blocks, so it happens on a thread of its own in
+    // the multithreaded apartment, apart from the shell's.
+    std::thread::spawn(move || {
+        // SAFETY: no pointers; this thread is new and joins no apartment yet.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        session_media(act)
+    })
+    .join()
+    .map_err(|_| "Windows' media controls failed.".to_owned())?
+}
+
+/// The media session Windows shows as current, as `media` describes.
+fn session_media(act: Option<crate::Playback>) -> Result<Option<crate::Playing>, String> {
+    use crate::Playback::*;
+    let failed = |e: windows::core::Error| {
+        format!(
+            "Windows' media controls could not be reached: {}",
+            e.message()
+        )
+    };
+    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .and_then(|asked| asked.join())
+        .map_err(failed)?;
+    // No session is no error: nothing plays.
+    let Ok(session) = manager.GetCurrentSession() else {
+        return Ok(None);
+    };
+    let app = player_name(
+        &session
+            .SourceAppUserModelId()
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+    );
+    if let Some(act) = act {
+        let asked = match act {
+            Play => session.TryPlayAsync(),
+            Pause => session.TryPauseAsync(),
+            Next => session.TrySkipNextAsync(),
+            Previous => session.TrySkipPreviousAsync(),
+        };
+        if !asked.and_then(|asked| asked.join()).map_err(failed)? {
+            let what = match act {
+                Play => "play",
+                Pause => "pause",
+                Next => "skip ahead",
+                Previous => "go back",
+            };
+            return Err(format!("{app} did not let Trice {what}."));
+        }
+    }
+    let about = session
+        .TryGetMediaPropertiesAsync()
+        .and_then(|asked| asked.join())
+        .map_err(failed)?;
+    let status = session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .map_err(failed)?;
+    Ok(Some(crate::Playing {
+        app,
+        title: about.Title().map(|t| t.to_string()).unwrap_or_default(),
+        artist: about.Artist().map(|a| a.to_string()).unwrap_or_default(),
+        // The status may lag behind what was just asked.
+        playing: match act {
+            Some(Play) => true,
+            Some(Pause) => false,
+            _ => status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing,
+        },
+    }))
+}
+
+/// The name the user knows the app with media session id `id` by: its
+/// entry in the Start menu, else the id without its package and `.exe`.
+fn player_name(id: &str) -> String {
+    if let Some((name, _)) = installed_apps()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|(_, app)| app.eq_ignore_ascii_case(id))
+    {
+        return name;
+    }
+    let name = id.rsplit('!').next().unwrap_or(id);
+    let name = name.rsplit('\\').next().unwrap_or(name);
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    match name.is_empty() {
+        true => "The app that plays media".to_owned(),
+        false => name.to_owned(),
     }
 }
 

@@ -57,6 +57,18 @@ interface desktop {
     /// unmutes, unless `muted` says otherwise.
     volume: func(level: option<loudness>, muted: option<bool>) -> result<string, string>;
 
+    /// What to make the media that plays do.
+    enum playback {
+        play,
+        pause,
+        next,
+        previous,
+    }
+
+    /// Has the app that plays media `act`, where given, and returns what
+    /// plays and where, in words.
+    media: func(act: option<playback>) -> result<string, string>;
+
     /// Switches apps and the system to dark or light where `dark` is
     /// given, and returns what changed; without it, says which is on.
     appearance: func(dark: option<bool>) -> result<string, string>;

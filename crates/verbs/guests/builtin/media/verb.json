@@ -1,0 +1,14 @@
+{
+  "name": "media",
+  "does": "Plays, pauses or skips what plays in the app that plays media, such as Spotify, Music or a browser, or says what plays and where. Use it when the user asks to play, pause, stop, resume or skip music or a video, to go back a track, or what is playing.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "act": { "type": "string", "enum": ["play", "pause", "next", "previous"], "description": "What to do; leave it out to find out what plays. Stopping is pausing." }
+    },
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "inverse": "media",
+  "permissions": ["media"]
+}
