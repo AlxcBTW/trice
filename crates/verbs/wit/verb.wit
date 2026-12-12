@@ -25,6 +25,19 @@ interface desktop {
     /// Empties the trash for good, once the user has said yes to what
     /// Trice tells them will be deleted, and returns what was.
     empty-trash: func() -> result<string, string>;
+
+    /// How loud to make the sound: a level from 0 to 100, or points to
+    /// raise (above 0) or lower (below 0) it by.
+    variant loudness {
+        to(u8),
+        by(s8),
+    }
+
+    /// Sets the volume of the speakers or headphones and mutes or unmutes
+    /// them, each where given, and returns what it was and is now; with
+    /// neither, it says what it is. A level above 0 also unmutes, unless
+    /// `muted` says otherwise.
+    volume: func(level: option<loudness>, muted: option<bool>) -> result<string, string>;
 }
 
 /// What a verb may ask of the web. Each function needs the permission of

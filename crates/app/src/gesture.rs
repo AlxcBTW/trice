@@ -1074,6 +1074,15 @@ impl trice_verbs::Desktop for Desktop {
     fn empty_trash(&self) -> std::result::Result<(), String> {
         trice_desktop::empty_trash()
     }
+
+    fn sound(&self) -> std::result::Result<trice_verbs::Sound, String> {
+        let (level, muted) = trice_desktop::sound()?;
+        Ok(trice_verbs::Sound { level, muted })
+    }
+
+    fn set_sound(&self, sound: trice_verbs::Sound) -> std::result::Result<(), String> {
+        trice_desktop::set_sound(sound.level, sound.muted)
+    }
 }
 
 fn millis(d: Duration) -> u64 {

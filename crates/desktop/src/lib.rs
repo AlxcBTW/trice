@@ -177,6 +177,18 @@ pub fn empty_trash() -> Result<(), String> {
     platform::empty_trash()
 }
 
+/// How loud the speakers or headphones are, from 0 to 100 as the system's
+/// slider shows it, and whether they are muted.
+pub fn sound() -> Result<(u8, bool), String> {
+    platform::sound()
+}
+
+/// Sets the volume of the speakers or headphones to `level`, at most 100,
+/// and mutes or unmutes them.
+pub fn set_sound(level: u8, muted: bool) -> Result<(), String> {
+    platform::set_sound(level.min(100), muted)
+}
+
 /// Which of the installed `apps`, each a name and the system's id for it,
 /// the user means by `name`: the app called exactly that, else the shortest
 /// name that holds it as whole words, so "chrome" finds "Google Chrome" and
@@ -314,6 +326,25 @@ mod tests {
             bytes == Some(0),
             "{items} items, {bytes:?} bytes"
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_volume_is_read_and_set_as_the_slider_shows_it() {
+        // Sets the volume to what it is, so nothing changes that anyone
+        // hears; a machine without speakers says so.
+        let kept = std::thread::spawn(|| {
+            let (level, muted) = sound()?;
+            set_sound(level, muted)?;
+            Ok::<_, String>(((level, muted), sound()?))
+        });
+        match kept.join().unwrap() {
+            Ok((before, after)) => {
+                assert!(before.0 <= 100, "{before:?}");
+                assert_eq!(before, after);
+            }
+            Err(said) => assert_eq!(said, "No speakers or headphones are connected."),
+        }
     }
 
     #[test]

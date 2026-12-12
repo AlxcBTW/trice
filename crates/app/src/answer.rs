@@ -949,6 +949,14 @@ mod tests {
         fn empty_trash(&self) -> Result<(), String> {
             Ok(())
         }
+
+        fn sound(&self) -> Result<trice_verbs::Sound, String> {
+            Ok(trice_verbs::Sound::default())
+        }
+
+        fn set_sound(&self, _: trice_verbs::Sound) -> Result<(), String> {
+            Ok(())
+        }
     }
 
     /// Asks no one, so nothing that needs consent happens.

@@ -11,6 +11,8 @@
 use std::ffi::c_void;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, COINIT_MULTITHREADED,
     CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -26,7 +28,7 @@ use windows::Win32::UI::Shell::{
     SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, Interface, PCWSTR, w};
+use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, w};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -283,6 +285,52 @@ pub(crate) fn empty_trash() -> Result<(), String> {
     // every drive; the flags keep the shell from showing anything.
     unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), quietly) }
         .map_err(|e| format!("The Recycle Bin could not be emptied: {}", e.message()))
+}
+
+/// What Windows calls a missing device.
+const NOT_FOUND: HRESULT = HRESULT(0x8007_0490_u32 as i32);
+
+pub(crate) fn sound() -> Result<(u8, bool), String> {
+    let speakers = speakers()?;
+    // SAFETY: `speakers` is a live endpoint on this thread's apartment.
+    let (level, muted) = unsafe { (speakers.GetMasterVolumeLevelScalar(), speakers.GetMute()) };
+    let read = |e: windows::core::Error| format!("The volume could not be read: {}", e.message());
+    Ok((
+        (level.map_err(read)? * 100.0).round() as u8,
+        muted.map_err(read)?.as_bool(),
+    ))
+}
+
+pub(crate) fn set_sound(level: u8, muted: bool) -> Result<(), String> {
+    let speakers = speakers()?;
+    let set = |e: windows::core::Error| format!("The volume could not be set: {}", e.message());
+    // SAFETY: as in `sound`; no event context, so other apps hear of the
+    // change as one of their own.
+    unsafe {
+        speakers
+            .SetMasterVolumeLevelScalar(f32::from(level) / 100.0, std::ptr::null())
+            .map_err(set)?;
+        speakers.SetMute(muted, std::ptr::null()).map_err(set)
+    }
+}
+
+/// The volume control of the speakers or headphones Windows plays to.
+fn speakers() -> Result<IAudioEndpointVolume, String> {
+    shell_thread();
+    let failed = |e: windows::core::Error| match e.code() == NOT_FOUND {
+        true => "No speakers or headphones are connected.".to_owned(),
+        false => format!("The sound output could not be reached: {}", e.message()),
+    };
+    // SAFETY: COM is initialised on this thread; each result is checked
+    // before it is used.
+    unsafe {
+        let devices: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).map_err(failed)?;
+        devices
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .and_then(|device| device.Activate::<IAudioEndpointVolume>(CLSCTX_INPROC_SERVER, None))
+            .map_err(failed)
+    }
 }
 
 /// The settings app, whose id does not say what it is, so outside English

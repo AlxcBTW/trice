@@ -4,7 +4,7 @@
 
 Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
 
-> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, opens websites and apps, drafts mail, keeps reminders, looks up the weather and exchange rates and, once you say yes, empties the trash. Trice is a working name.
+> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, opens websites and apps, sets the volume, drafts mail, keeps reminders, looks up the weather and exchange rates and, once you say yes, empties the trash. Trice is a working name.
 
 ## Principles
 
@@ -37,7 +37,7 @@ The first start sets Trice up: it downloads the speech model (670 MB), listens t
 
 - **Dictate:** hold Ctrl+Shift+Space, speak, and let go. The text is typed where your cursor is.
 - **Ask:** tap Ctrl+Shift+Space. Type a question, or hold the key and say it. Press Enter to insert the answer into the app you came from, or Esc to close.
-- **Act:** ask for something to happen, such as "open Spotify", "open the Rust docs" or "write Anna that I'm running late". The model runs a verb, and the Island says what was done; a mail opens as a draft in your mail app for you to send. "Remind me at 3 to call Anna" comes back on the Island at 3 and stays until your next gesture. What cannot be undone waits for your yes: "empty my recycle bin" first shows how many items and how much space will be deleted for good. Ask "will it rain in Hamburg tomorrow?" or "what are 80 dollars in euros?" and a verb looks it up, so the answer stays in the panel with its source below.
+- **Act:** ask for something to happen, such as "open Spotify", "open the Rust docs", "a bit quieter" or "write Anna that I'm running late". The model runs a verb, and the Island says what was done; a mail opens as a draft in your mail app for you to send. "Remind me at 3 to call Anna" comes back on the Island at 3 and stays until your next gesture. What cannot be undone waits for your yes: "empty my recycle bin" first shows how many items and how much space will be deleted for good. Ask "will it rain in Hamburg tomorrow?" or "what are 80 dollars in euros?" and a verb looks it up, so the answer stays in the panel with its source below.
 - **Teach:** correct what Trice typed, as you would anyway. Once you have corrected the same words the same way in two dictations, Trice writes them your way, in that app or everywhere. `trice report` lists what it learned.
 
 Answers need a model. Onboarding asks for a Claude API key and keeps it in the system keychain; Trice then asks Claude Opus 5.5. `trice config` shows every setting, and `trice config set NAME [VALUE]` changes one:

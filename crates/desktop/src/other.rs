@@ -52,6 +52,14 @@ pub(crate) fn empty_trash() -> Result<(), String> {
     Err("Emptying the trash is not supported on this system yet.".into())
 }
 
+pub(crate) fn sound() -> Result<(u8, bool), String> {
+    Err("Reading the volume is not supported on this system yet.".into())
+}
+
+pub(crate) fn set_sound(_: u8, _: bool) -> Result<(), String> {
+    Err("Changing the volume is not supported on this system yet.".into())
+}
+
 pub(crate) fn focus() -> Option<Focus> {
     None
 }

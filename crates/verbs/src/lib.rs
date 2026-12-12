@@ -23,6 +23,8 @@ mod bindings {
     wasmtime::component::bindgen!({ world: "verb", path: "wit" });
 }
 
+use bindings::trice::verb::desktop::Loudness;
+
 include!(concat!(env!("OUT_DIR"), "/guests.rs"));
 
 /// Work a run may do. Opening an app takes about 20 000; an endless loop
@@ -81,6 +83,13 @@ pub trait Desktop: Send + Sync {
 
     /// Empties the trash for good; the user has consented.
     fn empty_trash(&self) -> Result<(), String>;
+
+    /// How loud the speakers or headphones are now.
+    fn sound(&self) -> Result<Sound, String>;
+
+    /// Sets the volume, already checked to be at most 100, and mutes or
+    /// unmutes.
+    fn set_sound(&self, sound: Sound) -> Result<(), String>;
 
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
@@ -168,6 +177,36 @@ impl Trash {
     }
 }
 
+/// How loud the speakers or headphones are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sound {
+    /// The volume, from 0 to 100, as the system's slider shows it.
+    pub level: u8,
+    /// Whether the sound is off whatever the volume.
+    pub muted: bool,
+}
+
+impl Sound {
+    /// What changed from `before` to this, in words: "Set the volume to
+    /// 30% (it was 60%)."
+    fn since(self, before: Sound) -> String {
+        let set = format!(
+            "set the volume to {}% (it was {}%)",
+            self.level, before.level
+        );
+        match (before.muted, self.muted, before.level == self.level) {
+            (false, false, true) => format!("The volume is at {}%.", self.level),
+            (true, true, true) => format!("The volume is at {}%, muted.", self.level),
+            (false, true, true) => format!("Muted the sound, which was at {}%.", self.level),
+            (true, false, true) => format!("Turned the sound on, at {}%.", self.level),
+            (false, true, false) => format!("Muted the sound and {set}."),
+            (true, false, false) => format!("Turned the sound on and {set}."),
+            (true, true, false) => format!("S{}. The sound is still muted.", &set[1..]),
+            (false, false, false) => format!("S{}.", &set[1..]),
+        }
+    }
+}
+
 /// `bytes` as Windows and macOS show a size: "512 bytes", "4.0 KB",
 /// "23 MB", "1.2 GB".
 fn size(bytes: u64) -> String {
@@ -205,6 +244,8 @@ pub enum Permission {
     Fetch,
     /// Empty the trash, with the user's consent.
     EmptyTrash,
+    /// Read and change the volume.
+    Volume,
 }
 
 impl Permission {
@@ -217,6 +258,7 @@ impl Permission {
             Self::ForgetReminder => "forget reminders",
             Self::Fetch => "fetch from the web",
             Self::EmptyTrash => "empty the trash",
+            Self::Volume => "change the volume",
         }
     }
 
@@ -237,7 +279,8 @@ impl Permission {
             | Self::ComposeMail
             | Self::Remind
             | Self::ForgetReminder
-            | Self::EmptyTrash => true,
+            | Self::EmptyTrash
+            | Self::Volume => true,
             Self::Fetch => false,
         }
     }
@@ -677,6 +720,31 @@ impl bindings::trice::verb::desktop::Host for Run {
         self.desktop.empty_trash()?;
         Ok(format!("Emptied the {name}: {contents} deleted for good."))
     }
+
+    fn volume(&mut self, level: Option<Loudness>, muted: Option<bool>) -> Result<String, String> {
+        self.may(Permission::Volume)?;
+        let before = self.desktop.sound()?;
+        let level = match level {
+            None => None,
+            Some(Loudness::To(level)) if level <= 100 => Some(level),
+            Some(Loudness::To(level)) => {
+                return Err(format!("{level} is not a volume; use 0 to 100."));
+            }
+            Some(Loudness::By(by)) => {
+                Some((i16::from(before.level) + i16::from(by)).clamp(0, 100) as u8)
+            }
+        };
+        // Asked for a level to hear, the user means to hear it.
+        let unmute = level.is_some_and(|level| level > 0).then_some(false);
+        let after = Sound {
+            level: level.unwrap_or(before.level),
+            muted: muted.or(unmute).unwrap_or(before.muted),
+        };
+        if after != before {
+            self.desktop.set_sound(after)?;
+        }
+        Ok(after.since(before))
+    }
 }
 
 impl bindings::trice::verb::web::Host for Run {
@@ -704,6 +772,7 @@ mod tests {
     struct Recorder {
         asked: Mutex<Vec<String>>,
         pages: Vec<(&'static str, &'static str)>,
+        sound: Mutex<Sound>,
     }
 
     impl Recorder {
@@ -754,6 +823,16 @@ mod tests {
             Ok(())
         }
 
+        fn sound(&self) -> Result<Sound, String> {
+            Ok(*self.sound.lock().unwrap())
+        }
+
+        fn set_sound(&self, sound: Sound) -> Result<(), String> {
+            self.note(format!("sound {} muted {}", sound.level, sound.muted));
+            *self.sound.lock().unwrap() = sound;
+            Ok(())
+        }
+
         fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String> {
             self.note(format!("forget {about}"));
             let in_an_hour = Timestamp::now().as_millisecond() + 3_600_000;
@@ -792,6 +871,7 @@ mod tests {
                 "open-app",
                 "open-link",
                 "remind",
+                "volume",
                 "weather"
             ]
         );
@@ -823,6 +903,47 @@ mod tests {
         "daily":{"time":["2026-12-12","2026-12-13"],"weather_code":[61,71],
             "temperature_2m_min":[1.6,-0.4],"temperature_2m_max":[6.2,2.0],
             "precipitation_probability_max":[60,null]}}"#;
+
+    #[test]
+    fn the_volume_changes_from_where_it_was() {
+        let desktop = Arc::new(Recorder {
+            sound: Mutex::new(Sound {
+                level: 60,
+                muted: true,
+            }),
+            ..Recorder::default()
+        });
+        let verbs = Verbs::builtin(desktop.clone()).unwrap();
+        let run = |input: &str| verbs.run("volume", input);
+        for (input, said) in [
+            ("{}", "The volume is at 60%, muted."),
+            (
+                r#"{"change":-10}"#,
+                "Turned the sound on and set the volume to 50% (it was 60%).",
+            ),
+            (r#"{"change":70}"#, "Set the volume to 100% (it was 50%)."),
+            (r#"{"muted":true}"#, "Muted the sound, which was at 100%."),
+            (
+                r#"{"level":20,"muted":true}"#,
+                "Set the volume to 20% (it was 100%). The sound is still muted.",
+            ),
+            (r#"{"muted":false}"#, "Turned the sound on, at 20%."),
+            (r#"{"level":20}"#, "The volume is at 20%."),
+            (r#"{"level":0}"#, "Set the volume to 0% (it was 20%)."),
+        ] {
+            assert_eq!(run(input).unwrap(), said, "{input}");
+        }
+        // Only what changed reached the desktop.
+        assert_eq!(desktop.asked().len(), 6);
+        assert_eq!(
+            run(r#"{"level":120}"#).unwrap_err(),
+            "Use a level from 0 to 100."
+        );
+        assert_eq!(
+            run(r#"{"level":20,"change":10}"#).unwrap_err(),
+            "Give a level or a change, not both."
+        );
+    }
 
     #[test]
     fn an_amount_is_converted_at_the_days_rate() {
@@ -1011,6 +1132,12 @@ mod tests {
                 Err("no".into())
             }
             fn empty_trash(&self) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn sound(&self) -> Result<Sound, String> {
+                Err("no".into())
+            }
+            fn set_sound(&self, _: Sound) -> Result<(), String> {
                 Err("no".into())
             }
         }

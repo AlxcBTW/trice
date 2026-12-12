@@ -49,6 +49,46 @@ pub(crate) fn empty_trash() -> Result<(), String> {
     finder("empty trash").map(drop)
 }
 
+pub(crate) fn sound() -> Result<(u8, bool), String> {
+    // "output volume:50, input volume:75, alert volume:100, output muted:false"
+    let said = script(&["get volume settings"])?;
+    let field = |name: &str| {
+        said.split(',')
+            .find_map(|field| field.trim().strip_prefix(name))
+            .map(str::trim)
+    };
+    let level = field("output volume:")
+        .and_then(|level| level.parse().ok())
+        .ok_or("This sound output has no volume Trice can read.")?;
+    Ok((level, field("output muted:") == Some("true")))
+}
+
+pub(crate) fn set_sound(level: u8, muted: bool) -> Result<(), String> {
+    script(&[
+        &format!("set volume output volume {level}"),
+        &format!("set volume output muted {muted}"),
+    ])
+    .map(drop)
+}
+
+/// Runs AppleScript `lines`, which need no app's permission.
+fn script(lines: &[&str]) -> Result<String, String> {
+    let mut osascript = Command::new("osascript");
+    for line in lines {
+        osascript.args(["-e", line]);
+    }
+    let out = osascript
+        .output()
+        .map_err(|e| format!("AppleScript could not run: {e}"))?;
+    match out.status.success() {
+        true => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+        false => Err(format!(
+            "The volume could not be changed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )),
+    }
+}
+
 /// Has Finder do `command`. macOS asks the user once whether Trice may.
 fn finder(command: &str) -> Result<String, String> {
     let script = format!("tell application \"Finder\" to {command}");
