@@ -1,5 +1,5 @@
 //! What Trice reads of an app's window, and how far operating it reaches
-//! (ADR 0016).
+//! (ADR 0017).
 
 use crate::ActionClass;
 
@@ -183,6 +183,19 @@ impl Look {
 }
 
 impl Control {
+    /// What the control is called, for a sentence: its kind and name, such
+    /// as button “Send”, or "an unnamed button".
+    pub fn called(&self) -> String {
+        let kind = match (self.kind, self.role.trim()) {
+            (Kind::Other, role) if !role.is_empty() => cut(role, 30),
+            (kind, _) => kind.word().to_owned(),
+        };
+        match self.name.trim() {
+            "" => format!("an unnamed {kind}"),
+            name => format!("{kind} “{}”", cut(name, NAME)),
+        }
+    }
+
     /// The control on one line, without its number: kind, name, value and
     /// what is notable about its state.
     fn line(&self) -> String {

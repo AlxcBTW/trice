@@ -1,7 +1,7 @@
 //! Puts text where the user is working. Short text on one line is typed.
 //! Anything else is pasted through the clipboard: a typed line break
 //! presses Enter, which sends the message in a chat app, and long text
-//! types visibly slowly in some apps.
+//! types visibly slowly in some apps. Presses keys and shortcuts too.
 
 use std::thread;
 use std::time::Duration;
@@ -45,6 +45,30 @@ impl Inserter {
         })
     }
 
+    /// Presses the key or shortcut `keys` names, such as "enter" or
+    /// "ctrl+shift+n": the modifiers are held while the last key goes down.
+    pub fn press(&mut self, keys: &str) -> Result<(), String> {
+        let (modifiers, key) = chord(keys)?;
+        let board = &mut self.keyboard;
+        let mut held = Vec::with_capacity(modifiers.len());
+        let mut pressed = Ok(());
+        for modifier in modifiers {
+            pressed = board.key(modifier, Direction::Press);
+            if pressed.is_err() {
+                break;
+            }
+            held.push(modifier);
+        }
+        if pressed.is_ok() {
+            pressed = board.key(key, Direction::Click);
+        }
+        // Whatever happened, no modifier stays down.
+        for modifier in held.into_iter().rev() {
+            let _ = board.key(modifier, Direction::Release);
+        }
+        pressed.map_err(|e| e.to_string())
+    }
+
     /// Pastes `text`, then puts the clipboard's earlier text back.
     fn paste(&mut self, text: &str) -> Result<(), String> {
         let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
@@ -78,6 +102,89 @@ impl Inserter {
         let released = keys.key(modifier, Direction::Release);
         pressed.and(released).map_err(|e| e.to_string())
     }
+}
+
+/// The modifiers and the key that `keys` names, such as "ctrl+shift+n".
+fn chord(keys: &str) -> Result<(Vec<Key>, Key), String> {
+    let names: Vec<String> = keys
+        .split('+')
+        .map(|name| name.trim().to_lowercase())
+        .collect();
+    let Some((last, modifiers)) = names.split_last() else {
+        return Err("Name a key, such as enter or ctrl+n.".into());
+    };
+    let modifiers = modifiers
+        .iter()
+        .map(|name| {
+            modifier(name)
+                .ok_or_else(|| format!("{name} is not a key to hold; use ctrl, shift, alt or cmd."))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let key = key(last).ok_or_else(|| format!("Trice does not know the key {last:?}."))?;
+    Ok((modifiers, key))
+}
+
+fn modifier(name: &str) -> Option<Key> {
+    Some(match name {
+        "ctrl" | "control" => Key::Control,
+        "shift" => Key::Shift,
+        "alt" | "option" | "opt" => Key::Alt,
+        "cmd" | "command" | "meta" | "win" | "windows" | "super" => Key::Meta,
+        _ => return None,
+    })
+}
+
+fn key(name: &str) -> Option<Key> {
+    const F: [Key; 12] = [
+        Key::F1,
+        Key::F2,
+        Key::F3,
+        Key::F4,
+        Key::F5,
+        Key::F6,
+        Key::F7,
+        Key::F8,
+        Key::F9,
+        Key::F10,
+        Key::F11,
+        Key::F12,
+    ];
+    Some(match name {
+        "enter" | "return" => Key::Return,
+        "tab" => Key::Tab,
+        "esc" | "escape" => Key::Escape,
+        "space" => Key::Space,
+        "backspace" => Key::Backspace,
+        "delete" | "del" => Key::Delete,
+        "up" | "arrowup" => Key::UpArrow,
+        "down" | "arrowdown" => Key::DownArrow,
+        "left" | "arrowleft" => Key::LeftArrow,
+        "right" | "arrowright" => Key::RightArrow,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "pageup" | "pgup" => Key::PageUp,
+        "pagedown" | "pgdn" => Key::PageDown,
+        _ => {
+            if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<usize>().ok()) {
+                return F.get(n.checked_sub(1)?).copied();
+            }
+            let mut chars = name.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if !c.is_whitespace() => character(c),
+                _ => return None,
+            }
+        }
+    })
+}
+
+/// The key that types `c`. On Windows, a letter or digit is pressed as its
+/// key, so that a shortcut reaches the app as one.
+fn character(c: char) -> Key {
+    #[cfg(target_os = "windows")]
+    if c.is_ascii_alphanumeric() {
+        return Key::Other(u32::from(c.to_ascii_uppercase()));
+    }
+    Key::Unicode(c)
 }
 
 fn must_paste(text: &str) -> bool {
@@ -121,5 +228,27 @@ mod tests {
         assert!(must_paste("one\r\ntwo"));
         assert!(must_paste(&"word ".repeat(40)));
         assert!(!must_paste(&"ä".repeat(TYPE_AT_MOST)));
+    }
+
+    #[test]
+    fn keys_are_read_as_modifiers_held_over_one_key() {
+        assert_eq!(chord("enter").unwrap(), (vec![], Key::Return));
+        assert_eq!(
+            chord("Ctrl + Shift + Tab").unwrap(),
+            (vec![Key::Control, Key::Shift], Key::Tab)
+        );
+        assert_eq!(chord("cmd+f12").unwrap(), (vec![Key::Meta], Key::F12));
+        assert_eq!(chord("alt+n").unwrap().1, character('n'));
+        assert_eq!(chord("ctrl+/").unwrap().1, Key::Unicode('/'));
+        assert!(chord("f13").is_err());
+        assert!(chord("ctrl+").is_err());
+        assert_eq!(
+            chord("enter+a").unwrap_err(),
+            "enter is not a key to hold; use ctrl, shift, alt or cmd."
+        );
+        assert_eq!(
+            chord("hello").unwrap_err(),
+            "Trice does not know the key \"hello\"."
+        );
     }
 }

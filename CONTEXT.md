@@ -82,6 +82,14 @@ _Avoid_: risk level, severity
 The user's yes to one effect that cannot be undone or that other people will see, given on the Island after Trice has said, in its own words, what will happen.
 _Avoid_: approval, confirmation, permission (a Permission is what a verb may ask of Trice)
 
+**Look**:
+What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name.
+_Avoid_: screenshot, snapshot, tree, DOM
+
+**Reach**:
+How far clicking a control or pressing keys in an app may go beyond the user, judged by Trice from the control's own name: it stays with the user, reaches other people, or changes something for good.
+_Avoid_: risk, impact, severity
+
 **Registry**:
 The open index where verbs are published with their contracts and replay cases.
 _Avoid_: marketplace, store, hub

@@ -15,7 +15,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use serde::Deserialize;
-use trice_core::ActionClass;
+use trice_core::{ActionClass, Control, Kind, Look, Operation, Reach};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
@@ -55,6 +55,15 @@ const REMINDER: usize = 200;
 
 /// The most characters a verb writes at once.
 const WRITE: usize = 20_000;
+
+/// The most characters of keys a verb names to press.
+const KEYS: usize = 40;
+
+/// The most characters of a control's name on the button that consents.
+const ACT: usize = 24;
+
+/// What the desktop says where it cannot read or operate apps.
+const NO_APPS: &str = "Trice cannot read or operate apps here.";
 
 /// How far ahead a reminder may be set, in milliseconds: a year.
 const AHEAD_MS: i64 = 366 * 24 * 60 * 60 * 1000;
@@ -116,6 +125,47 @@ pub trait Desktop: Send + Sync {
     fn write(&self, text: &str) -> Result<String, String> {
         let _ = text;
         Err("Trice has no field to write into here.".into())
+    }
+
+    /// Reads the front window of the app the user knows as `app`, or of
+    /// the app they were working in when they asked, and keeps it as the
+    /// latest look, whose numbers clicking and typing go by.
+    fn look(&self, app: Option<&str>) -> Result<Look, String> {
+        let _ = app;
+        Err(NO_APPS.into())
+    }
+
+    /// The latest look, as it was read.
+    fn latest(&self) -> Option<Look> {
+        None
+    }
+
+    /// Clicks the control the latest look numbers `number`. Fails, doing
+    /// nothing, when that place in the window now holds another control.
+    fn click(&self, number: u32) -> Result<(), String> {
+        let _ = number;
+        Err(NO_APPS.into())
+    }
+
+    /// Puts `text` into the field the latest look numbers `number`, which
+    /// is not a password field.
+    fn type_into(&self, number: u32, text: &str) -> Result<(), String> {
+        let _ = (number, text);
+        Err(NO_APPS.into())
+    }
+
+    /// Brings the window of the latest look, or else the one the user was
+    /// working in, to the front, and reads it as it is now, leaving the
+    /// latest look and its numbers as they were.
+    fn bring_forward(&self) -> Result<Look, String> {
+        Err(NO_APPS.into())
+    }
+
+    /// Presses `keys`, such as "enter" or "ctrl+n", in the window brought
+    /// forward.
+    fn press(&self, keys: &str) -> Result<(), String> {
+        let _ = keys;
+        Err(NO_APPS.into())
     }
 
     /// Gets `url`, already checked to be https on a host the verb names,
@@ -484,6 +534,14 @@ pub enum Permission {
     Media,
     /// Type text where the user was working.
     Write,
+    /// Read the windows of apps.
+    Look,
+    /// Click controls in apps.
+    Click,
+    /// Type into fields of apps.
+    Type,
+    /// Press keys in apps.
+    Keys,
 }
 
 impl Permission {
@@ -502,13 +560,19 @@ impl Permission {
             Self::Appearance => "switch between light and dark mode",
             Self::Media => "control media",
             Self::Write => "type text where you were working",
+            Self::Look => "read the windows of your apps",
+            Self::Click => "click in your apps",
+            Self::Type => "type into fields of your apps",
+            Self::Keys => "press keys in your apps",
         }
     }
 
     /// How far the farthest effect it allows reaches.
     fn class(self) -> ActionClass {
         match self {
-            Self::EmptyTrash => ActionClass::Irreversible,
+            // What a click or keys do is judged from the app's own words at
+            // the effect, so they may reach as far as anything can.
+            Self::EmptyTrash | Self::Click | Self::Keys => ActionClass::Irreversible,
             _ => ActionClass::Reversible,
         }
     }
@@ -527,8 +591,11 @@ impl Permission {
             | Self::Volume
             | Self::Appearance
             | Self::Media
-            | Self::Write => true,
-            Self::Fetch | Self::Clock => false,
+            | Self::Write
+            | Self::Click
+            | Self::Type
+            | Self::Keys => true,
+            Self::Fetch | Self::Clock | Self::Look => false,
         }
     }
 }
@@ -911,6 +978,24 @@ fn time_in(zone: &str, there: &ZonedDateTime, here: &ZonedDateTime) -> String {
     )
 }
 
+/// `text` on one line, cut to `most` characters with an ellipsis.
+fn cut(text: &str, most: usize) -> String {
+    let line = one_line(text);
+    match line.char_indices().nth(most) {
+        Some((at, _)) => format!("{}…", line[..at].trim_end()),
+        None => line,
+    }
+}
+
+/// `text` with its first letter in capitals.
+fn capitalise(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 /// `text` on one line, without control characters and the space around it.
 fn one_line(text: &str) -> String {
     text.split(|c: char| c.is_control())
@@ -972,6 +1057,47 @@ fn valid_host(host: &str) -> bool {
 }
 
 impl Run {
+    /// The control the latest look numbers `number`, and the app it is in.
+    fn seen(&self, number: u32) -> Result<(String, Control), String> {
+        let look = self.desktop.latest().ok_or(
+            "Look at the app first: clicking and typing go by the numbers of the latest look.",
+        )?;
+        let control = look.control(number).cloned().ok_or_else(|| {
+            format!(
+                "There is no control [{number}] in the latest look at {}.",
+                look.app
+            )
+        })?;
+        Ok((look.app, control))
+    }
+
+    /// Asks the user before `doing` in `app` where it may reach `reach`,
+    /// with `act` on the button; fails when they say no.
+    fn consent(&self, reach: Reach, app: &str, doing: &str, act: &str) -> Result<(), String> {
+        let consequence = match reach {
+            Reach::Own => return Ok(()),
+            Reach::Others => {
+                format!("This may send, share, post or buy something in {app} in your name.")
+            }
+            Reach::ForGood => format!("This may delete or change something in {app} for good."),
+            Reach::Unknown => {
+                format!("{app} does not say what it does, so Trice cannot tell what will happen.")
+            }
+        };
+        let consent = Consent {
+            question: format!("{} in {app}?", capitalise(doing)),
+            consequence,
+            act: act.into(),
+        };
+        if (self.ask)(&consent) {
+            Ok(())
+        } else {
+            Err(format!(
+                "The user chose not to {doing}, so Trice did nothing."
+            ))
+        }
+    }
+
     fn may(&mut self, permission: Permission) -> Result<(), String> {
         if !self.permissions.contains(&permission) {
             return Err(format!(
@@ -1012,6 +1138,69 @@ impl bindings::trice::verb::desktop::Host for Run {
             return Err(format!("Trice writes at most {WRITE} characters at once."));
         }
         self.desktop.write(&text)
+    }
+
+    fn look(&mut self, app: Option<String>) -> Result<String, String> {
+        self.may(Permission::Look)?;
+        let app = app.as_deref().map(str::trim).filter(|app| !app.is_empty());
+        Ok(self.desktop.look(app)?.text())
+    }
+
+    fn click(&mut self, control: u32) -> Result<String, String> {
+        self.may(Permission::Click)?;
+        let (app, target) = self.seen(control)?;
+        let called = target.called();
+        let reach = trice_core::reach(Operation::Click(&target));
+        let act = match target.name.trim() {
+            "" => "Click it".to_owned(),
+            name => format!("Click {}", cut(name, ACT)),
+        };
+        self.consent(reach, &app, &format!("click {called}"), &act)?;
+        self.desktop.click(control)?;
+        Ok(format!("Clicked {called} in {app}."))
+    }
+
+    fn type_into(&mut self, control: u32, text: String) -> Result<String, String> {
+        self.may(Permission::Type)?;
+        if text.chars().count() > WRITE {
+            return Err(format!("Trice types at most {WRITE} characters at once."));
+        }
+        let (app, field) = self.seen(control)?;
+        if field.state.secret {
+            return Err("Trice does not type passwords; the user types them.".into());
+        }
+        // Typed into anything else, text becomes keys: a space presses a
+        // button that has the keyboard.
+        let takes_text = field.state.editable || matches!(field.kind, Kind::Field | Kind::Document);
+        if !takes_text {
+            return Err(format!(
+                "{} takes no typed text; click it, or type into a field.",
+                capitalise(&field.called())
+            ));
+        }
+        self.desktop.type_into(control, &text)?;
+        Ok(format!("Typed into {} in {app}.", field.called()))
+    }
+
+    fn press(&mut self, keys: String) -> Result<String, String> {
+        self.may(Permission::Keys)?;
+        let keys = keys.trim().to_lowercase();
+        if keys.is_empty() || keys.chars().count() > KEYS {
+            return Err("Name one key or shortcut, such as enter or ctrl+n.".into());
+        }
+        let now = self.desktop.bring_forward()?;
+        let focused = now.focused();
+        let reach = trice_core::reach(Operation::Press {
+            keys: &keys,
+            focused,
+        });
+        let doing = match focused {
+            Some(control) => format!("press {keys} on {}", control.called()),
+            None => format!("press {keys}"),
+        };
+        self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
+        self.desktop.press(&keys)?;
+        Ok(format!("Pressed {keys} in {}.", now.app))
     }
 
     fn open_folder(&mut self, folder: Place) -> Result<(), String> {
@@ -1223,6 +1412,41 @@ mod tests {
         /// Someone else empties the trash just as Trice tries to.
         emptied_elsewhere: bool,
         trash_gone: Mutex<bool>,
+        /// The latest look at an app.
+        latest: Mutex<Option<Look>>,
+    }
+
+    /// Outlook with a mail open, as a look reads it.
+    fn outlook() -> Look {
+        let control = |kind, name: &str| Control {
+            depth: 0,
+            kind,
+            role: String::new(),
+            name: name.into(),
+            value: None,
+            state: trice_core::State {
+                enabled: true,
+                ..trice_core::State::default()
+            },
+        };
+        let mut to = control(Kind::Field, "To");
+        to.state.editable = true;
+        let mut password = control(Kind::Field, "Password");
+        password.state.editable = true;
+        password.state.secret = true;
+        Look {
+            app: "Outlook".into(),
+            title: "Untitled - Message".into(),
+            controls: vec![
+                to,
+                control(Kind::Button, "Send"),
+                control(Kind::Button, "Attach file"),
+                password,
+                control(Kind::Button, ""),
+                control(Kind::Button, "Delete"),
+            ],
+            more: 0,
+        }
     }
 
     impl Recorder {
@@ -1330,6 +1554,38 @@ mod tests {
             Ok("Notepad".into())
         }
 
+        fn look(&self, app: Option<&str>) -> Result<Look, String> {
+            self.note(format!("look {}", app.unwrap_or("where the user was")));
+            *self.latest.lock().unwrap() = Some(outlook());
+            Ok(outlook())
+        }
+
+        fn latest(&self) -> Option<Look> {
+            self.latest.lock().unwrap().clone()
+        }
+
+        fn click(&self, number: u32) -> Result<(), String> {
+            self.note(format!("click {number}"));
+            Ok(())
+        }
+
+        fn type_into(&self, number: u32, text: &str) -> Result<(), String> {
+            self.note(format!("type {number} {text}"));
+            Ok(())
+        }
+
+        fn bring_forward(&self) -> Result<Look, String> {
+            // The To field has the keyboard once the window is in front.
+            let mut now = outlook();
+            now.controls[0].state.focused = true;
+            Ok(now)
+        }
+
+        fn press(&self, keys: &str) -> Result<(), String> {
+            self.note(format!("press {keys}"));
+            Ok(())
+        }
+
         fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String> {
             self.note(format!("forget {about}"));
             let in_an_hour = Timestamp::now().as_millisecond() + 3_600_000;
@@ -1370,23 +1626,28 @@ mod tests {
             names,
             [
                 "appearance",
+                "click",
                 "clock",
                 "compose-mail",
                 "empty-trash",
                 "exchange",
                 "forget-reminder",
+                "look-at-app",
                 "media",
                 "open-app",
                 "open-folder",
                 "open-link",
+                "press-keys",
                 "remind",
+                "type-into",
                 "volume",
                 "weather",
                 "write"
             ]
         );
         for contract in verbs.contracts() {
-            let irreversible = contract.name == "empty-trash";
+            let irreversible =
+                ["empty-trash", "click", "press-keys"].contains(&contract.name.as_str());
             assert_eq!(contract.class == ActionClass::Irreversible, irreversible);
             assert_eq!(contract.input["type"], "object");
             assert!(contract.does.contains("Use it "));
@@ -1953,6 +2214,123 @@ mod tests {
         assert_eq!(desktop.asked(), ["write See you at 3."]);
         let write = verbs.contract("write").unwrap();
         assert!(write.acts() && write.class == ActionClass::Reversible);
+    }
+
+    #[test]
+    fn an_app_is_read_then_operated_by_the_numbers_of_the_latest_look() {
+        let (verbs, desktop) = builtin();
+        let before = verbs.run("click", r#"{"control":3}"#).unwrap_err();
+        assert!(before.starts_with("Look at the app first"), "{before}");
+
+        let look = verbs.run("look-at-app", r#"{"app":"Outlook"}"#).unwrap();
+        assert!(look.starts_with("Outlook, window “Untitled - Message”\n[1] field “To”"));
+        assert!(look.contains("[2] button “Send”"));
+        verbs.run("look-at-app", "{}").unwrap();
+        assert_eq!(
+            verbs.run("click", r#"{"control":3}"#).unwrap(),
+            "Clicked button “Attach file” in Outlook."
+        );
+        assert_eq!(
+            verbs
+                .run("type-into", r#"{"control":1,"text":"anna@example.com"}"#)
+                .unwrap(),
+            "Typed into field “To” in Outlook."
+        );
+        assert_eq!(
+            verbs
+                .run("press-keys", r#"{"keys":"Ctrl+Shift+V"}"#)
+                .unwrap(),
+            "Pressed ctrl+shift+v in Outlook."
+        );
+
+        // What Trice may not do does not reach the app.
+        let password = r#"{"control":4,"text":"hunter2"}"#;
+        assert!(
+            verbs
+                .run("type-into", password)
+                .unwrap_err()
+                .contains("passwords")
+        );
+        let button = verbs
+            .run("type-into", r#"{"control":3,"text":" "}"#)
+            .unwrap_err();
+        assert_eq!(
+            button,
+            "Button “Attach file” takes no typed text; click it, or type into a field."
+        );
+        assert_eq!(
+            verbs.run("click", r#"{"control":9}"#).unwrap_err(),
+            "There is no control [9] in the latest look at Outlook."
+        );
+        assert!(verbs.run("press-keys", r#"{"keys":""}"#).is_err());
+        assert_eq!(
+            desktop.asked(),
+            [
+                "look Outlook",
+                "look where the user was",
+                "click 3",
+                "type 1 anna@example.com",
+                "press ctrl+shift+v"
+            ]
+        );
+        let look = verbs.contract("look-at-app").unwrap();
+        assert!(!look.acts() && look.class == ActionClass::Reversible);
+    }
+
+    #[test]
+    fn clicks_and_keys_that_may_reach_beyond_the_user_wait_for_a_yes() {
+        let (verbs, desktop) = builtin();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answer = |yes: bool| -> Ask {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |consent: &Consent| {
+                asked.lock().unwrap().push(consent.clone());
+                yes
+            })
+        };
+        verbs.run("look-at-app", r#"{"app":"Outlook"}"#).unwrap();
+
+        let no = verbs.run_asking("click", r#"{"control":2}"#, answer(false));
+        assert_eq!(
+            no.said.unwrap_err(),
+            "The user chose not to click button “Send”, so Trice did nothing."
+        );
+        let yes = verbs.run_asking("click", r#"{"control":2}"#, answer(true));
+        assert_eq!(yes.said.unwrap(), "Clicked button “Send” in Outlook.");
+        verbs
+            .run_asking("click", r#"{"control":6}"#, answer(true))
+            .said
+            .unwrap();
+        verbs
+            .run_asking("click", r#"{"control":5}"#, answer(true))
+            .said
+            .unwrap();
+        // Enter in the To field of a mail may send it.
+        let enter = verbs.run_asking("press-keys", r#"{"keys":"enter"}"#, answer(false));
+        assert!(enter.said.is_err());
+
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(
+            asked[0],
+            Consent {
+                question: "Click button “Send” in Outlook?".into(),
+                consequence: "This may send, share, post or buy something in Outlook in your name."
+                    .into(),
+                act: "Click Send".into(),
+            }
+        );
+        assert_eq!(
+            asked[2].consequence,
+            "This may delete or change something in Outlook for good."
+        );
+        assert_eq!(asked[3].question, "Click an unnamed button in Outlook?");
+        assert_eq!(asked[3].act, "Click it");
+        assert_eq!(asked[4].question, "Press enter on field “To” in Outlook?");
+        assert_eq!(asked.len(), 5);
+        assert_eq!(
+            desktop.asked(),
+            ["look Outlook", "click 2", "click 6", "click 5"]
+        );
     }
 
     #[test]

@@ -218,6 +218,14 @@ impl Island {
         }
     }
 
+    /// Gives the open panel the keyboard again, as after Trice brought
+    /// another window to the front.
+    pub fn take_keyboard(&mut self) {
+        if self.interactive && trice_desktop::focus_surface(&self.window) {
+            let _ = self.webview.focus();
+        }
+    }
+
     /// Whether the Island has the keyboard.
     pub fn has_keyboard(&self) -> bool {
         trice_desktop::surface_focused(&self.window)

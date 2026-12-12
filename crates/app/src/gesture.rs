@@ -10,7 +10,7 @@
 //! conventions learned from the log say.
 
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -18,8 +18,9 @@ use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use trice_core::Look;
 use trice_core::{Action, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, gate};
-use trice_desktop::Focus;
+use trice_desktop::{Focus, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
@@ -130,17 +131,8 @@ pub fn run(paths: &Paths) -> Result {
         let _ = forward.send_event(Event::Reminded(reminder));
     });
     let forward = proxy.clone();
-    let writer: Writer = Box::new(move |text: &str| {
-        let (reply, answer) = mpsc::channel();
-        let text = text.to_owned();
-        if forward.send_event(Event::Write { text, reply }).is_err() {
-            return Err("Trice is closing.".into());
-        }
-        answer
-            .recv()
-            .unwrap_or_else(|_| Err("Trice stopped before it could type.".into()))
-    });
-    let desktop = Desktop::new(Some(Arc::new(reminders)), Some(writer));
+    let hands: Hands = Box::new(move |chore| forward.send_event(Event::Chore(chore)).is_ok());
+    let desktop = Desktop::new(Some(Arc::new(reminders)), Some(hands));
     let verbs = match Verbs::builtin(Arc::new(desktop)) {
         Ok(verbs) => Some(Arc::new(verbs)),
         Err(why) => {
@@ -249,12 +241,9 @@ enum Event {
         /// What the user saw of it.
         run: Run,
     },
-    /// A verb wants `text` typed where the user was working; `reply`
-    /// carries the app it went to, or why it did not.
-    Write {
-        text: String,
-        reply: mpsc::Sender<std::result::Result<String, String>>,
-    },
+    /// A verb needs the event loop: to type, to press keys, or to know
+    /// where the user was working.
+    Chore(Chore),
     /// Undoing the action that ended episode `episode` came to `said`.
     Undid {
         episode: u64,
@@ -360,6 +349,18 @@ struct Asking {
     reply: mpsc::Sender<bool>,
 }
 
+/// Brings `window` in front of the others, where keys reach it.
+fn forward(window: &Window) -> std::result::Result<(), String> {
+    if !window.bring_forward() {
+        return Err(format!(
+            "{} could not be brought to the front.",
+            window.look().app
+        ));
+    }
+    thread::sleep(FORWARD);
+    Ok(())
+}
+
 /// What came of a question the model, or a convention, acted on.
 struct Done {
     actions: Vec<Action>,
@@ -448,7 +449,7 @@ impl Gesture {
                 };
                 self.acted(generation, &timing, question, done);
             }
-            Event::Write { text, reply } => self.write(&text, reply),
+            Event::Chore(chore) => self.chore(chore),
             Event::Undid { episode, said } => self.undid(episode, said),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
             Event::Missing { episode, text } => self.missing(episode, text),
@@ -752,6 +753,9 @@ impl Gesture {
             consequence: &consent.consequence,
             act: &consent.act,
         });
+        // Trice may have brought an app to the front; the answer is the
+        // user's to give from the keyboard too.
+        self.island.take_keyboard();
     }
 
     /// The question for consent `id`, if it still waits for its answer.
@@ -1196,6 +1200,23 @@ impl Gesture {
         self.log_episode(episode);
     }
 
+    /// Does what a verb needs of the event loop.
+    fn chore(&mut self, chore: Chore) {
+        match chore {
+            Chore::Write { text, reply } => self.write(&text, reply),
+            Chore::Keys { keys, reply } => {
+                let done = match keys {
+                    Keys::Text(text) => self.inserter.insert(&text, &[]),
+                    Keys::Chord(keys) => self.inserter.press(&keys),
+                };
+                let _ = reply.send(done);
+            }
+            Chore::Where { reply } => {
+                let _ = reply.send(self.panel.as_ref().and_then(|panel| panel.focus.clone()));
+            }
+        }
+    }
+
     /// Types `text` for a verb where the user was working when they
     /// asked: back in that app, written the way the conventions say.
     /// `reply` gets the app's name once the text shows up in its field, or
@@ -1463,20 +1484,115 @@ fn credit(verbs: Option<&Verbs>, actions: &[Action]) -> Option<String> {
 }
 
 /// The desktop as verbs see it: the system's own ways to open things,
-/// and the reminders Trice keeps while it runs.
+/// the reminders Trice keeps while it runs, and the windows of apps.
 pub(crate) struct Desktop {
     reminders: Option<Arc<Reminders>>,
-    writer: Option<Writer>,
+    hands: Option<Hands>,
+    /// The window Trice looked at last, whose numbers the model goes by.
+    seen: Mutex<Option<Window>>,
 }
 
-/// Types text where the user was working, and says in which app.
-pub(crate) type Writer = Box<dyn Fn(&str) -> std::result::Result<String, String> + Send + Sync>;
+/// Hands a chore to the event loop, which has the keyboard and knows the
+/// panel; false once Trice is closing.
+pub(crate) type Hands = Box<dyn Fn(Chore) -> bool + Send + Sync>;
+
+/// What a verb needs of the event loop, with where the result goes.
+pub(crate) enum Chore {
+    /// Type `text` where the user was working when they asked, and say in
+    /// which app.
+    Write {
+        text: String,
+        reply: mpsc::Sender<std::result::Result<String, String>>,
+    },
+    /// Type text, or press keys, where the keyboard is now.
+    Keys {
+        keys: Keys,
+        reply: mpsc::Sender<std::result::Result<(), String>>,
+    },
+    /// Where the user was working when they asked.
+    Where { reply: mpsc::Sender<Option<Focus>> },
+}
+
+/// What to put where the keyboard is.
+pub(crate) enum Keys {
+    /// Text, as typed.
+    Text(String),
+    /// A key or a shortcut, such as "ctrl+n".
+    Chord(String),
+}
+
+/// How long a window gets to come to the front and give its control the
+/// keyboard.
+const FORWARD: Duration = Duration::from_millis(200);
+
+/// How long an app just opened gets to show its window.
+const OPENING: Duration = Duration::from_secs(5);
+
+/// What clicking and typing say before any look.
+const LOOK_FIRST: &str = "Look at the app first.";
 
 impl Desktop {
-    /// The desktop, with `reminders` if Trice runs to deliver them, and a
-    /// `writer` if it runs to type for the user.
-    pub(crate) fn new(reminders: Option<Arc<Reminders>>, writer: Option<Writer>) -> Self {
-        Self { reminders, writer }
+    /// The desktop, with `reminders` if Trice runs to deliver them, and
+    /// `hands` if it runs to type and to know where the user was.
+    pub(crate) fn new(reminders: Option<Arc<Reminders>>, hands: Option<Hands>) -> Self {
+        Self {
+            reminders,
+            hands,
+            seen: Mutex::new(None),
+        }
+    }
+
+    /// Has the event loop do the chore `make` builds around where to reply,
+    /// and waits for the result.
+    fn chore<T>(
+        &self,
+        make: impl FnOnce(mpsc::Sender<T>) -> Chore,
+    ) -> std::result::Result<T, String> {
+        let hands = self
+            .hands
+            .as_ref()
+            .ok_or("Trice has to be running to do this.")?;
+        let (reply, result) = mpsc::channel();
+        if !hands(make(reply)) {
+            return Err("Trice is closing.".into());
+        }
+        result
+            .recv()
+            .map_err(|_| "Trice stopped before it was done.".into())
+    }
+
+    /// The window the user was working in when they asked.
+    fn theirs(&self) -> std::result::Result<Window, String> {
+        let focus = self
+            .chore(|reply| Chore::Where { reply })?
+            .ok_or("Trice does not know which app you were working in; name the app.")?;
+        Window::of_focus(&focus)
+    }
+
+    /// The window Trice looked at last, locked for one use.
+    fn seen(&self) -> std::sync::MutexGuard<'_, Option<Window>> {
+        self.seen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs `with` on the window of the latest look, or else on the one
+    /// the user was working in, in front of the others, where keys reach it.
+    fn in_front<T>(
+        &self,
+        with: impl FnOnce(&Window) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
+        let seen = self.seen();
+        let theirs;
+        let window = match seen.as_ref() {
+            Some(window) => window,
+            None => {
+                theirs = self.theirs()?;
+                &theirs
+            }
+        };
+        forward(window)?;
+        with(window)
     }
 
     fn reminders(&self) -> std::result::Result<&Reminders, String> {
@@ -1496,10 +1612,51 @@ impl trice_verbs::Desktop for Desktop {
     }
 
     fn write(&self, text: &str) -> std::result::Result<String, String> {
-        match &self.writer {
-            Some(write) => write(text),
-            None => Err("Trice has to be running to type for you.".into()),
+        let text = text.to_owned();
+        self.chore(|reply| Chore::Write { text, reply })?
+    }
+
+    fn look(&self, app: Option<&str>) -> std::result::Result<Look, String> {
+        let window = match app {
+            Some(app) => Window::of_app(app, OPENING)?,
+            None => self.theirs()?,
+        };
+        let look = window.look().clone();
+        *self.seen() = Some(window);
+        Ok(look)
+    }
+
+    fn latest(&self) -> Option<Look> {
+        self.seen().as_ref().map(|window| window.look().clone())
+    }
+
+    fn click(&self, number: u32) -> std::result::Result<(), String> {
+        self.seen().as_ref().ok_or(LOOK_FIRST)?.click(number)
+    }
+
+    fn type_into(&self, number: u32, text: &str) -> std::result::Result<(), String> {
+        let seen = self.seen();
+        let window = seen.as_ref().ok_or(LOOK_FIRST)?;
+        if window.type_into(number, text)? == Typed::Set {
+            return Ok(());
         }
+        // The field takes keys only: it gets them once its window is in
+        // front and it has the keyboard again.
+        forward(window)?;
+        window.type_into(number, text)?;
+        let keys = Keys::Text(text.to_owned());
+        self.chore(|reply| Chore::Keys { keys, reply })?
+    }
+
+    fn bring_forward(&self) -> std::result::Result<Look, String> {
+        self.in_front(|window| Ok(window.again()?.look().clone()))
+    }
+
+    fn press(&self, keys: &str) -> std::result::Result<(), String> {
+        self.in_front(|_| {
+            let keys = Keys::Chord(keys.to_owned());
+            self.chore(|reply| Chore::Keys { keys, reply })?
+        })
     }
 
     fn compose_mail(&self, mailto: &str) -> std::result::Result<(), String> {

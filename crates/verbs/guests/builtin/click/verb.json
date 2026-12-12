@@ -1,0 +1,14 @@
+{
+  "name": "click",
+  "does": "Clicks a control in an app as the user would: presses a button, follows a link, toggles a checkbox, picks an entry, a tab or a menu item, or opens a menu. The control is the one the latest look-at-app numbers so. Use it to work in an app the way the user would; look again afterwards to see what changed before clicking again. Trice asks the user first when the control may send, share, buy or delete something.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "control": { "type": "integer", "minimum": 1, "description": "The control's number in the latest look" }
+    },
+    "required": ["control"],
+    "additionalProperties": false
+  },
+  "class": "irreversible",
+  "permissions": ["click"]
+}

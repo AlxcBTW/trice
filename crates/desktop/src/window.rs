@@ -1,6 +1,6 @@
 //! An app's window as Trice reads and operates it through the system's
 //! accessibility interface: UI Automation on Windows, the Accessibility API
-//! on macOS (ADR 0016).
+//! on macOS (ADR 0017).
 
 use std::thread;
 use std::time::{Duration, Instant};
