@@ -19,14 +19,23 @@ ANTHROPIC_API_KEY="$(powershell -NoProfile -Command "[Environment]::GetEnvironme
 [ -n "$ANTHROPIC_API_KEY" ] || { echo "ANTHROPIC_API_KEY is not set for the user"; exit 2; }
 export ANTHROPIC_API_KEY
 
+# Each VM is a copy-on-write overlay (qcow2) over the golden raw disk, mounted read-only at
+# /gold. Only the small files beside data.img are copied. Never copy the whole image: the disk
+# has to stay above 20 GB free.
+FREE_GB=$(df -Pk /c | awk 'NR==2{print int($4/1048576)}')
+echo "free on C: ${FREE_GB:-?} GB"
+[ "${FREE_GB:-99}" -ge 22 ] || { echo "less than 22 GB free, not starting"; exit 3; }
 if ! docker volume inspect "$VOL" >/dev/null 2>&1; then
   docker volume create "$VOL" >/dev/null
-  docker run --rm -v waa-storage:/from:ro -v "$VOL":/to alpine sh -c 'cp -a --sparse=always /from/. /to/'
+  docker run --rm -v waa-storage:/gold:ro -v "$VOL":/to --entrypoint /bin/bash winarena-slim -c '
+    set -e
+    for f in /gold/*; do case "$f" in */data.img) ;; *) cp -a "$f" /to/ ;; esac; done
+    qemu-img create -f qcow2 -F raw -b /gold/data.img /to/data.qcow2 >/dev/null'
 fi
 docker rm -f "$CT" >/dev/null 2>&1 || true
 docker run -d --name "$CT" --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN --stop-timeout 120 \
-  -e RAM_SIZE="$RAM" -e CPU_CORES="$CORES" -e HV=N -v "$VOL":/storage --entrypoint /bin/bash winarena-slim \
-  -c './entry.sh --prepare-image false --start-client false' >/dev/null
+  -e RAM_SIZE="$RAM" -e CPU_CORES="$CORES" -e HV=N -e DISK_FMT=qcow2 -v waa-storage:/gold:ro -v "$VOL":/storage \
+  --entrypoint /bin/bash winarena-slim -c './entry.sh --prepare-image false --start-client false' >/dev/null
 for i in $(seq 1 120); do
   docker logs "$CT" 2>&1 | grep -q 'VM started, server ready' && break
   sleep 10
