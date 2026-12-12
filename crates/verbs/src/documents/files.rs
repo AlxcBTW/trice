@@ -17,6 +17,10 @@ use crate::{Desktop, Folder};
 /// The most bytes of a document Trice reads or keeps for undo.
 pub(crate) const MOST_BYTES: u64 = 32 << 20;
 
+/// The most files of a folder looked at, and named, when a file is missing.
+const MOST_LOOKED_AT: usize = 20_000;
+const MOST_LISTED: usize = 4;
+
 /// The user's own folders, as the desktop names them.
 pub(crate) struct Folders {
     home: PathBuf,
@@ -66,10 +70,10 @@ impl Folders {
         }
         let wanted = match self.expand(given, existing)? {
             Some(path) => path,
-            None => return Err(self.not_found(given)),
+            None => return Err(self.not_found(given, None)),
         };
         let path = match existing {
-            true => fs::canonicalize(&wanted).map_err(|_| self.not_found(given))?,
+            true => fs::canonicalize(&wanted).map_err(|_| self.not_found(given, Some(&wanted)))?,
             false => {
                 let name = wanted
                     .file_name()
@@ -145,10 +149,86 @@ impl Folders {
         }
     }
 
-    fn not_found(&self, given: &str) -> String {
-        format!(
+    /// Says there is no file `given`; `wanted` is where it was looked for,
+    /// none for a bare name looked for in several folders. Names the files
+    /// that differ only in the extension, as a wrong guess of it is the
+    /// usual cause.
+    fn not_found(&self, given: &str, wanted: Option<&Path>) -> String {
+        let mut said = format!(
             "There is no file {given}; Trice looked in Downloads, Documents, Desktop and your home folder."
-        )
+        );
+        let name = Path::new(given).file_name().map(Path::new);
+        let folders: Vec<(String, PathBuf)> = match wanted {
+            Some(wanted) => wanted
+                .parent()
+                .map(|folder| (self.label(folder), folder.to_path_buf()))
+                .into_iter()
+                .collect(),
+            None => self
+                .named
+                .iter()
+                .take(3)
+                .map(|(name, folder)| (name.to_string(), folder.clone()))
+                .chain([("Your home folder".to_owned(), self.home.clone())])
+                .collect(),
+        };
+        let stem = name
+            .and_then(Path::file_stem)
+            .map(|s| s.to_string_lossy().to_lowercase());
+        for (label, folder) in folders {
+            let found = stem
+                .as_deref()
+                .map_or_else(Vec::new, |stem| self.alike(&folder, stem));
+            if found.is_empty() {
+                continue;
+            }
+            let list = match found.as_slice() {
+                [only] => only.clone(),
+                [first @ .., last] => format!("{} and {last}", first.join(", ")),
+                [] => continue,
+            };
+            said.push_str(&format!(" {label} has {list}."));
+        }
+        said
+    }
+
+    /// How the user knows `folder`.
+    fn label(&self, folder: &Path) -> String {
+        match self.named.iter().find(|(_, path)| path == folder) {
+            Some((name, _)) => (*name).to_owned(),
+            None if folder == self.home => "Your home folder".to_owned(),
+            None => folder.display().to_string(),
+        }
+    }
+
+    /// Up to a few names of files in `folder` whose name, apart from the
+    /// extension and the case, is `stem`; none where Trice does not reach
+    /// the folder or the file.
+    fn alike(&self, folder: &Path, stem: &str) -> Vec<String> {
+        let Ok(folder) = fs::canonicalize(folder).map(clean) else {
+            return Vec::new();
+        };
+        if self.allowed(&folder).is_err() {
+            return Vec::new();
+        }
+        let Ok(entries) = fs::read_dir(&folder) else {
+            return Vec::new();
+        };
+        let mut found: Vec<String> = entries
+            .take(MOST_LOOKED_AT)
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter(|entry| {
+                Path::new(&entry.file_name())
+                    .file_stem()
+                    .is_some_and(|s| s.to_string_lossy().to_lowercase() == stem)
+            })
+            .filter(|entry| self.allowed(&clean(entry.path())).is_ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        found.truncate(MOST_LISTED);
+        found
     }
 
     /// Whether Trice may reach `path`, a clean path with no links left.
@@ -432,6 +512,44 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn a_missing_file_names_the_ones_that_differ_in_the_extension() {
+        let profile = Profile::new("alike");
+        let folders = profile.folders();
+        let root = &profile.root;
+        fs::write(root.join("Downloads/Thesis.md"), b"x").unwrap();
+        fs::write(root.join("Downloads/thesis.PDF"), b"x").unwrap();
+        fs::write(root.join("Downloads/other.md"), b"x").unwrap();
+        fs::write(root.join("Documents/thesis.txt"), b"x").unwrap();
+        fs::create_dir_all(root.join(".ssh")).unwrap();
+        fs::write(root.join(".ssh/thesis.pub"), b"x").unwrap();
+        let said = folders.resolve("Downloads/thesis.docx", true).unwrap_err();
+        assert!(
+            said.starts_with("There is no file Downloads/thesis.docx"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Downloads has Thesis.md and thesis.PDF."),
+            "{said}"
+        );
+        assert!(
+            !said.contains("other.md") && !said.contains("Documents has"),
+            "{said}"
+        );
+        // A bare name is looked for everywhere a bare name goes.
+        let said = folders.resolve("thesis.docx", true).unwrap_err();
+        assert!(
+            said.contains("Downloads has Thesis.md and thesis.PDF."),
+            "{said}"
+        );
+        assert!(said.contains("Documents has thesis.txt."), "{said}");
+        // Nothing alike, nothing added; folders Trice leaves alone are not listed.
+        let said = folders.resolve("Downloads/nothing.docx", true).unwrap_err();
+        assert!(!said.contains(" has "), "{said}");
+        let said = folders.resolve("~/.ssh/thesis.docx", true).unwrap_err();
+        assert!(!said.contains("thesis.pub"), "{said}");
     }
 
     #[test]
