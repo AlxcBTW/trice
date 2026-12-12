@@ -28,3 +28,12 @@ trice-verbs = { path = "../verbs" }
 trice-voice = { path = "../voice" }
 wry = "0.58"
 jiff = "1"
+
+# The benchmark's fixtures and judges (tests/bench.rs): workbooks are zip
+# archives of XML, Thunderbird keeps its calendar in SQLite, and the free
+# space job compares videos by hash.
+[dev-dependencies]
+roxmltree = "0.21"
+rusqlite = { version = "0.44", features = ["bundled"] }
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate"] }

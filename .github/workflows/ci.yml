@@ -64,3 +64,25 @@ jobs:
         env:
           TRICE_E2E_WAV: ${{ github.workspace }}\speech.wav
         run: cargo test --release --locked -p trice --test gesture -- --ignored --nocapture
+
+  # The benchmark's jobs without a model: every setup (mail in Thunderbird,
+  # the order app, spreadsheets, PDFs, 8 GB of files for free-space) runs on
+  # a clean runner, and every judge must refuse the untouched start and
+  # accept a right end state. This proves the fixtures and judges, and costs
+  # nothing; the model is never asked.
+  bench-dry:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bench
+      - name: Install Thunderbird
+        run: choco install thunderbird -y --no-progress
+      - name: Run every setup and judge without a model
+        env:
+          TRICE_BENCH_DRY: "1"
+        run: cargo test --release --locked -p trice --test bench -- --ignored --exact dry_run --nocapture
