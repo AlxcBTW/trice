@@ -52,6 +52,13 @@ impl Focus {
     }
 }
 
+/// Makes sure the process has a terminal to talk in, and opens one when
+/// it was started without, as by a double click. Returns whether that
+/// terminal closes when this process ends, so the last words need a pause.
+pub fn open_terminal() -> bool {
+    platform::open_terminal()
+}
+
 /// Turns `window` into a surface that floats above every app, stays out of
 /// the task switcher, lets clicks pass through and starts hidden. Call once,
 /// right after creating it, and change it afterwards only through the

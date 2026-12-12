@@ -24,3 +24,5 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Start at login, then remove it again
+        run: cargo test -p trice -- --ignored

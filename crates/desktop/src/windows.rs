@@ -14,6 +14,7 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
+use windows_sys::Win32::System::Console::{AllocConsole, GetConsoleProcessList, GetConsoleWindow};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -30,6 +31,20 @@ use crate::{Focus, app_name_from_path};
 /// only ever handed back to the system, which checks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Target(isize);
+
+/// Trice's manifest asks Windows not to open a console unless one is
+/// inherited, so the background instance never shows a window.
+pub(crate) fn open_terminal() -> bool {
+    // SAFETY: plain calls without pointers, apart from a buffer of the size given.
+    unsafe {
+        if GetConsoleWindow().is_null() {
+            return AllocConsole() != 0;
+        }
+        // A console no other process is attached to was made for this one.
+        let mut processes = [0u32; 2];
+        GetConsoleProcessList(processes.as_mut_ptr(), 2) == 1
+    }
+}
 
 pub(crate) fn focus() -> Option<Focus> {
     // SAFETY: no arguments; returns null when no window has the keyboard.

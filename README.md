@@ -32,14 +32,14 @@ Requires Rust 1.92 or newer. On Windows, use the MSVC toolchain, because ONNX Ru
 cargo run --release -p trice
 ```
 
-The first start downloads the speech model (670 MB). Then:
+The first start sets Trice up: it downloads the speech model (670 MB), listens to your microphone once, checks the key and starts Trice at login. Then:
 
 - **Dictate:** hold Ctrl+Shift+Space, speak, and let go. The text is typed where your cursor is.
 - **Ask:** tap Ctrl+Shift+Space. Type a question, or hold the key and say it. Press Enter to insert the answer into the app you came from, or Esc to close.
 
 Answers need a model. Set `ANTHROPIC_API_KEY` to use Claude (Opus 5.5 unless `TRICE_MODEL` names another). For OpenAI or any service with the same API, such as Ollama or LM Studio, set `OPENAI_API_KEY` and/or `OPENAI_BASE_URL` (for example `http://localhost:11434/v1`), and `TRICE_MODEL`. Set `TRICE_HOTKEY` to use another key, for example `ctrl+alt+space`. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
 
-`trice doctor` checks the model, the microphone, the hotkey and the answer service, and says how to fix what fails; `trice doctor --fix` downloads a missing model. Every gesture is written to a local log. `trice report` summarises it, and `trice transcribe <file.wav>` measures recognition speed on a recording.
+Trice then runs in the background and starts when you log in. `trice stop`, `trice start` and `trice status` control it, and `trice uninstall` removes it from login. `trice doctor` checks the model, the microphone, the hotkey, the answer service and the background instance, and says how to fix what fails; `trice doctor --fix` repairs what it can. `trice run` runs Trice in the terminal instead, for development. Every gesture is written to a local log. `trice report` summarises it, and `trice transcribe <file.wav>` measures recognition speed on a recording.
 
 ## Speed
 

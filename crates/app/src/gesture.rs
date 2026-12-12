@@ -20,6 +20,7 @@ use trice_desktop::Focus;
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
+use crate::background;
 use crate::insert::Inserter;
 use crate::island::{Island, Mark, Message, View, escape};
 use crate::{Paths, Result, download_model, load_model};
@@ -41,16 +42,32 @@ const REFOCUS: Duration = Duration::from_millis(120);
 /// can be driven end to end without anyone speaking.
 const REPLAY_VAR: &str = "TRICE_REPLAY_WAV";
 
-/// The gesture key as written and as parsed.
+/// The gesture key as people write it ("Ctrl+Shift+Space"), and parsed.
 pub fn hotkey() -> Result<(String, HotKey)> {
     let spec = std::env::var("TRICE_HOTKEY").unwrap_or_else(|_| DEFAULT_HOTKEY.into());
     let hotkey = spec
         .parse()
         .map_err(|e| format!("TRICE_HOTKEY {spec:?} is not a hotkey: {e}"))?;
-    Ok((spec, hotkey))
+    Ok((key_name(&spec), hotkey))
+}
+
+/// "ctrl+shift+space" as "Ctrl+Shift+Space".
+fn key_name(spec: &str) -> String {
+    spec.split('+')
+        .map(|part| {
+            let part = part.trim();
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 pub fn run(paths: &Paths) -> Result {
+    background::claim(paths)?;
     download_model(paths)?;
     let log = Log::open(&paths.log)?;
     let (spec, hotkey) = hotkey()?;
@@ -102,12 +119,15 @@ pub fn run(paths: &Paths) -> Result {
     }
     println!("Ready. Hold {spec} and speak, or tap it to ask. Ctrl+C quits.");
 
+    let failure_paths = paths.clone();
     event_loop.run(move |event, _, control_flow| {
         // The manager unregisters the hotkey when dropped; the loop owns it.
         let _ = &hotkeys;
         match event {
             LoopEvent::UserEvent(Event::ModelFailed(why)) => {
-                eprintln!("trice: the speech model could not be loaded: {why}");
+                let why = format!("the speech model could not be loaded: {why}");
+                eprintln!("trice: {why}");
+                background::record_failure(&failure_paths, &why);
                 *control_flow = ControlFlow::ExitWithCode(1);
                 return;
             }
@@ -612,4 +632,15 @@ fn unix_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(millis)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_read_as_people_write_them() {
+        assert_eq!(key_name("ctrl+shift+space"), "Ctrl+Shift+Space");
+        assert_eq!(key_name("alt + F9"), "Alt+F9");
+    }
 }

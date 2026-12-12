@@ -1,61 +1,165 @@
-//! The Trice desktop app.
+//! The Trice desktop app and its command line.
 //!
-//! `trice` runs the gesture: hold the key and speak, and the text lands where
-//! you are working; tap it to ask. `trice doctor` checks that everything
-//! works, `trice report` summarises the local log, and
-//! `trice transcribe <file.wav>` benchmarks speech recognition on a file.
+//! Trice runs in the background: hold the key and speak, and the text lands
+//! where you are working; tap it to ask. Plain `trice` sets it up the first
+//! time and starts it afterwards. The other commands are listed in [`USAGE`].
 
 use std::error::Error;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use trice_core::{Log, Summary};
-use trice_voice::{Audio, MODEL_NAME, Transcriber, ensure_model};
+use trice_voice::{Audio, MODEL_NAME, Transcriber, ensure_model, missing_model_files};
 
 mod answer;
+mod background;
 mod doctor;
 mod gesture;
 mod insert;
 mod island;
+mod onboard;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const USAGE: &str = "usage: trice [doctor [--fix] | report | transcribe <file.wav>]";
+const USAGE: &str = "\
+usage: trice [command]
+
+  (none)       set Trice up the first time, start it afterwards
+  onboard      set Trice up: model, microphone, key, start at login
+  start        start Trice in the background
+  stop         stop it
+  status       say whether it runs
+  doctor       check everything Trice needs; --fix repairs what it can
+  uninstall    stop Trice and no longer start it at login
+  report       summarise the local log
+  transcribe   time speech recognition on a .wav file
+  run          run Trice in this terminal instead of the background";
 
 /// Where Trice keeps its files.
+#[derive(Debug, Clone)]
 pub struct Paths {
+    root: PathBuf,
     model: PathBuf,
     log: PathBuf,
+    /// The running instance's process id.
+    pid: PathBuf,
+    /// Why the background instance last stopped, if it failed.
+    failure: PathBuf,
+}
+
+impl Paths {
+    fn in_folder(root: &Path) -> Self {
+        Self {
+            root: root.to_owned(),
+            model: root.join("models").join(MODEL_NAME),
+            log: root.join("log.jsonl"),
+            pid: root.join("trice.pid"),
+            failure: root.join("failure.txt"),
+        }
+    }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let paths = paths();
+    // Only the background instance runs without a terminal.
+    let own_terminal = args != [background::RUN] && trice_desktop::open_terminal();
     let result = match args.as_slice() {
-        [] => gesture::run(&paths),
-        [command] if command == "doctor" => doctor::run(&paths, false),
-        [command, flag] if command == "doctor" && flag == "--fix" => doctor::run(&paths, true),
-        [command] if command == "report" => report(&paths),
-        [command, file] if command == "transcribe" => transcribe(&paths, Path::new(file)),
+        [] if is_set_up(&paths) => start(&paths),
+        [] | ["onboard"] => onboard::run(&paths),
+        ["start"] => start(&paths),
+        ["stop"] => stop(&paths),
+        ["status"] => status(&paths),
+        ["doctor"] => doctor::run(&paths, false),
+        ["doctor", "--fix"] => doctor::run(&paths, true),
+        ["uninstall"] => uninstall(&paths),
+        ["report"] => report(&paths),
+        ["transcribe", file] => transcribe(&paths, Path::new(file)),
+        [command] if *command == background::RUN => run(&paths),
+        ["help" | "--help" | "-h"] => {
+            println!("{USAGE}");
+            Ok(())
+        }
         _ => Err(USAGE.into()),
     };
-    match result {
+    let code = match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("trice: {e}");
             ExitCode::FAILURE
         }
+    };
+    if own_terminal {
+        pause("Press Enter to close this window.");
     }
+    code
 }
 
 fn paths() -> Paths {
     let root = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("Trice");
-    Paths {
-        model: root.join("models").join(MODEL_NAME),
-        log: root.join("log.jsonl"),
+    Paths::in_folder(&root)
+}
+
+/// Set up means the model is complete and Trice starts at login.
+fn is_set_up(paths: &Paths) -> bool {
+    missing_model_files(&paths.model).is_empty() && background::starts_at_login()
+}
+
+/// Runs the gesture loop in this process. A failure is kept for
+/// `trice start`, which cannot see this process's output.
+fn run(paths: &Paths) -> Result {
+    gesture::run(paths).inspect_err(|e| background::record_failure(paths, &e.to_string()))
+}
+
+fn start(paths: &Paths) -> Result {
+    let pid = background::start(paths)?;
+    let (spec, _) = gesture::hotkey()?;
+    println!("Trice is running (process {pid}).");
+    println!("Hold {spec} and speak to dictate; tap it to ask.");
+    Ok(())
+}
+
+fn stop(paths: &Paths) -> Result {
+    match background::stop(paths)? {
+        true => println!("Trice stopped."),
+        false => println!("Trice was not running."),
+    }
+    Ok(())
+}
+
+fn status(paths: &Paths) -> Result {
+    match background::state(paths) {
+        background::State::Running(pid) => println!("Trice is running (process {pid})."),
+        background::State::Stopped => println!("Trice is not running. Start it with trice start."),
+    }
+    match background::starts_at_login() {
+        true => println!("It starts when you log in."),
+        false => println!("It does not start when you log in. trice onboard sets that up."),
+    }
+    Ok(())
+}
+
+fn uninstall(paths: &Paths) -> Result {
+    background::stop(paths)?;
+    background::disable_at_login()?;
+    println!("Trice is stopped and no longer starts when you log in.");
+    println!(
+        "Your log and the speech model are in {}. Delete that folder to remove them too.",
+        paths.root.display()
+    );
+    Ok(())
+}
+
+/// Waits for Enter, when there is someone to press it.
+fn pause(prompt: &str) {
+    if std::io::stdin().is_terminal() {
+        println!("\n{prompt}");
+        let _ = std::io::stdin().read_line(&mut String::new());
     }
 }
 

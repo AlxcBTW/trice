@@ -18,6 +18,11 @@ use crate::Focus;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Target(i32);
 
+/// A double-clicked program opens in Terminal, which stays open after it.
+pub(crate) fn open_terminal() -> bool {
+    false
+}
+
 pub(crate) fn focus() -> Option<Focus> {
     let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
     Some(Focus {

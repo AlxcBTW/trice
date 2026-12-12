@@ -13,13 +13,14 @@ use trice_voice::{
 };
 
 use crate::answer::Provider;
+use crate::background::{self, State};
 use crate::{Paths, Result, download_model, gesture};
 
 /// How long the microphone listens to the room.
 const LISTEN: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Status {
+pub(crate) enum Status {
     Ok,
     /// Works, but something is missing that the user may want.
     Note,
@@ -28,14 +29,14 @@ enum Status {
 
 /// The result of one check.
 #[derive(Debug, PartialEq, Eq)]
-struct Finding {
-    status: Status,
+pub(crate) struct Finding {
+    pub(crate) status: Status,
     detail: String,
     fix: Option<String>,
 }
 
 impl Finding {
-    fn ok(detail: impl Into<String>) -> Self {
+    pub(crate) fn ok(detail: impl Into<String>) -> Self {
         Self {
             status: Status::Ok,
             detail: detail.into(),
@@ -43,7 +44,7 @@ impl Finding {
         }
     }
 
-    fn note(detail: impl Into<String>, fix: impl Into<String>) -> Self {
+    pub(crate) fn note(detail: impl Into<String>, fix: impl Into<String>) -> Self {
         Self {
             status: Status::Note,
             detail: detail.into(),
@@ -51,7 +52,7 @@ impl Finding {
         }
     }
 
-    fn broken(detail: impl Into<String>, fix: impl Into<String>) -> Self {
+    pub(crate) fn broken(detail: impl Into<String>, fix: impl Into<String>) -> Self {
         Self {
             status: Status::Broken,
             detail: detail.into(),
@@ -75,9 +76,10 @@ pub fn run(paths: &Paths, fix: bool) -> Result {
         show("Recognition", recognition(paths));
     }
     show("Microphone", microphone());
-    show("Hotkey", hotkey());
+    show("Hotkey", hotkey(paths));
     show("Answers", answers());
     show("Log", log(paths));
+    show("Background", running(paths, fix && model_complete));
 
     println!();
     match broken {
@@ -92,7 +94,7 @@ pub fn run(paths: &Paths, fix: bool) -> Result {
 
 /// One check as printed: a mark, the name in a column, the detail, and the
 /// fix indented below.
-fn line(name: &str, finding: &Finding) -> String {
+pub(crate) fn line(name: &str, finding: &Finding) -> String {
     let mark = match finding.status {
         Status::Ok => "✓",
         Status::Note => "·",
@@ -105,7 +107,7 @@ fn line(name: &str, finding: &Finding) -> String {
     text
 }
 
-fn speech_model(paths: &Paths, fix: bool) -> Finding {
+pub(crate) fn speech_model(paths: &Paths, fix: bool) -> Finding {
     let missing = missing_model_files(&paths.model);
     if missing.is_empty() {
         return Finding::ok(MODEL_NAME);
@@ -175,14 +177,14 @@ fn microphone() -> Finding {
     }
 }
 
-fn decibels(rms: f32) -> String {
+pub(crate) fn decibels(rms: f32) -> String {
     match rms > 0.0 {
         true => format!("{:.0} dBFS", 20.0 * rms.log10()),
         false => "silence".into(),
     }
 }
 
-fn hotkey() -> Finding {
+pub(crate) fn hotkey(paths: &Paths) -> Finding {
     let (spec, hotkey) = match gesture::hotkey() {
         Ok(parsed) => parsed,
         Err(e) => {
@@ -192,6 +194,9 @@ fn hotkey() -> Finding {
             );
         }
     };
+    if let State::Running(_) = background::state(paths) {
+        return Finding::ok(format!("{spec}, held by the running Trice"));
+    }
     let free = GlobalHotKeyManager::new().and_then(|manager| {
         manager.register(hotkey)?;
         manager.unregister(hotkey)
@@ -205,7 +210,7 @@ fn hotkey() -> Finding {
     }
 }
 
-fn answers() -> Finding {
+pub(crate) fn answers() -> Finding {
     let provider = match Provider::from_env() {
         Ok(provider) => provider,
         Err(unset) => {
@@ -243,6 +248,39 @@ fn log(paths: &Paths) -> Finding {
                 "Move {} aside; Trice starts a new one.",
                 paths.log.display()
             ),
+        ),
+    }
+}
+
+/// Whether Trice runs and starts at login. With `start`, starts it.
+fn running(paths: &Paths, start: bool) -> Finding {
+    let at_login = background::starts_at_login();
+    let state = match (background::state(paths), start) {
+        (State::Stopped, true) => match background::start(paths) {
+            Ok(pid) => State::Running(pid),
+            Err(why) => {
+                return Finding::broken(
+                    format!("does not start: {why}"),
+                    "Fix the problem above, then run trice start.",
+                );
+            }
+        },
+        (state, _) => state,
+    };
+    match (state, at_login) {
+        (State::Running(pid), true) => {
+            Finding::ok(format!("running (process {pid}), starts at login"))
+        }
+        (State::Running(pid), false) => Finding::note(
+            format!("running (process {pid}), but not started at login"),
+            "Run trice onboard to start it at login.",
+        ),
+        (State::Stopped, true) => {
+            Finding::broken("not running", "Run trice start, or trice doctor --fix.")
+        }
+        (State::Stopped, false) => Finding::note(
+            "not running",
+            "Run trice onboard to set it up and start it.",
         ),
     }
 }
