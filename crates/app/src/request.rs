@@ -103,6 +103,19 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
                     let checked =
                         provider.check_plan(&question, &verbs, actions, run, tokens, |_| {});
                     reply.check = checked.or(reply.check);
+                    // The model answers from what the steps reported, with
+                    // no tools: a request may ask what only their output
+                    // tells, such as what a command printed (ADR 0029).
+                    if reply.text.is_ok()
+                        && let Some(words) = provider.last_words(
+                            &question,
+                            &reply.actions,
+                            &mut reply.run,
+                            &mut reply.tokens,
+                        )
+                    {
+                        reply.text = Ok(words);
+                    }
                 }
             }
             show(&reply.run, shown, true, &mut out);

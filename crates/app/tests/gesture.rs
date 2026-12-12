@@ -596,8 +596,9 @@ fn a_command_runs_once_the_user_has_seen_it_and_said_yes() {
         String::from_utf8_lossy(&done.stderr)
     );
     // Nothing clicked or typed, so nothing is checked: the command's own
-    // output confirmed it.
-    assert_eq!(requests.try_iter().count(), 2, "{out}");
+    // output confirmed it. The command waited for the plan, so the model
+    // answers from what it printed in its last words, after the yes.
+    assert_eq!(requests.try_iter().count(), 3, "{out}");
     for line in [
         "Run this in PowerShell?",
         "    $n = 6 * 7",
