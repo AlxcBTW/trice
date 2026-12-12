@@ -21,6 +21,7 @@ mod insert;
 mod island;
 mod onboard;
 mod reaction;
+mod reminders;
 mod settings;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -52,6 +53,8 @@ pub struct Paths {
     failure: PathBuf,
     /// Settings other than secrets.
     settings: PathBuf,
+    /// Reminders that wait.
+    reminders: PathBuf,
 }
 
 impl Paths {
@@ -63,6 +66,7 @@ impl Paths {
             pid: root.join("trice.pid"),
             failure: root.join("failure.txt"),
             settings: root.join("settings.json"),
+            reminders: root.join("reminders.json"),
         }
     }
 }

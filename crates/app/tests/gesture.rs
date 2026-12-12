@@ -6,7 +6,8 @@
 //! reaction in the log. Asking: tap the key, type a question into the
 //! panel, and the answer, streamed by a stand-in model service, goes into
 //! Notepad on Enter. Acting: ask for a page, and the stand-in model calls
-//! the verb that opens it, so the browser comes to fetch it.
+//! the verb that opens it, so the browser comes to fetch it; ask to be
+//! reminded, and the reminder comes back seconds later.
 //!
 //! They press keys and take the foreground, and the last one ends the
 //! browsers, so they run only where `TRICE_E2E_WAV` names the sentence: on
@@ -243,6 +244,65 @@ fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
             .args(["/F", "/T", "/IM", browser])
             .output();
     }
+}
+
+#[test]
+#[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn a_reminder_comes_back_when_it_is_due() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // The model sets the reminder six seconds ahead on the local clock, as
+    // it would count from the time in the context, then says so.
+    let (address, requests) = model_service(|_, turn| match turn {
+        0 => {
+            let at = jiff::ZonedDateTime::now()
+                .checked_add(jiff::SignedDuration::from_secs(6))
+                .unwrap()
+                .strftime("%Y-%m-%dT%H:%M:%S")
+                .to_string();
+            let input = json!({"at": at, "text": "Stretch your legs"}).to_string();
+            vec![
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "remind", "arguments": input}}]}, "finish_reason": "tool_calls"}]}),
+            ]
+        }
+        _ => vec![said_piece("I'll remind you.")],
+    });
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    keys.text("Remind me in a few seconds to stretch").unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+
+    let first = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the model was asked");
+    assert!(first.contains("Now: "), "no time in the context: {first}");
+    let second = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the result came back");
+    assert!(second.contains("Reminder set for"), "{second}");
+    said(
+        &lines,
+        &["reminder: Stretch your legs"],
+        Duration::from_secs(30),
+    );
+
+    let episode = last(|e| e.outcome == Outcome::Acted).expect("the action was logged");
+    assert_eq!(episode.actions.len(), 1);
+    assert_eq!(episode.actions[0].verb, "remind");
+    assert!(episode.actions[0].done);
+    drop((trice, notepad));
 }
 
 /// The sentence to replay, or `None` on a desktop someone works at.

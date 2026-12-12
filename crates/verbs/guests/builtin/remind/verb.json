@@ -1,0 +1,16 @@
+{
+  "name": "remind",
+  "does": "Reminds the user of something at a moment they name: Trice shows it at the top of the screen when the time comes. Use it when the user asks to be reminded, or for a timer. Give the moment on the user's clock, counted from the time now in the context.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "at": { "type": "string", "description": "Date and time on the user's clock, such as 2026-12-12T15:30, with seconds if the user asked for them" },
+      "text": { "type": "string", "description": "What to remind of, in a few words in the user's language, such as \"Call Anna\"" }
+    },
+    "required": ["at", "text"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["remind"],
+  "inverse": "forget-reminder"
+}

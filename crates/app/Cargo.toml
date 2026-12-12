@@ -26,3 +26,4 @@ trice-desktop = { path = "../desktop" }
 trice-verbs = { path = "../verbs" }
 trice-voice = { path = "../voice" }
 wry = "0.58"
+jiff = "1"

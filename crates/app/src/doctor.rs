@@ -235,7 +235,7 @@ pub(crate) fn answers(paths: &Paths) -> Finding {
 
 /// Loads the verbs as Trice does at start, which opens nothing.
 fn verbs() -> Finding {
-    match Verbs::builtin(Arc::new(Desktop)) {
+    match Verbs::builtin(Arc::new(Desktop::new(None))) {
         Ok(verbs) => {
             let names: Vec<&str> = verbs.contracts().map(|c| c.name.as_str()).collect();
             Finding::ok(names.join(", "))

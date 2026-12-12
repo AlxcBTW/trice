@@ -58,6 +58,10 @@ _Avoid_: capability, scope, grant
 One run of a verb during an episode: which verb, with what input, and what it reported.
 _Avoid_: call, invocation, tool call
 
+**Reminder**:
+Something the user asked to be reminded of at a moment they named. It waits in Trice and comes back on the Island at that moment.
+_Avoid_: alarm, notification, timer
+
 **Credit**:
 The line that names where the data a verb found comes from, shown with every answer that used it, as the data's licence asks.
 _Avoid_: attribution, citation, source

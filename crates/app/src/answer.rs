@@ -152,8 +152,9 @@ impl Provider {
         let agent = agent();
         // A window title is written by whatever the window shows, so it
         // must not be able to close the context and speak as the user.
+        let now = jiff::ZonedDateTime::now().strftime("%A, %Y-%m-%d %H:%M");
         let user = format!(
-            "<context>\nApp: {}\nWindow: {}\n</context>\n\n{}",
+            "<context>\nApp: {}\nWindow: {}\nNow: {now}\n</context>\n\n{}",
             plain_line(question.app),
             plain_line(question.title),
             question.text
@@ -927,6 +928,14 @@ mod tests {
         fn compose_mail(&self, _: &str) -> Result<(), String> {
             Ok(())
         }
+
+        fn remind(&self, _: jiff::Timestamp, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn forget_reminder(&self, about: &str) -> Result<(jiff::Timestamp, String), String> {
+            Err(format!("No waiting reminder is about {about}."))
+        }
     }
 
     fn verbs() -> Verbs {
@@ -1055,7 +1064,7 @@ mod tests {
         assert!(reply.actions[0].done);
 
         let first: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
-        assert_eq!(first["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(first["tools"].as_array().unwrap().len(), 6);
         let second: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
         let messages = second["messages"].as_array().unwrap();
         assert_eq!(messages[2]["tool_calls"][0]["id"], "call_1");

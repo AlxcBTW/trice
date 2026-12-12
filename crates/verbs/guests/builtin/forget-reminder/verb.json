@@ -1,0 +1,15 @@
+{
+  "name": "forget-reminder",
+  "does": "Forgets a reminder that is still waiting. Use it when the user asks to cancel, delete or no longer be reminded of something.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "about": { "type": "string", "description": "Words from the reminder, such as \"Anna\"" }
+    },
+    "required": ["about"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["forget-reminder"],
+  "inverse": "remind"
+}

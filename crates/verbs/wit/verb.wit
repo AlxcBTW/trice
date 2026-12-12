@@ -13,6 +13,14 @@ interface desktop {
     /// Opens a draft in the user's mail app, for the user to check and
     /// send. Recipients are plain addresses; any of the parts may be empty.
     compose-mail: func(to: list<string>, subject: string, body: string) -> result<_, string>;
+
+    /// Reminds the user of `text` at `at`, a date and time on the user's
+    /// clock such as 2026-12-12T15:30, and returns when, in words.
+    remind: func(at: string, text: string) -> result<string, string>;
+
+    /// Forgets the waiting reminder whose text matches `about` best, and
+    /// returns what it was and when.
+    forget-reminder: func(about: string) -> result<string, string>;
 }
 
 /// What a verb may ask of the web. Each function needs the permission of

@@ -51,6 +51,9 @@ pub enum View<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         credit: Option<&'a str>,
     },
+    /// A reminder that came due, with the time it was for. It stays until
+    /// the next gesture.
+    Reminder { text: &'a str, at: &'a str },
     /// Something the user has to act on, with how to fix it. `fix` is
     /// trusted markup written by Trice, never by a model.
     Problem { text: &'a str, fix: &'a str },

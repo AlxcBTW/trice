@@ -8,6 +8,7 @@
 //! so is what the user then did with the text, once Trice sees it. Dictation
 //! is written the way the conventions learned from that log say.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -27,6 +28,7 @@ use crate::answer::{Provider, Question, Unset};
 use crate::insert::Inserter;
 use crate::island::{Island, Mark, Message, View, escape};
 use crate::reaction::Reactions;
+use crate::reminders::{Reminder, Reminders};
 use crate::{Paths, Result, download_model, load_model};
 use crate::{background, settings};
 
@@ -89,13 +91,6 @@ pub fn run(paths: &Paths) -> Result {
         (None, None) => return Err("no microphone is set as the default input".into()),
     };
     let provider = Provider::configured(paths).map(Arc::new);
-    let verbs = match Verbs::builtin(Arc::new(Desktop)) {
-        Ok(verbs) => Some(Arc::new(verbs)),
-        Err(why) => {
-            eprintln!("trice: the verbs could not be loaded, so answers only: {why}");
-            None
-        }
-    };
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut event_loop = EventLoopBuilder::<Event>::with_user_event().build();
@@ -125,6 +120,18 @@ pub fn run(paths: &Paths) -> Result {
     let reactions = Reactions::start(move |episode, reaction| {
         let _ = forward.send_event(Event::Reacted { episode, reaction });
     });
+    let forward = proxy.clone();
+    let reminders = Reminders::start(paths.reminders.clone(), move |reminder| {
+        let _ = forward.send_event(Event::Reminded(reminder));
+    });
+    let desktop = Desktop::new(Some(Arc::new(reminders)));
+    let verbs = match Verbs::builtin(Arc::new(desktop)) {
+        Ok(verbs) => Some(Arc::new(verbs)),
+        Err(why) => {
+            eprintln!("trice: the verbs could not be loaded, so answers only: {why}");
+            None
+        }
+    };
 
     let mut gesture = Gesture {
         hotkey,
@@ -139,6 +146,7 @@ pub fn run(paths: &Paths) -> Result {
         provider,
         verbs,
         questions: 0,
+        due: VecDeque::new(),
         log,
         island,
         press: None,
@@ -210,6 +218,8 @@ enum Event {
         question: String,
         actions: Vec<Action>,
     },
+    /// A reminder came due.
+    Reminded(Reminder),
     /// What the user did with the text of the episode that started at
     /// `episode`.
     Reacted {
@@ -287,6 +297,8 @@ struct Gesture {
     verbs: Option<Arc<Verbs>>,
     /// Questions asked since start.
     questions: u64,
+    /// Reminders that came due during a gesture, shown once it is over.
+    due: VecDeque<Reminder>,
     log: Log,
     island: Island,
     press: Option<Press>,
@@ -319,6 +331,7 @@ impl Gesture {
                 actions,
             } => self.acted(generation, &timing, question, actions),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
+            Event::Reminded(reminder) => self.reminded(reminder),
             Event::Learned {
                 generation,
                 conventions,
@@ -495,7 +508,7 @@ impl Gesture {
             Message::Submit { text } => self.submit(text),
             Message::Insert => self.insert(),
             Message::Dismiss => self.close_panel(),
-            Message::Faded if self.panel.is_none() && self.press.is_none() => self.island.hide(),
+            Message::Faded if self.panel.is_none() && self.press.is_none() => self.rest(),
             Message::Faded => {}
             Message::Size { height } => self.island.fit(height),
         }
@@ -523,9 +536,33 @@ impl Gesture {
         let Some(panel) = self.panel.take() else {
             return;
         };
-        self.island.hide();
+        self.rest();
         if let Some(focus) = &panel.focus {
             focus.restore();
+        }
+    }
+
+    /// A reminder came due. A gesture under way keeps the Island until it
+    /// is over; otherwise it shows at once and stays until the next one.
+    fn reminded(&mut self, reminder: Reminder) {
+        println!("trice: reminder: {}", reminder.text);
+        if self.press.is_some() || self.panel.is_some() {
+            self.due.push_back(reminder);
+        } else {
+            self.island.release();
+            self.island.show(&View::Reminder {
+                text: &reminder.text,
+                at: &reminder.time(),
+            });
+        }
+    }
+
+    /// The gesture is over: the Island hides, or shows a reminder that came
+    /// due meanwhile.
+    fn rest(&mut self) {
+        match self.due.pop_front() {
+            Some(reminder) => self.reminded(reminder),
+            None => self.island.hide(),
         }
     }
 
@@ -698,7 +735,7 @@ impl Gesture {
             self.panel = Some(panel);
             return;
         };
-        self.island.hide();
+        self.rest();
         let returned = panel.focus.as_ref().is_some_and(Focus::restore);
         let timing = Timing {
             started_unix_ms: panel.started_unix_ms,
@@ -902,8 +939,24 @@ fn credit(verbs: Option<&Verbs>, actions: &[Action]) -> Option<String> {
     (!credits.is_empty()).then(|| credits.join(" · "))
 }
 
-/// The desktop as verbs see it: the system's own ways to open things.
-pub(crate) struct Desktop;
+/// The desktop as verbs see it: the system's own ways to open things,
+/// and the reminders Trice keeps while it runs.
+pub(crate) struct Desktop {
+    reminders: Option<Arc<Reminders>>,
+}
+
+impl Desktop {
+    /// The desktop, with `reminders` if Trice runs to deliver them.
+    pub(crate) fn new(reminders: Option<Arc<Reminders>>) -> Self {
+        Self { reminders }
+    }
+
+    fn reminders(&self) -> std::result::Result<&Reminders, String> {
+        self.reminders
+            .as_deref()
+            .ok_or_else(|| "Reminders need Trice running in the background.".into())
+    }
+}
 
 impl trice_verbs::Desktop for Desktop {
     fn open_link(&self, url: &str) -> std::result::Result<(), String> {
@@ -916,6 +969,22 @@ impl trice_verbs::Desktop for Desktop {
 
     fn compose_mail(&self, mailto: &str) -> std::result::Result<(), String> {
         trice_desktop::compose_mail(mailto)
+    }
+
+    fn remind(&self, at: jiff::Timestamp, text: &str) -> std::result::Result<(), String> {
+        self.reminders()?.add(Reminder {
+            at_ms: at.as_millisecond(),
+            text: text.into(),
+        })
+    }
+
+    fn forget_reminder(
+        &self,
+        about: &str,
+    ) -> std::result::Result<(jiff::Timestamp, String), String> {
+        let forgotten = self.reminders()?.forget(about)?;
+        let at = jiff::Timestamp::from_millisecond(forgotten.at_ms).map_err(|e| e.to_string())?;
+        Ok((at, forgotten.text))
     }
 }
 
@@ -943,7 +1012,7 @@ mod tests {
 
     #[test]
     fn an_answer_credits_each_source_it_used_once() {
-        let verbs = Verbs::builtin(Arc::new(Desktop)).unwrap();
+        let verbs = Verbs::builtin(Arc::new(Desktop::new(None))).unwrap();
         let action = |verb: &str, done| Action {
             verb: verb.into(),
             input: "{}".into(),

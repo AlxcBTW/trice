@@ -8,6 +8,8 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use serde::Deserialize;
 use trice_core::ActionClass;
 use wasmtime::component::{Component, HasSelf, Linker};
@@ -42,6 +44,12 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// The longest `mailto:` address mail apps reliably take in full.
 const MAILTO: usize = 2000;
 
+/// The longest text a reminder keeps, in characters.
+const REMINDER: usize = 200;
+
+/// How far ahead a reminder may be set, in milliseconds: a year.
+const AHEAD_MS: i64 = 366 * 24 * 60 * 60 * 1000;
+
 /// What verbs may ask of the machine they run on. Trice passes the real
 /// desktop and web, tests a recording stand-in.
 pub trait Desktop: Send + Sync {
@@ -56,6 +64,13 @@ pub trait Desktop: Send + Sync {
     /// Opens a draft in the user's mail app from `mailto`, a `mailto:`
     /// address Trice built from checked parts.
     fn compose_mail(&self, mailto: &str) -> Result<(), String>;
+
+    /// Keeps a reminder of `text`, one line, for `at`, which lies ahead.
+    fn remind(&self, at: Timestamp, text: &str) -> Result<(), String>;
+
+    /// Forgets the waiting reminder whose text matches `about` best, and
+    /// returns when it was due and its text.
+    fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String>;
 
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
@@ -113,6 +128,10 @@ pub enum Permission {
     OpenApp,
     /// Open a mail draft in the mail app.
     ComposeMail,
+    /// Set a reminder.
+    Remind,
+    /// Forget a reminder that waits.
+    ForgetReminder,
     /// Get a page from one of the hosts the contract names.
     Fetch,
 }
@@ -123,15 +142,21 @@ impl Permission {
             Self::OpenLink => "open links",
             Self::OpenApp => "open apps",
             Self::ComposeMail => "write mail",
+            Self::Remind => "set reminders",
+            Self::ForgetReminder => "forget reminders",
             Self::Fetch => "fetch from the web",
         }
     }
 
-    /// Whether using it changes what the user sees, rather than only
-    /// finding something out.
+    /// Whether using it does something, rather than only finding something
+    /// out.
     fn acts(self) -> bool {
         match self {
-            Self::OpenLink | Self::OpenApp | Self::ComposeMail => true,
+            Self::OpenLink
+            | Self::OpenApp
+            | Self::ComposeMail
+            | Self::Remind
+            | Self::ForgetReminder => true,
             Self::Fetch => false,
         }
     }
@@ -158,11 +183,15 @@ pub struct Contract {
     /// the data's licence asks.
     #[serde(default)]
     pub credit: Option<String>,
+    /// The verb that undoes what this one did, when it leaves something
+    /// behind, such as a reminder.
+    #[serde(default)]
+    pub inverse: Option<String>,
 }
 
 impl Contract {
-    /// Whether running it changes what the user sees, such as opening a
-    /// page, rather than only finding something out for the answer.
+    /// Whether running it does something, such as opening a page, rather
+    /// than only finding something out for the answer.
     pub fn acts(&self) -> bool {
         self.permissions.iter().any(|p| p.acts())
     }
@@ -233,6 +262,16 @@ impl Verbs {
             }
             let ready = prepare(&engine, wasm).map_err(|e| format!("verb {name}: {e}"))?;
             verbs.push(Verb { contract, ready });
+        }
+        for verb in &verbs {
+            if let Some(inverse) = &verb.contract.inverse
+                && !verbs.iter().any(|v| v.contract.name == *inverse)
+            {
+                let name = &verb.contract.name;
+                return Err(format!(
+                    "verb {name} is undone by {inverse}, which is missing"
+                ));
+            }
         }
         Ok(Self {
             engine,
@@ -340,6 +379,57 @@ fn mailto(to: &[String], subject: &str, body: &str) -> Result<String, String> {
     Ok(mailto)
 }
 
+/// The moment `at` names on the user's clock, such as 2026-12-12T15:30,
+/// if it lies ahead, though no more than a year; a minute late is let
+/// pass, for a model that counted from the minute it was told.
+fn ahead(at: &str) -> Result<Timestamp, String> {
+    let zone = TimeZone::system();
+    let moment = match at.trim().parse::<Timestamp>() {
+        Ok(moment) => moment,
+        Err(_) => at
+            .trim()
+            .parse::<jiff::civil::DateTime>()
+            .and_then(|civil| civil.to_zoned_datetime(zone.clone()))
+            .map(|zoned| zoned.timestamp())
+            .map_err(|_| format!("{at} is not a date and time such as 2026-12-12T15:30."))?,
+    };
+    let now = Timestamp::now();
+    let lead = moment.as_millisecond() - now.as_millisecond();
+    if lead < -60_000 {
+        let now = now.to_zoned_datetime(zone).strftime("%Y-%m-%dT%H:%M");
+        return Err(format!("{at} has passed: it is {now} now."));
+    }
+    if lead > AHEAD_MS {
+        return Err("Reminders can be set for up to a year ahead.".into());
+    }
+    Ok(moment)
+}
+
+/// When `at` is, as the user would say it: "today at 15:30", "tomorrow at
+/// 09:00", "Monday, 2026-12-21 at 18:00".
+fn when(at: Timestamp) -> String {
+    let zone = TimeZone::system();
+    let at = at.to_zoned_datetime(zone);
+    let today = ZonedDateTime::now().date();
+    let time = at.strftime("%H:%M");
+    if at.date() == today {
+        format!("today at {time}")
+    } else if today.tomorrow().is_ok_and(|tomorrow| at.date() == tomorrow) {
+        format!("tomorrow at {time}")
+    } else {
+        format!("{} at {time}", at.strftime("%A, %Y-%m-%d"))
+    }
+}
+
+/// `text` on one line, without control characters and the space around it.
+fn one_line(text: &str) -> String {
+    text.split(|c: char| c.is_control())
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Whether `address` is a plain mail address: a local part of letters,
 /// digits and `._+-`, then a host with at least one dot.
 fn mail_address(address: &str) -> bool {
@@ -433,6 +523,25 @@ impl bindings::trice::verb::desktop::Host for Run {
         let mailto = mailto(&to, &subject, &body)?;
         self.desktop.compose_mail(&mailto)
     }
+
+    fn remind(&mut self, at: String, text: String) -> Result<String, String> {
+        self.may(Permission::Remind)?;
+        let text = one_line(&text);
+        if text.is_empty() || text.chars().count() > REMINDER {
+            return Err(format!(
+                "A reminder needs a text of 1 to {REMINDER} characters."
+            ));
+        }
+        let at = ahead(&at)?;
+        self.desktop.remind(at, &text)?;
+        Ok(when(at))
+    }
+
+    fn forget_reminder(&mut self, about: String) -> Result<String, String> {
+        self.may(Permission::ForgetReminder)?;
+        let (at, text) = self.desktop.forget_reminder(about.trim())?;
+        Ok(format!("{text}, {}", when(at)))
+    }
 }
 
 impl bindings::trice::verb::web::Host for Run {
@@ -492,6 +601,20 @@ mod tests {
             Ok(())
         }
 
+        fn remind(&self, at: Timestamp, text: &str) -> Result<(), String> {
+            self.note(format!("remind {} {text}", at.as_millisecond()));
+            Ok(())
+        }
+
+        fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String> {
+            self.note(format!("forget {about}"));
+            let in_an_hour = Timestamp::now().as_millisecond() + 3_600_000;
+            Ok((
+                Timestamp::from_millisecond(in_an_hour).unwrap(),
+                "call Anna".into(),
+            ))
+        }
+
         fn fetch(&self, url: &str) -> Result<String, String> {
             self.note(format!("fetch {url}"));
             self.pages
@@ -511,7 +634,17 @@ mod tests {
     fn the_builtin_verbs_load_with_their_contracts() {
         let (verbs, _) = builtin();
         let names: Vec<&str> = verbs.contracts().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["compose-mail", "open-app", "open-link", "weather"]);
+        assert_eq!(
+            names,
+            [
+                "compose-mail",
+                "forget-reminder",
+                "open-app",
+                "open-link",
+                "remind",
+                "weather"
+            ]
+        );
         for contract in verbs.contracts() {
             assert_eq!(contract.class, ActionClass::Reversible);
             assert_eq!(contract.input["type"], "object");
@@ -661,6 +794,12 @@ mod tests {
             fn compose_mail(&self, _: &str) -> Result<(), String> {
                 Err("no".into())
             }
+            fn remind(&self, _: Timestamp, _: &str) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn forget_reminder(&self, _: &str) -> Result<(Timestamp, String), String> {
+                Err("no".into())
+            }
         }
         let verbs = Verbs::builtin(Arc::new(Web)).unwrap();
         let started = Instant::now();
@@ -752,6 +891,61 @@ mod tests {
         let long = serde_json::json!({ "body": "word ".repeat(500) }).to_string();
         let refused = verbs.run("compose-mail", &long).unwrap_err();
         assert!(refused.starts_with("The mail is too long"), "{refused}");
+        assert!(desktop.asked().is_empty());
+    }
+
+    /// A moment `minutes` from now on the user's clock, as a model writes it.
+    fn local_in(minutes: i64) -> (i64, String) {
+        let at = Timestamp::now().as_millisecond() + minutes * 60_000;
+        let at = Timestamp::from_millisecond(at - at.rem_euclid(60_000)).unwrap();
+        let civil = at
+            .to_zoned_datetime(TimeZone::system())
+            .strftime("%Y-%m-%dT%H:%M");
+        (at.as_millisecond(), civil.to_string())
+    }
+
+    #[test]
+    fn a_reminder_is_kept_for_the_moment_the_user_named() {
+        let (verbs, desktop) = builtin();
+        let (at, civil) = local_in(90);
+        let input = serde_json::json!({ "at": civil, "text": " Call Anna\nabout lunch " });
+        let said = verbs.run("remind", &input.to_string()).unwrap();
+        assert!(said.starts_with("Reminder set for "), "{said}");
+        assert!(
+            said.ends_with(&format!("{}: Call Anna about lunch.", &civil[11..])),
+            "{said}"
+        );
+        assert_eq!(
+            desktop.asked(),
+            [format!("remind {at} Call Anna about lunch")]
+        );
+
+        let forgot = verbs.run("forget-reminder", r#"{"about":"Anna"}"#).unwrap();
+        assert!(
+            forgot.starts_with("Forgot the reminder: call Anna, "),
+            "{forgot}"
+        );
+        assert_eq!(
+            verbs.contract("remind").unwrap().inverse.as_deref(),
+            Some("forget-reminder")
+        );
+    }
+
+    #[test]
+    fn a_reminder_needs_a_moment_ahead_and_a_text() {
+        let (verbs, desktop) = builtin();
+        let remind = |at: &str, text: &str| {
+            let input = serde_json::json!({ "at": at, "text": text }).to_string();
+            verbs.run("remind", &input).unwrap_err()
+        };
+        let (_, past) = local_in(-5);
+        assert!(remind(&past, "x").contains("has passed"));
+        let (_, far) = local_in(400 * 24 * 60);
+        assert!(remind(&far, "x").contains("up to a year"));
+        assert!(remind("tomorrow at 9", "x").contains("is not a date and time"));
+        let (_, soon) = local_in(10);
+        assert!(remind(&soon, " \n ").contains("1 to 200 characters"));
+        assert!(remind(&soon, &"x".repeat(201)).contains("1 to 200 characters"));
         assert!(desktop.asked().is_empty());
     }
 

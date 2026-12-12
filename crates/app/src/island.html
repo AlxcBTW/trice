@@ -47,6 +47,9 @@
   .mark { display: flex; align-items: center; gap: 8px; font-weight: 500; }
   .mark svg { width: 16px; height: 16px; flex: none; }
   .mark.problem svg { color: var(--problem); }
+  /* A reminder stays until the next gesture, so it says only what and when. */
+  .reminder .label { max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+  .reminder time { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
 
   /* ---- The panel: ask, answer, act ---- */
   .panel {
@@ -134,6 +137,7 @@
   <svg data-mark="inserted" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>
   <svg data-mark="nothing" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 8h8"/></svg>
   <svg data-mark="failed" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75M8 11.1v.15"/></svg>
+  <svg data-mark="reminder" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 7a3.75 3.75 0 0 1 7.5 0c0 3 1.25 4.25 1.25 4.25H3S4.25 10 4.25 7z"/><path d="M6.75 13.5a1.4 1.4 0 0 0 2.5 0"/></svg>
   <svg data-mark="muted" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.75 7.5a4.25 4.25 0 0 0 8.5 0M8 11.75v2.25M2.75 2.75l10.5 10.5"/></svg>
 </template>
 
@@ -213,6 +217,20 @@ const island = {
           pill.classList.add("leaving");
           this.timer = setTimeout(() => { this.show({ kind: "hidden" }); send({ type: "faded" }); }, 170);
         }, PROBLEM.has(state.mark) ? PROBLEM_MS : OUTCOME_MS);
+        return;
+      }
+      case "reminder": {
+        this.meter = null;
+        const mark = document.createElement("span");
+        mark.className = "mark reminder";
+        const label = document.createElement("span");
+        label.className = "label";
+        label.textContent = state.text;
+        const at = document.createElement("time");
+        at.textContent = state.at;
+        mark.append(icon("reminder"), label, at);
+        this.pillWith(mark);
+        this.say(`Reminder: ${state.text}, ${state.at}`);
         return;
       }
       case "ask":
