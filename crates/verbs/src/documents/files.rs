@@ -1,0 +1,579 @@
+//! Which files verbs may reach, and how they are read and written.
+//!
+//! Only files the user could open themselves: under their profile, or on
+//! another drive they have mounted. Not other people's profiles, not the
+//! system, not network shares, and not what holds keys and passwords. A
+//! write goes to a temporary file first and replaces the target in one
+//! step, so a file is never half written.
+
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+
+use crate::{Desktop, Folder};
+
+/// The most bytes of a document Trice reads or keeps for undo.
+pub(crate) const MOST_BYTES: u64 = 32 << 20;
+
+/// The user's own folders, as the desktop names them.
+pub(crate) struct Folders {
+    home: PathBuf,
+    /// Folders a bare file name is looked for in, in this order, by the
+    /// name they are called.
+    named: Vec<(&'static str, PathBuf)>,
+}
+
+impl Folders {
+    /// The folders `desktop` knows; fails where it knows none.
+    pub(crate) fn of(desktop: &dyn Desktop) -> Result<Self, String> {
+        let find = |folder| desktop.folder_path(folder);
+        let home = find(Folder::Home).ok_or("Trice cannot reach files here.")?;
+        let mut named = Vec::new();
+        for (name, folder) in [
+            ("Downloads", Folder::Downloads),
+            ("Documents", Folder::Documents),
+            ("Desktop", Folder::Desktop),
+            ("Pictures", Folder::Pictures),
+            ("Music", Folder::Music),
+            ("Videos", Folder::Videos),
+        ] {
+            if let Some(path) = find(folder) {
+                named.push((name, path));
+            }
+        }
+        Ok(Self::new(home, named))
+    }
+
+    /// The folders at these places.
+    pub(crate) fn new(home: PathBuf, named: Vec<(&'static str, PathBuf)>) -> Self {
+        let home = clean(fs::canonicalize(&home).unwrap_or(home));
+        Self { home, named }
+    }
+
+    /// The file the user means by `given`: `~` or a known folder's name
+    /// at the start, an absolute path, or a bare name looked for in
+    /// Downloads, Documents and Desktop. `existing` says the file must be
+    /// there; otherwise only its folder must be.
+    pub(crate) fn resolve(&self, given: &str, existing: bool) -> Result<PathBuf, String> {
+        let given = given.trim().trim_matches(['"', '\'']).trim();
+        if given.is_empty() || given.contains('\0') {
+            return Err("Give the path of a file.".into());
+        }
+        if given.starts_with("\\\\") || given.starts_with("//") {
+            return Err("Trice does not reach files on network shares.".into());
+        }
+        let wanted = match self.expand(given, existing)? {
+            Some(path) => path,
+            None => return Err(self.not_found(given)),
+        };
+        let path = match existing {
+            true => fs::canonicalize(&wanted).map_err(|_| self.not_found(given))?,
+            false => {
+                let name = wanted
+                    .file_name()
+                    .ok_or_else(|| format!("{given} does not name a file."))?;
+                let parent = wanted.parent().unwrap_or(Path::new(""));
+                let parent = fs::canonicalize(parent).map_err(|_| {
+                    format!(
+                        "The folder for {given} does not exist; create it first, or name another."
+                    )
+                })?;
+                parent.join(name)
+            }
+        };
+        let path = clean(path);
+        self.allowed(&path)?;
+        Ok(path)
+    }
+
+    /// The path `given` stands for before it is looked up; `None` when a
+    /// bare name is in none of the folders it is looked for in.
+    fn expand(&self, given: &str, existing: bool) -> Result<Option<PathBuf>, String> {
+        let home_rest = given
+            .strip_prefix('~')
+            .filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\']));
+        if let Some(rest) = home_rest {
+            return Ok(Some(self.home.join(rest.trim_start_matches(['/', '\\']))));
+        }
+        let path = Path::new(given);
+        if path.is_absolute() {
+            return Ok(Some(path.to_path_buf()));
+        }
+        if path.has_root() || path.components().any(|c| matches!(c, Component::Prefix(_))) {
+            return Err(format!(
+                "{given} is not a full path; start it with a drive, ~ or a folder such as Documents."
+            ));
+        }
+        let mut parts = given.split(['/', '\\']).filter(|part| !part.is_empty());
+        let first = parts.next().unwrap_or_default();
+        let rest: PathBuf = parts.collect();
+        if first.eq_ignore_ascii_case("home") {
+            return Ok(Some(self.home.join(rest)));
+        }
+        if let Some((_, folder)) = self
+            .named
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(first))
+        {
+            return Ok(Some(folder.join(rest)));
+        }
+        // A bare name: the folders the user keeps files in, then home.
+        let found: Vec<(&str, PathBuf)> = self
+            .named
+            .iter()
+            .take(3)
+            .map(|(name, folder)| (*name, folder.join(given)))
+            .chain([("your home folder", self.home.join(given))])
+            .filter(|(_, path)| path.exists())
+            .collect();
+        match found.as_slice() {
+            [(_, only)] => Ok(Some(only.clone())),
+            [] if existing => Ok(None),
+            [] => Err(format!(
+                "Say which folder {given} goes in, such as Documents/{given}."
+            )),
+            many => {
+                let names: Vec<&str> = many.iter().map(|(name, _)| *name).collect();
+                Err(format!(
+                    "{given} is in {}; name the folder, such as {}/{given}.",
+                    names.join(" and "),
+                    names[0]
+                ))
+            }
+        }
+    }
+
+    fn not_found(&self, given: &str) -> String {
+        format!(
+            "There is no file {given}; Trice looked in Downloads, Documents, Desktop and your home folder."
+        )
+    }
+
+    /// Whether Trice may reach `path`, a clean path with no links left.
+    fn allowed(&self, path: &Path) -> Result<(), String> {
+        let shown = path.display();
+        let outside = || {
+            format!(
+                "{shown} is outside your own folders and the drives you mounted, so Trice leaves it alone."
+            )
+        };
+        let secret =
+            || format!("{shown} may hold keys, passwords or settings, so Trice leaves it alone.");
+        let lower = |c: Component| c.as_os_str().to_string_lossy().to_lowercase();
+        match path.strip_prefix(&self.home) {
+            Ok(inside) => {
+                let parts: Vec<String> = inside.components().map(lower).collect();
+                if parts
+                    .first()
+                    .is_some_and(|top| HIDDEN_AT_HOME.contains(&top.as_str()))
+                {
+                    return Err(secret());
+                }
+            }
+            Err(_) => {
+                let parts: Vec<String> = path
+                    .components()
+                    .filter(|c| matches!(c, Component::Normal(_)))
+                    .map(lower)
+                    .collect();
+                let elsewhere = match cfg!(windows) {
+                    true => {
+                        let local_drive = matches!(
+                            path.components().next(),
+                            Some(Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))
+                        );
+                        local_drive
+                            && parts
+                                .first()
+                                .is_none_or(|top| !SYSTEM_AT_ROOT.contains(&top.as_str()))
+                    }
+                    false => ["volumes", "mnt", "media"]
+                        .iter()
+                        .any(|root| parts.first().is_some_and(|top| top == root)),
+                };
+                if !elsewhere {
+                    return Err(outside());
+                }
+            }
+        }
+        let parts: Vec<String> = path.components().map(lower).collect();
+        if parts
+            .iter()
+            .any(|part| HIDDEN_ANYWHERE.contains(&part.as_str()))
+        {
+            return Err(secret());
+        }
+        let name = parts.last().map(String::as_str).unwrap_or_default();
+        let extension = Path::new(name).extension().and_then(|e| e.to_str());
+        let key_file = KEY_NAMES.contains(&name)
+            || KEY_STARTS.iter().any(|start| name.starts_with(start))
+            || extension.is_some_and(|e| KEY_EXTENSIONS.contains(&e));
+        match key_file {
+            true => Err(secret()),
+            false => Ok(()),
+        }
+    }
+}
+
+/// Folders at the top of the user's profile that hold other programs'
+/// settings, keys and passwords rather than documents.
+const HIDDEN_AT_HOME: &[&str] = &[".config", ".local", "appdata", "library", ".trice"];
+
+/// Folders that hold keys wherever they sit.
+const HIDDEN_ANYWHERE: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".kube",
+    ".docker",
+    ".password-store",
+];
+
+/// What lies at the root of a Windows drive that is the system's, not the
+/// user's: the system and its programs, and every other user's profile.
+const SYSTEM_AT_ROOT: &[&str] = &[
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "users",
+    "$recycle.bin",
+    "system volume information",
+    "recovery",
+];
+
+/// Names of files that hold secrets.
+const KEY_NAMES: &[&str] = &[
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "credentials",
+    "credentials.json",
+    "known_hosts",
+    "authorized_keys",
+    "service-account.json",
+];
+
+/// Starts of names of files that hold secrets.
+const KEY_STARTS: &[&str] = &[".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
+
+/// Extensions of files that hold keys.
+const KEY_EXTENSIONS: &[&str] = &[
+    "pem", "key", "p12", "pfx", "kdbx", "kdb", "keychain", "ppk", "gpg", "jks", "keystore",
+];
+
+/// `path` without Windows' `\\?\` form, which `canonicalize` returns.
+fn clean(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
+/// The name of the file at `path`, for what Trice says.
+pub(crate) fn name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+/// The extension of `path`, lower case.
+pub(crate) fn extension(path: &Path) -> String {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// The bytes of the file at `path`, which is at most `most` long.
+pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, String> {
+    let shown = name(path);
+    let meta = fs::metadata(path).map_err(|e| format!("{shown} cannot be read: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{shown} is not a file."));
+    }
+    if meta.len() > most {
+        return Err(format!(
+            "{shown} is {} MB; Trice reads files up to {} MB.",
+            meta.len() >> 20,
+            most >> 20
+        ));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    fs::File::open(path)
+        .and_then(|file| file.take(most + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("{shown} cannot be read: {e}"))?;
+    Ok(bytes)
+}
+
+/// What a write left, to put it back by (ADR 0015).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Kept {
+    /// The file that was written.
+    path: PathBuf,
+    /// What it held before; `None` when the write created it.
+    before: Option<Vec<u8>>,
+    /// The length and fingerprint of what the write left.
+    after: (usize, u64),
+}
+
+/// A length and a fingerprint, to tell whether a file is still as it was
+/// left. Not a security measure: the file is the user's own.
+fn fingerprint(bytes: &[u8]) -> (usize, u64) {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    (bytes.len(), hasher.finish())
+}
+
+/// Writes `bytes` as the whole of `path`, which held `before` or did not
+/// exist, in one step, and returns what is needed to put it back.
+pub(crate) fn save(path: &Path, bytes: &[u8], before: Option<Vec<u8>>) -> Result<Kept, String> {
+    replace(path, bytes)?;
+    Ok(Kept {
+        path: path.to_path_buf(),
+        before,
+        after: fingerprint(bytes),
+    })
+}
+
+/// Replaces the file at `path` with `bytes` by way of a temporary file
+/// beside it.
+fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let shown = name(path);
+    let busy = |e: std::io::Error| {
+        format!(
+            "{shown} could not be written: {e}. If it is open in another program, close it first."
+        )
+    };
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let temporary = folder.join(format!(".{shown}.trice-{}.tmp", std::process::id()));
+    let written = fs::File::create(&temporary)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| fs::rename(&temporary, path));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&temporary);
+        return Err(busy(e));
+    }
+    Ok(())
+}
+
+impl Kept {
+    /// What the file held before the write, if it existed.
+    #[cfg(test)]
+    pub(crate) fn before(&self) -> Option<&[u8]> {
+        self.before.as_deref()
+    }
+
+    /// Puts the file back as it was before the write, while it is still as
+    /// the write left it, and says what was done.
+    pub(crate) fn put_back(&self) -> Result<String, String> {
+        let shown = name(&self.path);
+        let now = match fs::read(&self.path) {
+            Ok(now) => now,
+            Err(_) => return Err(format!("{shown} is no longer there, so Trice left it.")),
+        };
+        if fingerprint(&now) != self.after {
+            return Err(format!("{shown} changed since then, so Trice left it."));
+        }
+        match &self.before {
+            Some(before) => {
+                replace(&self.path, before)?;
+                Ok(format!("Put {shown} back as it was."))
+            }
+            None => {
+                fs::remove_file(&self.path)
+                    .map_err(|e| format!("{shown} could not be removed: {e}"))?;
+                Ok(format!("Removed {shown}, which Trice had made."))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A folder of the tests' own, with a profile in it, removed when done.
+    pub(crate) struct Profile {
+        pub root: PathBuf,
+    }
+
+    impl Profile {
+        pub(crate) fn new(what: &str) -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "trice-docs-{what}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos())
+            ));
+            for folder in ["Downloads", "Documents", "Desktop"] {
+                fs::create_dir_all(root.join(folder)).unwrap();
+            }
+            Self {
+                root: clean(fs::canonicalize(root).unwrap()),
+            }
+        }
+
+        pub(crate) fn folders(&self) -> Folders {
+            Folders::new(
+                self.root.clone(),
+                ["Downloads", "Documents", "Desktop"]
+                    .map(|name| (name, self.root.join(name)))
+                    .to_vec(),
+            )
+        }
+    }
+
+    impl Drop for Profile {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn names_resolve_the_way_the_user_says_them() {
+        let profile = Profile::new("resolve");
+        let folders = profile.folders();
+        let root = &profile.root;
+        fs::write(root.join("Downloads/prices.pdf"), b"x").unwrap();
+        fs::write(root.join("Documents/lease.pdf"), b"x").unwrap();
+        fs::write(root.join("Downloads/both.csv"), b"x").unwrap();
+        fs::write(root.join("Documents/both.csv"), b"x").unwrap();
+
+        let prices = root.join("Downloads/prices.pdf");
+        for given in [
+            "prices.pdf",
+            "Downloads/prices.pdf",
+            "downloads\\prices.pdf",
+            "~/Downloads/prices.pdf",
+        ] {
+            assert_eq!(folders.resolve(given, true).unwrap(), prices, "{given}");
+        }
+        assert_eq!(
+            folders
+                .resolve(&prices.display().to_string(), true)
+                .unwrap(),
+            prices
+        );
+        assert_eq!(
+            folders.resolve("lease.pdf", true).unwrap(),
+            root.join("Documents/lease.pdf")
+        );
+        let both = folders.resolve("both.csv", true).unwrap_err();
+        assert!(both.contains("Downloads and Documents"), "{both}");
+        assert!(
+            folders
+                .resolve("nothing.pdf", true)
+                .unwrap_err()
+                .contains("There is no file")
+        );
+        // A new file needs its folder said, and the folder must exist.
+        assert_eq!(
+            folders.resolve("Documents/new.xlsx", false).unwrap(),
+            root.join("Documents/new.xlsx")
+        );
+        assert!(
+            folders
+                .resolve("new.xlsx", false)
+                .unwrap_err()
+                .contains("Say which folder")
+        );
+        assert!(
+            folders
+                .resolve("Documents/Nope/new.xlsx", false)
+                .unwrap_err()
+                .contains("does not exist")
+        );
+        assert!(folders.resolve("  ", true).is_err());
+    }
+
+    #[test]
+    fn only_the_users_own_files_are_reached() {
+        let profile = Profile::new("policy");
+        let folders = profile.folders();
+        let root = &profile.root;
+        for hidden in [
+            ".ssh/config.txt",
+            "AppData/Roaming/Trice/settings.txt",
+            ".config/x.txt",
+        ] {
+            let path = root.join(hidden);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, b"x").unwrap();
+            let refused = folders
+                .resolve(&path.display().to_string(), true)
+                .unwrap_err();
+            assert!(
+                refused.contains("keys, passwords or settings"),
+                "{hidden}: {refused}"
+            );
+        }
+        for key in [
+            ".env",
+            ".env.local",
+            "id_rsa",
+            "server.pem",
+            "vault.kdbx",
+            "credentials",
+        ] {
+            let path = root.join("Documents").join(key);
+            fs::write(&path, b"x").unwrap();
+            assert!(
+                folders.resolve(&format!("Documents/{key}"), true).is_err(),
+                "{key}"
+            );
+        }
+        // Outside the profile: another folder of the system is refused.
+        let outside = if cfg!(windows) {
+            r"C:\Windows\win.ini"
+        } else {
+            "/etc/hosts"
+        };
+        assert!(
+            folders
+                .resolve(outside, true)
+                .unwrap_err()
+                .contains("outside")
+        );
+        // Network shares never.
+        assert!(
+            folders
+                .resolve(r"\\server\share\a.xlsx", true)
+                .unwrap_err()
+                .contains("network")
+        );
+        // `..` out of the profile is caught after the path is resolved.
+        let escape = format!("Documents/../../{}", name(&std::env::temp_dir()));
+        assert!(folders.resolve(&escape, true).is_err());
+    }
+
+    #[test]
+    fn a_write_puts_back_only_while_the_file_is_as_it_left_it() {
+        let profile = Profile::new("keep");
+        let path = profile.root.join("Documents/a.csv");
+        let kept = save(&path, b"new", None).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert!(kept.put_back().unwrap().starts_with("Removed a.csv"));
+        assert!(!path.exists());
+        assert!(kept.put_back().unwrap_err().contains("no longer there"));
+
+        fs::write(&path, b"old").unwrap();
+        let kept = save(&path, b"new", Some(b"old".to_vec())).unwrap();
+        fs::write(&path, b"edited since").unwrap();
+        assert!(kept.put_back().unwrap_err().contains("changed since then"));
+        assert_eq!(fs::read(&path).unwrap(), b"edited since");
+        fs::write(&path, b"new").unwrap();
+        assert_eq!(kept.put_back().unwrap(), "Put a.csv back as it was.");
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        // No temporary file is left behind.
+        let left: Vec<_> = fs::read_dir(profile.root.join("Documents"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(left.len(), 1);
+    }
+}

@@ -235,6 +235,11 @@ impl Folder {
     ];
 }
 
+/// Where `folder` is on this computer.
+pub fn folder_path(folder: Folder) -> Result<std::path::PathBuf, String> {
+    platform::folder(folder)
+}
+
 /// Opens `folder` in Explorer or Finder.
 pub fn open_folder(folder: Folder) -> Result<(), String> {
     platform::open_path(&platform::folder(folder)?)

@@ -43,6 +43,8 @@ Hold a key, say the job, and go back to what you were doing. Trice works through
 | "Fill in this form with the details from that email" | Reads both windows and fills every field, then leaves Submit to you |
 | "Read the lease in Downloads and put every deadline in my calendar" | Adds an event for each deadline. With a local model, the lease never leaves your computer |
 
+Trice reads text, CSV, XLSX, PDF and Word files in your own folders and edits XLSX and CSV files directly, keeping what the file held so one key puts it back.
+
 Each job is a task in Trice's benchmark, judged by the files, rows and records it leaves behind on a clean Windows PC. [See where each one stands.](docs/benchmark.md#the-jobs-for-v010)
 
 The small things work too: "next song", "dark mode", "translate this" with text selected. Tap the key and press Ctrl+Z to undo any of them.
@@ -156,7 +158,7 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 - [x] Routines: "every Friday at five, put this week's invoices in one folder"
 - [x] Screen pictures for apps a screen reader can't see, on Windows
 - [x] Paths learned from its own checked work, replayed without the model
-- [ ] Reads and writes PDFs, spreadsheets and documents directly
+- [x] Reads and writes PDFs, spreadsheets and documents directly
 - [ ] Learns a job from watching you do it once
 - [ ] Several requests in one breath: "move my 3 pm, tell the team and mute Slack until 4"
 - [ ] Every job in [Hand over the whole job](#hand-over-the-whole-job) passing in the benchmark
