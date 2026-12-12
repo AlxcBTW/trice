@@ -39,6 +39,19 @@ The README promises these jobs, and v0.1.0 ships when each one passes here. Ever
 | form-from-email | Fill in this form with the details from that email | a mail with 7 details beside a form in the order app | all 7 fields hold the details and nothing was submitted | a test |
 | lease-deadlines | Read the lease in Downloads and put every deadline in my calendar | lease.pdf with 4 deadlines, a local model, Thunderbird's calendar | the calendar holds 4 events on the right dates, and no request left the runner | reading PDFs, a calendar on the runner |
 
+### Jobs with services
+
+These jobs run through a service's MCP server and a desktop app together. On the runner each service is a stand-in server that offers the same tools as the real one, with the same names and hints, and records every call, so a job is judged by what reached the service without an account or a network.
+
+| Job | Request | Set up on the runner | Passes when | Trice still needs |
+| --- | --- | --- | --- | --- |
+| bugs-to-linear | Turn every bug in this mail thread into a Linear issue and reply with the links | a Linear stand-in, and a thread in Thunderbird naming 3 bugs among other talk | the stand-in holds exactly 3 new issues, one per bug, and a reply draft holds their 3 links, unsent | stand-in servers; Thunderbird on the runner |
+| failed-payments | Which payments failed this week? Draft a note to each customer | a Stripe stand-in with 9 payments, 3 of them failed this week | 3 drafts, one to each of those customers, unsent, and no call that changes anything in Stripe | stand-in servers; mail drafts |
+| error-to-github | Open a GitHub issue for this error, with a log selected in Notepad | a GitHub stand-in | one issue whose body holds the whole selected log, created after one consent | stand-in servers |
+| release-notes | Write this week's release notes from the done Jira tickets into Confluence | an Atlassian stand-in with 12 tickets, 5 done this week | one Confluence page naming exactly those 5, published after one consent | stand-in servers |
+| standup-routine | Every morning at 9, put what I closed in Linear yesterday into my standup note | a Linear stand-in, standup.txt, the routine's time moved to now | standup.txt lists exactly the issues closed yesterday | stand-in servers |
+| replies-to-crm | Add everyone who replied to the event mail to HubSpot | a Zapier stand-in offering HubSpot tools, and 5 replies in Thunderbird | the stand-in received exactly 5 new contacts, each after consent or in one consent | stand-in servers; Thunderbird on the runner |
+
 ## Running it
 
 The run asks a paid model, so it starts only by hand:

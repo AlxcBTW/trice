@@ -43,6 +43,19 @@ Hold a key, say the job, and go back to what you were doing. Trice works through
 | "Fill in this form with the details from that email" | Reads both windows and fills every field, then leaves Submit to you |
 | "Read the lease in Downloads and put every deadline in my calendar" | Adds an event for each deadline. With a local model, the lease never leaves your computer |
 
+Add the services you use with `trice add`, and one job runs through your desktop apps and your services together:
+
+| You say | Trice |
+| --- | --- |
+| "Turn every bug in this mail thread into a Linear issue and reply with the links" | Opens one issue per bug in Linear, asks before each goes out, and writes the reply with the links in your mail app |
+| "Which payments failed this week? Draft a note to each customer" | Looks the payments up in Stripe without asking, since that only reads, and leaves one draft per customer in your mail app |
+| "Open a GitHub issue for this error", with the log selected | Files the issue with the log attached, once you have seen exactly what it will post |
+| "Write this week's release notes from the done Jira tickets into Confluence" | Collects the tickets, drafts the page and shows it to you before it publishes |
+| "Every morning at 9, put what I closed in Linear yesterday into my standup note" | Runs as a routine and has the note ready before your standup |
+| "Add everyone who replied to the event mail to HubSpot" | Reads the replies in your mail app and adds each person through Zapier's server, which reaches the apps you connected there |
+
+Linear, Stripe, GitHub, Atlassian and Zapier connect with an access token today. Services that need a browser sign-in, such as Notion and Slack, come with v0.1.0.
+
 Each job is a task in Trice's benchmark, judged by the files, rows and records it leaves behind on a clean Windows PC. [See where each one stands.](docs/benchmark.md#the-jobs-for-v010)
 
 The small things work too: "next song", "dark mode", "translate this" with text selected. Tap the key and press Ctrl+Z to undo any of them.
@@ -158,6 +171,8 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 - [x] Paths learned from its own checked work, replayed without the model
 - [ ] Reads and writes PDFs, spreadsheets and documents directly
 - [ ] Learns a job from watching you do it once
+- [ ] Browser sign-in for services that need it, such as Notion, Slack and Sentry
+- [ ] Services that run on your computer: local MCP servers, started and stopped by Trice
 - [ ] Several requests in one breath: "move my 3 pm, tell the team and mute Slack until 4"
 - [ ] Every job in [Hand over the whole job](#hand-over-the-whole-job) passing in the benchmark
 - [ ] One-line install for Mac and Windows
