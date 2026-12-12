@@ -51,6 +51,10 @@ struct Daily {
     temperature_2m_min: Vec<Option<f64>>,
     temperature_2m_max: Vec<Option<f64>>,
     precipitation_probability_max: Vec<Option<f64>>,
+    #[serde(default)]
+    sunrise: Vec<Option<String>>,
+    #[serde(default)]
+    sunset: Vec<Option<String>>,
 }
 
 struct Weather;
@@ -72,7 +76,8 @@ impl Guest for Weather {
         let forecast: Forecast = json(&web::fetch(&format!(
             "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}\
              &current=temperature_2m,weather_code,wind_speed_10m\
-             &daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max\
+             &daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max,\
+             sunrise,sunset\
              &timezone=auto&forecast_days={days}",
             at.latitude, at.longitude
         ))?)?;
@@ -82,7 +87,8 @@ impl Guest for Weather {
 
 /// The weather in plain sentences, dates as the model can count them:
 /// "Berlin, Germany at 2026-12-12 15:00: 4 °C, overcast, wind 12 km/h.
-/// 2026-12-12: 2 to 6 °C, slight rain, 60% chance of precipitation."
+/// 2026-12-12: 2 to 6 °C, slight rain, 60% chance of precipitation,
+/// sunrise 08:12, sunset 15:53."
 fn report(at: &Place, forecast: &Forecast) -> String {
     let mut place = at.name.clone();
     for part in [&at.admin1, &at.country].into_iter().flatten() {
@@ -113,6 +119,13 @@ fn report(at: &Place, forecast: &Forecast) -> String {
         }
         if let Some(chance) = value(&daily.precipitation_probability_max) {
             line.push_str(&format!(" {chance:.0}% chance of precipitation,"));
+        }
+        let clock = |times: &[Option<String>]| {
+            let at = times.get(i)?.as_deref()?;
+            Some(at.split_once('T').map_or(at, |(_, time)| time).to_owned())
+        };
+        if let (Some(rise), Some(set)) = (clock(&daily.sunrise), clock(&daily.sunset)) {
+            line.push_str(&format!(" sunrise {rise}, sunset {set},"));
         }
         if line.ends_with(',') {
             line.pop();

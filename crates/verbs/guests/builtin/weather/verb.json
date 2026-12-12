@@ -1,6 +1,6 @@
 {
   "name": "weather",
-  "does": "Looks up the weather now and the forecast for the coming days at a place. Use it when the user asks about the weather, temperature, rain, snow or wind somewhere. If they name no place and the context does not say which, ask them.",
+  "does": "Looks up the weather now and the forecast for the coming days at a place, with when the sun rises and sets. Use it when the user asks about the weather, temperature, rain, snow, wind, sunrise or sunset somewhere. If they name no place and the context does not say which, ask them.",
   "input": {
     "type": "object",
     "properties": {

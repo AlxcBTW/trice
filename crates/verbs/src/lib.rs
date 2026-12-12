@@ -1174,7 +1174,8 @@ mod tests {
         "current":{"time":"2026-12-12T15:00","interval":900,"temperature_2m":4.3,"weather_code":3,"wind_speed_10m":12.4},
         "daily":{"time":["2026-12-12","2026-12-13"],"weather_code":[61,71],
             "temperature_2m_min":[1.6,-0.4],"temperature_2m_max":[6.2,2.0],
-            "precipitation_probability_max":[60,null]}}"#;
+            "precipitation_probability_max":[60,null],
+            "sunrise":["2026-12-12T08:12","2026-12-13T08:13"],"sunset":["2026-12-12T15:53",null]}}"#;
 
     #[test]
     fn the_time_elsewhere_says_how_far_it_is_from_here() {
@@ -1406,7 +1407,8 @@ mod tests {
         assert_eq!(
             said,
             "Berlin, Germany at 2026-12-12 15:00: 4 °C, overcast, wind 12 km/h. \
-             2026-12-12: 2 to 6 °C, slight rain, 60% chance of precipitation. \
+             2026-12-12: 2 to 6 °C, slight rain, 60% chance of precipitation, \
+             sunrise 08:12, sunset 15:53. \
              2026-12-13: 0 to 2 °C, slight snowfall."
         );
         assert!(desktop.asked()[1].ends_with("&timezone=auto&forecast_days=2"));
