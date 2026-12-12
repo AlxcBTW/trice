@@ -45,6 +45,9 @@ pub struct Step {
 #[derive(Clone)]
 pub struct Plan {
     autonomy: Autonomy,
+    /// Verbs that ask at their effect even so: what they do shows in the
+    /// window only once they have run, and the steps after them need it.
+    at_once: &'static [&'static str],
     steps: Arc<Mutex<Vec<Step>>>,
 }
 
@@ -64,7 +67,18 @@ impl Plan {
     pub fn new(autonomy: Autonomy) -> Self {
         Self {
             autonomy,
+            at_once: &[],
             steps: Arc::default(),
+        }
+    }
+
+    /// An empty plan for a request on the command line, which works in apps
+    /// step by step: what clicks and keys do is seen in the window before the
+    /// next step, so they ask where they act, as in ADR 0029's weakest case.
+    pub fn for_apps(autonomy: Autonomy) -> Self {
+        Self {
+            at_once: &["click", "click-at", "press-keys", "do-steps"],
+            ..Self::new(autonomy)
         }
     }
 
@@ -84,6 +98,14 @@ impl Plan {
     /// question says `note`, where a value in `input` came from, if any.
     pub fn attempt(&self, verb: &str, input: &str, ask: &Ask, note: Option<&str>) -> Attempt {
         let at: Arc<Mutex<Option<usize>>> = Arc::default();
+        if self.at_once.contains(&verb) {
+            let (passed, note) = (Arc::clone(ask), note.map(str::to_owned));
+            return Attempt {
+                ask: Arc::new(move |consent: &Consent| passed(&noted(consent, note.as_deref()))),
+                at,
+                steps: Arc::clone(&self.steps),
+            };
+        }
         let (steps, mine, autonomy, passed) = (
             Arc::clone(&self.steps),
             Arc::clone(&at),
@@ -307,6 +329,24 @@ mod tests {
         let plan = Plan::new(Autonomy::Autopilot);
         let attempt = plan.attempt("run-command", "{}", &nobody(), None);
         assert!(!(attempt.ask())(&consent(
+            "Run this?",
+            ActionClass::Irreversible
+        )));
+        assert!(plan.waits());
+    }
+
+    #[test]
+    fn on_the_command_line_clicks_ask_where_they_act_and_commands_wait() {
+        let plan = Plan::for_apps(Autonomy::AskFirst);
+        let yes: Ask = Arc::new(|_| true);
+        let click = plan.attempt("click", "{}", &yes, None);
+        assert!((click.ask())(&consent(
+            "Click it?",
+            ActionClass::Irreversible
+        )));
+        assert!(!plan.waits() && click.waiting().is_none());
+        let command = plan.attempt("run-command", "{}", &nobody(), None);
+        assert!(!(command.ask())(&consent(
             "Run this?",
             ActionClass::Irreversible
         )));

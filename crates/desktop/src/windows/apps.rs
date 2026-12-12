@@ -25,9 +25,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_RESTORE, SetCursorPos,
-    SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, SetCursorPos, WS_EX_TOOLWINDOW,
 };
 
 use trice_core::{Control, Found, Kind, State};
@@ -85,7 +84,21 @@ pub(crate) fn find_window(app: &str) -> Option<WindowTarget> {
     crate::best_app(app, pairs).map(|i| WindowTarget(windows[i] as isize))
 }
 
-/// The windows a user can switch to, front first, without Trice's own.
+/// The app and title of each window a user can switch to, front first.
+pub(crate) fn open_windows() -> Vec<(String, String)> {
+    app_windows()
+        .into_iter()
+        .map(|window| {
+            let app = process_path(window)
+                .map(|path| app_name_from_path(&path))
+                .unwrap_or_default();
+            (app, window_title(window))
+        })
+        .collect()
+}
+
+/// The windows a user can switch to, front first, without Trice's own. A
+/// dialog its app owns counts: it is where the app waits for the user.
 fn app_windows() -> Vec<HWND> {
     unsafe extern "system" fn each(window: HWND, list: LPARAM) -> i32 {
         // SAFETY: `list` is the vector passed to EnumWindows below, alive
@@ -115,7 +128,6 @@ fn app_windows() -> Vec<HWND> {
                 let tool = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
                 pid != own
                     && IsWindowVisible(window) != 0
-                    && GetWindow(window, GW_OWNER).is_null()
                     && !tool
                     && cloaked == 0
                     && !window_title(window).is_empty()
@@ -502,16 +514,7 @@ pub(crate) fn bring_forward(window: &WindowTarget) -> bool {
 }
 
 fn bring_to_front(window: HWND) -> bool {
-    // SAFETY: every call accepts any window handle.
-    unsafe {
-        if IsWindow(window) == 0 {
-            return false;
-        }
-        if IsIconic(window) != 0 {
-            ShowWindow(window, SW_RESTORE);
-        }
-        SetForegroundWindow(window) != 0
-    }
+    super::front::bring_to_front(window)
 }
 
 /// A left click at `x`, `y` on the screen.
@@ -557,8 +560,8 @@ mod tests {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW,
         ES_AUTOHSCROLL, GetMessageW, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-        SW_SHOWNOACTIVATE, SetWindowTextW, TranslateMessage, WM_CLOSE, WM_DESTROY, WNDCLASSW,
-        WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED, WS_VISIBLE,
+        SW_SHOWNOACTIVATE, SetWindowTextW, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY,
+        WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED, WS_VISIBLE,
     };
 
     use super::*;

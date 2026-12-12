@@ -1,6 +1,6 @@
 {
   "name": "compose-mail",
-  "does": "Writes a mail as a draft in the user's mail app, with recipients, subject and text filled in, for the user to check and send. Use it when the user asks to write, draft or send an email. Put in only addresses the user gave or the context shows; otherwise leave the recipients out, and the user adds them.",
+  "does": "Writes a mail as a draft in the user's mail app, with recipients, subject and text filled in, for the user to check and send. It opens an unsaved compose window: to keep a draft, attach files and save it in that window yourself. Use it when the user asks to write, draft or send an email. Put in only addresses the user gave or the context shows; otherwise leave the recipients out, and the user adds them.",
   "input": {
     "type": "object",
     "properties": {

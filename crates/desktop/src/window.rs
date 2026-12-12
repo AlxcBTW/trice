@@ -115,6 +115,11 @@ pub struct Window {
     target: platform::WindowTarget,
 }
 
+/// The app and title of each window open on this computer, front first.
+pub fn open_windows() -> Vec<(String, String)> {
+    platform::open_windows()
+}
+
 impl Window {
     /// The front window of the app the user knows as `app`, such as
     /// "Spotify", waiting up to `patience` for one to appear, as right
