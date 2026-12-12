@@ -42,6 +42,16 @@ pub(crate) fn open_app(_: &str) -> Result<String, String> {
     Err("Opening apps is not supported on this system yet.".into())
 }
 
+pub(crate) const TRASH: &str = "trash";
+
+pub(crate) fn trash() -> Result<(u64, Option<u64>), String> {
+    Err("Emptying the trash is not supported on this system yet.".into())
+}
+
+pub(crate) fn empty_trash() -> Result<(), String> {
+    Err("Emptying the trash is not supported on this system yet.".into())
+}
+
 pub(crate) fn focus() -> Option<Focus> {
     None
 }

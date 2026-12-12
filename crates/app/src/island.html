@@ -49,9 +49,14 @@
   .mark.problem svg { color: var(--problem); }
   /* A reminder stays until the next gesture, so it says only what and when.
      Several that came due together stack, their words on one edge. */
-  .pill.list { height: auto; padding: 8px 16px; flex-direction: column; align-items: stretch; gap: 4px; }
+  .pill.reminding { height: auto; min-height: 36px; padding: 8px 16px; }
+  .pill.list { flex-direction: column; align-items: stretch; gap: 4px; }
   .reminder { min-height: 20px; }
-  .reminder .label { max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+  /* Nothing can be hovered to read the rest, so a long reminder wraps once before it is cut. */
+  .reminder .label {
+    max-width: 420px; white-space: normal; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
   .reminder time { margin-inline-start: auto; padding-inline-start: 4px; color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
   .reminder .gap { width: 16px; flex: none; }
   .reminder.more { color: var(--ink-2); font-weight: 400; }
@@ -88,6 +93,14 @@
   .answer .bars .bar { height: 14px; }
   /* Where the data in an answer came from: part of the answer, so on its edge and close under it. */
   .credit { margin: 2px 0 0; padding: 0 12px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
+  /* Consent: Trice's own words, what happens and what follows; the button repeats the act. */
+  .consent p { margin: 0; }
+  .consent .question { font-weight: 500; }
+  .consent .consequence { color: var(--ink-2); }
+  .choices { display: flex; gap: 12px; }
+  .choices button { padding: 0 12px; }
+  .choices[hidden] { display: none; }
+  button.quiet { background: var(--fill); color: var(--ink); }
   .problem-text { display: flex; gap: 10px; align-items: flex-start; }
   .problem-text svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--problem); }
   .problem-text p { margin: 0; }
@@ -130,8 +143,12 @@
     <div class="answer" id="answer"></div>
     <p class="credit" id="credit" hidden></p>
     <footer class="actions">
-      <span class="hint"><kbd>Esc</kbd> to close</span>
+      <span class="hint"><kbd>Esc</kbd> to <span id="escape">close</span></span>
       <button id="insert" hidden>Insert <kbd>↵</kbd></button>
+      <div class="choices" id="choices" hidden>
+        <button class="quiet" id="decline" aria-describedby="consent-text">Cancel</button>
+        <button id="consent" aria-describedby="consent-text"></button>
+      </div>
     </footer>
   </section>
 </div>
@@ -255,6 +272,7 @@ const island = {
           rows.push(more);
         }
         this.pillWith(...rows);
+        $("pill").classList.add("reminding");
         $("pill").classList.toggle("list", rows.length > 1);
         const said = due.map((reminder) => `${reminder.text}, ${reminder.at}`).join("; ");
         this.say(`${due.length > 1 ? "Reminders" : "Reminder"}: ${said}`);
@@ -312,6 +330,30 @@ const island = {
         this.offerInsert();
         if (state.done) this.say("Answer ready");
         return;
+      case "consent": {
+        this.panel();
+        this.meter = null;
+        $("ask-bars").hidden = true;
+        const box = document.createElement("div");
+        box.className = "consent";
+        box.id = "consent-text";
+        const question = document.createElement("p");
+        question.className = "question";
+        question.textContent = state.question;
+        const consequence = document.createElement("p");
+        consequence.className = "consequence";
+        consequence.textContent = state.consequence;
+        box.append(question, consequence);
+        this.setAnswer(box);
+        $("consent").textContent = state.act;
+        $("choices").hidden = false;
+        $("escape").textContent = "cancel";
+        // The least harmful choice has the keyboard, so an Enter meant for
+        // the question never says yes.
+        $("decline").focus();
+        this.say(`${state.question} ${state.consequence}`);
+        return;
+      }
       case "problem": {
         this.panel();
         this.meter = null;
@@ -351,7 +393,7 @@ const island = {
   pillWith(...content) {
     this.view = "pill";
     $("panel-stage").hidden = true;
-    $("pill").classList.remove("list");
+    $("pill").classList.remove("reminding", "list");
     $("pill").replaceChildren(...content);
     $("pill-stage").hidden = false;
   },
@@ -366,6 +408,8 @@ const island = {
     $("answer").replaceChildren(...(node ? [node] : []));
     $("answer").removeAttribute("aria-busy");
     $("credit").hidden = true;
+    $("choices").hidden = true;
+    $("escape").textContent = "close";
     $("panel").classList.remove("answered");
     this.ready = false;
     this.busy = false;
@@ -378,8 +422,10 @@ const island = {
   },
 
   /** Tells a screen reader what changed. The region stays in the page so it is announced reliably. */
+  /** The same words twice are announced twice: the region empties first. */
   say(text) {
-    $("status").textContent = text;
+    $("status").textContent = "";
+    setTimeout(() => { $("status").textContent = text; }, 50);
   },
 };
 window.island = island;
@@ -406,6 +452,15 @@ $("ask").addEventListener("input", () => {
   island.offerInsert();
 });
 $("insert").addEventListener("click", () => send({ type: "insert" }));
+
+function consent(given) {
+  $("choices").hidden = true;
+  $("escape").textContent = "close";
+  $("ask").focus();
+  send({ type: "consent", given });
+}
+$("decline").addEventListener("click", () => consent(false));
+$("consent").addEventListener("click", () => consent(true));
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.isComposing) send({ type: "dismiss" });
 });

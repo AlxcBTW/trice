@@ -4,6 +4,10 @@
 //!
 //! Each run gets a fresh instance with a budget of work and memory, so a
 //! verb keeps nothing between runs and cannot hang or exhaust the machine.
+//!
+//! An effect that cannot be undone asks the user first, in Trice's words
+//! and with what it will do in numbers, never in the verb's or the
+//! model's (ADR 0013).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -72,6 +76,12 @@ pub trait Desktop: Send + Sync {
     /// returns when it was due and its text.
     fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String>;
 
+    /// What the trash holds now.
+    fn trash(&self) -> Result<Trash, String>;
+
+    /// Empties the trash for good; the user has consented.
+    fn empty_trash(&self) -> Result<(), String>;
+
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
     fn fetch(&self, url: &str) -> Result<String, String> {
@@ -118,6 +128,65 @@ pub fn fetch(url: &str) -> Result<String, String> {
     }
 }
 
+/// What Trice asks the user, in its own words, before an effect that
+/// reaches beyond them or cannot be undone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Consent {
+    /// What will happen, as a question: "Empty the Recycle Bin?"
+    pub question: String,
+    /// What follows from it: "23 items (1.2 GB) will be deleted for good."
+    pub consequence: String,
+    /// The words on the button that gives consent: "Empty Recycle Bin".
+    pub act: String,
+}
+
+/// Asks the user for consent and says whether they gave it.
+pub type Ask = Arc<dyn Fn(&Consent) -> bool + Send + Sync>;
+
+/// What the trash holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Trash {
+    /// What this system calls it: "Recycle Bin", "Trash".
+    pub name: &'static str,
+    /// How many items it holds.
+    pub items: u64,
+    /// Their size, where the system says.
+    pub bytes: Option<u64>,
+}
+
+impl Trash {
+    /// "23 items (1.2 GB)", "1 item".
+    fn contents(&self) -> String {
+        let items = match self.items {
+            1 => "1 item".to_owned(),
+            n => format!("{n} items"),
+        };
+        match self.bytes {
+            Some(bytes) => format!("{items} ({})", size(bytes)),
+            None => items,
+        }
+    }
+}
+
+/// `bytes` as Windows and macOS show a size: "512 bytes", "4.0 KB",
+/// "23 MB", "1.2 GB".
+fn size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} bytes");
+    }
+    let mut amount = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while amount >= 1024.0 && unit < UNITS.len() - 1 {
+        amount /= 1024.0;
+        unit += 1;
+    }
+    match amount < 10.0 {
+        true => format!("{amount:.1} {}", UNITS[unit]),
+        false => format!("{amount:.0} {}", UNITS[unit]),
+    }
+}
+
 /// One thing a verb may ask of Trice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -134,6 +203,8 @@ pub enum Permission {
     ForgetReminder,
     /// Get a page from one of the hosts the contract names.
     Fetch,
+    /// Empty the trash, with the user's consent.
+    EmptyTrash,
 }
 
 impl Permission {
@@ -145,6 +216,15 @@ impl Permission {
             Self::Remind => "set reminders",
             Self::ForgetReminder => "forget reminders",
             Self::Fetch => "fetch from the web",
+            Self::EmptyTrash => "empty the trash",
+        }
+    }
+
+    /// How far the farthest effect it allows reaches.
+    fn class(self) -> ActionClass {
+        match self {
+            Self::EmptyTrash => ActionClass::Irreversible,
+            _ => ActionClass::Reversible,
         }
     }
 
@@ -156,7 +236,8 @@ impl Permission {
             | Self::OpenApp
             | Self::ComposeMail
             | Self::Remind
-            | Self::ForgetReminder => true,
+            | Self::ForgetReminder
+            | Self::EmptyTrash => true,
             Self::Fetch => false,
         }
     }
@@ -202,6 +283,13 @@ impl Contract {
         if !valid_name(name) {
             return Some(format!("{name:?} is not a verb name"));
         }
+        if let Some(farther) = self.permissions.iter().find(|p| p.class() > self.class) {
+            return Some(format!(
+                "verb {name} may {}, so its class must be {:?}",
+                farther.what(),
+                farther.class()
+            ));
+        }
         let fetches = self.permissions.contains(&Permission::Fetch);
         if fetches == self.hosts.is_empty() {
             return Some(format!(
@@ -230,6 +318,7 @@ struct Verb {
 /// What one run of a verb holds.
 struct Run {
     desktop: Arc<dyn Desktop>,
+    ask: Ask,
     permissions: Vec<Permission>,
     hosts: Vec<String>,
     limits: StoreLimits,
@@ -310,6 +399,13 @@ impl Verbs {
     /// describes. The answer is what the verb says it did; the error says
     /// why it did nothing or stopped, in words the model can act on.
     pub fn run(&self, name: &str, input: &str) -> Result<String, String> {
+        self.run_asking(name, input, Arc::new(|_| false))
+    }
+
+    /// Runs the verb called `name` as `run` does, asking the user with
+    /// `ask` before an effect that needs their consent. Without it, such
+    /// an effect does not happen.
+    pub fn run_asking(&self, name: &str, input: &str, ask: Ask) -> Result<String, String> {
         let verb = self
             .verbs
             .iter()
@@ -320,6 +416,7 @@ impl Verbs {
 
         let run = Run {
             desktop: Arc::clone(&self.desktop),
+            ask,
             permissions: verb.contract.permissions.clone(),
             hosts: verb.contract.hosts.clone(),
             limits: StoreLimitsBuilder::new()
@@ -558,6 +655,28 @@ impl bindings::trice::verb::desktop::Host for Run {
         let (at, text) = self.desktop.forget_reminder(about.trim())?;
         Ok(format!("{text}, {}", when(at)))
     }
+
+    fn empty_trash(&mut self) -> Result<String, String> {
+        self.may(Permission::EmptyTrash)?;
+        let trash = self.desktop.trash()?;
+        let name = trash.name;
+        if trash.items == 0 {
+            return Ok(format!("The {name} is already empty."));
+        }
+        let contents = trash.contents();
+        let consent = Consent {
+            question: format!("Empty the {name}?"),
+            consequence: format!("{contents} will be deleted for good."),
+            act: format!("Empty {name}"),
+        };
+        if !(self.ask)(&consent) {
+            return Err(format!(
+                "The user chose not to empty the {name}, so nothing was deleted."
+            ));
+        }
+        self.desktop.empty_trash()?;
+        Ok(format!("Emptied the {name}: {contents} deleted for good."))
+    }
 }
 
 impl bindings::trice::verb::web::Host for Run {
@@ -622,6 +741,19 @@ mod tests {
             Ok(())
         }
 
+        fn trash(&self) -> Result<Trash, String> {
+            Ok(Trash {
+                name: "Recycle Bin",
+                items: 23,
+                bytes: Some(1_288_490_189),
+            })
+        }
+
+        fn empty_trash(&self) -> Result<(), String> {
+            self.note("empty trash".into());
+            Ok(())
+        }
+
         fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String> {
             self.note(format!("forget {about}"));
             let in_an_hour = Timestamp::now().as_millisecond() + 3_600_000;
@@ -654,6 +786,7 @@ mod tests {
             names,
             [
                 "compose-mail",
+                "empty-trash",
                 "forget-reminder",
                 "open-app",
                 "open-link",
@@ -662,9 +795,10 @@ mod tests {
             ]
         );
         for contract in verbs.contracts() {
-            assert_eq!(contract.class, ActionClass::Reversible);
+            let irreversible = contract.name == "empty-trash";
+            assert_eq!(contract.class == ActionClass::Irreversible, irreversible);
             assert_eq!(contract.input["type"], "object");
-            assert!(contract.does.contains("Use it when"));
+            assert!(contract.does.contains("Use it "));
         }
         let open_link = verbs.contract("open-link").unwrap();
         assert_eq!(open_link.permissions, [Permission::OpenLink]);
@@ -794,6 +928,23 @@ mod tests {
         assert!(contract(r#"["fetch"]"#, r#"["*.example.com"]"#).is_some());
     }
 
+    #[test]
+    fn a_verb_is_as_grave_as_the_gravest_thing_it_may_do() {
+        let contract = |class: &str| {
+            serde_json::from_str::<Contract>(&format!(
+                r#"{{"name":"v","does":"","input":{{}},"class":"{class}","permissions":["open-link","empty-trash"]}}"#
+            ))
+            .unwrap()
+            .fault()
+        };
+        assert_eq!(
+            contract("reversible").as_deref(),
+            Some("verb v may empty the trash, so its class must be Irreversible")
+        );
+        assert!(contract("shared").is_some());
+        assert_eq!(contract("irreversible"), None);
+    }
+
     /// Fetches the real weather once:
     /// `cargo test -p trice-verbs -- --ignored --nocapture weather_from`.
     #[test]
@@ -814,6 +965,12 @@ mod tests {
                 Err("no".into())
             }
             fn forget_reminder(&self, _: &str) -> Result<(Timestamp, String), String> {
+                Err("no".into())
+            }
+            fn trash(&self) -> Result<Trash, String> {
+                Err("no".into())
+            }
+            fn empty_trash(&self) -> Result<(), String> {
                 Err("no".into())
             }
         }
@@ -945,6 +1102,58 @@ mod tests {
             verbs.contract("remind").unwrap().inverse.as_deref(),
             Some("forget-reminder")
         );
+    }
+
+    #[test]
+    fn the_trash_is_emptied_only_with_the_users_yes() {
+        let (verbs, desktop) = builtin();
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let answer = |yes: bool| -> Ask {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |consent: &Consent| {
+                asked.lock().unwrap().push(consent.clone());
+                yes
+            })
+        };
+
+        let no = verbs
+            .run_asking("empty-trash", "{}", answer(false))
+            .unwrap_err();
+        assert_eq!(
+            no,
+            "The user chose not to empty the Recycle Bin, so nothing was deleted."
+        );
+        // Without anyone to ask, nothing is deleted either.
+        assert!(verbs.run("empty-trash", "{}").is_err());
+        assert!(!desktop.asked().contains(&"empty trash".to_owned()));
+
+        let yes = verbs.run_asking("empty-trash", "{}", answer(true)).unwrap();
+        assert_eq!(
+            yes,
+            "Emptied the Recycle Bin: 23 items (1.2 GB) deleted for good."
+        );
+        assert!(desktop.asked().contains(&"empty trash".to_owned()));
+        let consent = asked.lock().unwrap()[0].clone();
+        assert_eq!(
+            consent,
+            Consent {
+                question: "Empty the Recycle Bin?".into(),
+                consequence: "23 items (1.2 GB) will be deleted for good.".into(),
+                act: "Empty Recycle Bin".into(),
+            }
+        );
+        assert_eq!(
+            verbs.contract("empty-trash").unwrap().class,
+            ActionClass::Irreversible
+        );
+    }
+
+    #[test]
+    fn sizes_read_as_the_system_shows_them() {
+        assert_eq!(size(512), "512 bytes");
+        assert_eq!(size(4096), "4.0 KB");
+        assert_eq!(size(23 << 20), "23 MB");
+        assert_eq!(size(1_288_490_189), "1.2 GB");
     }
 
     #[test]

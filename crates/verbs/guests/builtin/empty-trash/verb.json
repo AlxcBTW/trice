@@ -1,0 +1,11 @@
+{
+  "name": "empty-trash",
+  "does": "Empties the trash (the Recycle Bin on Windows) for good. Trice first tells the user how much will be deleted and asks; it happens only if they say yes. Use it only when the user asks to empty the trash or the Recycle Bin.",
+  "input": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "class": "irreversible",
+  "permissions": ["empty-trash"]
+}

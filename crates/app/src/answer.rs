@@ -6,15 +6,16 @@
 //! and/or `OPENAI_BASE_URL`, and `TRICE_MODEL` to pick a model.
 //!
 //! The model may run verbs to do what was asked. Each call passes the gate
-//! of the verb's action class first, and its result goes back to the model,
-//! which may act again or answer.
+//! of the verb's action class first, an effect that needs the user's
+//! consent asks for it as it happens, and the result goes back to the
+//! model, which may act again or answer.
 
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use trice_core::{Action, ActionClass, Gate, Origin, gate};
-use trice_verbs::Verbs;
+use trice_verbs::{Ask, Verbs};
 
 use crate::{Paths, settings};
 
@@ -135,10 +136,11 @@ impl Provider {
         &self,
         question: &Question,
         verbs: Option<&Verbs>,
+        ask: &Ask,
         on_text: impl FnMut(&str),
     ) -> Reply {
         let mut actions = Vec::new();
-        let text = self.converse(question, verbs, on_text, &mut actions);
+        let text = self.converse(question, verbs, ask, on_text, &mut actions);
         Reply { text, actions }
     }
 
@@ -146,6 +148,7 @@ impl Provider {
         &self,
         question: &Question,
         verbs: Option<&Verbs>,
+        ask: &Ask,
         mut on_text: impl FnMut(&str),
         actions: &mut Vec<Action>,
     ) -> Result<String, String> {
@@ -197,7 +200,7 @@ impl Provider {
             }
             let mut results = Vec::with_capacity(turn.calls.len());
             for call in &turn.calls {
-                let action = act(verbs, call);
+                let action = act(verbs, call, ask);
                 results.push(self.result(call, &action));
                 actions.push(action);
             }
@@ -351,14 +354,15 @@ enum Failure {
     Broken(String),
 }
 
-/// Runs one verb the model called, if its action class lets it run
-/// without asking. The user asked in the panel, so the intent is direct.
-fn act(verbs: &Verbs, call: &Call) -> Action {
+/// Runs one verb the model called, if its action class lets it run, with
+/// `ask` to ask the user before an effect that needs their consent. The
+/// user asked in the panel, so the intent is direct.
+fn act(verbs: &Verbs, call: &Call, ask: &Ask) -> Action {
     let ran = match verbs.contract(&call.name) {
         None => Err(format!("There is no verb called {}.", call.name)),
         Some(contract) => match refusal(contract.class) {
             Some(why) => Err(why),
-            None => verbs.run(&call.name, &call.input),
+            None => verbs.run_asking(&call.name, &call.input, std::sync::Arc::clone(ask)),
         },
     };
     let (report, done) = match ran {
@@ -373,16 +377,13 @@ fn act(verbs: &Verbs, call: &Call) -> Action {
     }
 }
 
-/// Why a verb of `class` may not run, if it may not. Trice cannot ask the
-/// user yet, so only verbs whose gate needs no consent run.
+/// Why a verb of `class` may not run, if it may not. What needs consent
+/// runs, and asks for it at the effect, in Trice's words (ADR 0013); only
+/// what has to be said in full may not run.
 fn refusal(class: ActionClass) -> Option<String> {
     match gate(class, Origin::Direct) {
-        Gate::Run => None,
-        Gate::Confirm | Gate::ConfirmExplicitly | Gate::SayInFull => Some(
-            "This needs the user's consent, which Trice cannot ask for yet. Tell the user to do \
-             it themselves."
-                .into(),
-        ),
+        Gate::Run | Gate::Confirm | Gate::ConfirmExplicitly => None,
+        Gate::SayInFull => Some("The user has to ask for this in full words.".into()),
     }
 }
 
@@ -936,6 +937,23 @@ mod tests {
         fn forget_reminder(&self, about: &str) -> Result<(jiff::Timestamp, String), String> {
             Err(format!("No waiting reminder is about {about}."))
         }
+
+        fn trash(&self) -> Result<trice_verbs::Trash, String> {
+            Ok(trice_verbs::Trash {
+                name: "Recycle Bin",
+                items: 3,
+                bytes: None,
+            })
+        }
+
+        fn empty_trash(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// Asks no one, so nothing that needs consent happens.
+    fn nobody() -> Ask {
+        std::sync::Arc::new(|_| false)
     }
 
     fn verbs() -> Verbs {
@@ -975,15 +993,49 @@ mod tests {
         let opened = act(
             &verbs,
             &call("open-link", r#"{"url":"https://example.com/x"}"#),
+            &nobody(),
         );
         assert!(opened.done, "{}", opened.report);
         assert_eq!(opened.report, "Opened example.com.");
-        let missing = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#));
+        let missing = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#), &nobody());
         assert_eq!(
             (missing.done, missing.report.as_str()),
             (false, "No app called Nope is installed.")
         );
-        assert!(!act(&verbs, &call("format-disk", "{}")).done);
+        assert!(!act(&verbs, &call("format-disk", "{}"), &nobody()).done);
+    }
+
+    #[test]
+    fn what_cannot_be_undone_happens_only_with_the_users_yes() {
+        let verbs = verbs();
+        let empty = Call {
+            id: "1".into(),
+            name: "empty-trash".into(),
+            input: "{}".into(),
+        };
+        let declined = act(&verbs, &empty, &nobody());
+        assert_eq!(
+            (declined.done, declined.report.as_str()),
+            (
+                false,
+                "The user chose not to empty the Recycle Bin, so nothing was deleted."
+            )
+        );
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let heard = std::sync::Arc::clone(&asked);
+        let yes: Ask = std::sync::Arc::new(move |consent| {
+            *heard.lock().unwrap() = format!("{} {}", consent.question, consent.consequence);
+            true
+        });
+        let emptied = act(&verbs, &empty, &yes);
+        assert_eq!(
+            (emptied.done, emptied.report.as_str()),
+            (true, "Emptied the Recycle Bin: 3 items deleted for good.")
+        );
+        assert_eq!(
+            *asked.lock().unwrap(),
+            "Empty the Recycle Bin? 3 items will be deleted for good."
+        );
     }
 
     /// A model service on this machine that answers each request with the
@@ -1054,7 +1106,7 @@ mod tests {
         let (provider, sent) = stand_in(vec![(200, stream(&[call])), (200, stream(&[said]))]);
         let verbs = verbs();
         let mut shown = Vec::new();
-        let reply = provider.answer(&QUESTION, Some(&verbs), |so_far| {
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |so_far| {
             shown.push(so_far.to_owned())
         });
         assert_eq!(reply.text.unwrap(), "Opened it.");
@@ -1064,7 +1116,10 @@ mod tests {
         assert!(reply.actions[0].done);
 
         let first: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
-        assert_eq!(first["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(
+            first["tools"].as_array().unwrap().len(),
+            verbs.contracts().count()
+        );
         let second: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
         let messages = second["messages"].as_array().unwrap();
         assert_eq!(messages[2]["tool_calls"][0]["id"], "call_1");
@@ -1080,7 +1135,7 @@ mod tests {
         let overloaded = r#"{"error":{"message":"Overloaded"}}"#;
         let (provider, _sent) = stand_in(vec![(200, stream(&[call])), (529, overloaded.into())]);
         let verbs = verbs();
-        let reply = provider.answer(&QUESTION, Some(&verbs), |_| {});
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
         assert!(reply.text.unwrap_err().contains("Overloaded"));
         assert!(reply.actions[0].done);
     }
@@ -1091,7 +1146,7 @@ mod tests {
         let replies = vec![(200, stream(&[call])); TURNS];
         let (provider, sent) = stand_in(replies);
         let verbs = verbs();
-        let reply = provider.answer(&QUESTION, Some(&verbs), |_| {});
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
         assert_eq!(
             reply.text.unwrap_err(),
             "the model still wanted to act after 4 turns"
@@ -1104,7 +1159,7 @@ mod tests {
     fn a_stream_without_its_end_is_no_answer() {
         let said = json!({"choices": [{"delta": {"content": "Half an ans"}}]});
         let (provider, _sent) = stand_in(vec![(200, format!("data: {said}\n\n"))]);
-        let reply = provider.answer(&QUESTION, None, |_| {});
+        let reply = provider.answer(&QUESTION, None, &nobody(), |_| {});
         assert_eq!(reply.text.unwrap_err(), "the answer broke off");
     }
 
@@ -1136,7 +1191,7 @@ mod tests {
         let said = json!({"choices": [{"delta": {"content": "Here is how."}}]});
         let (provider, sent) = stand_in(vec![(400, refused.into()), (200, stream(&[said]))]);
         let verbs = verbs();
-        let reply = provider.answer(&QUESTION, Some(&verbs), |_| {});
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
         assert_eq!(reply.text.unwrap(), "Here is how.");
         assert!(reply.actions.is_empty());
         let first: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
@@ -1145,10 +1200,10 @@ mod tests {
     }
 
     #[test]
-    fn only_verbs_that_need_no_consent_run() {
+    fn what_the_user_asks_for_directly_may_run() {
         assert_eq!(refusal(ActionClass::Reversible), None);
-        assert!(refusal(ActionClass::Shared).is_some());
-        assert!(refusal(ActionClass::Irreversible).is_some());
+        assert_eq!(refusal(ActionClass::Shared), None);
+        assert_eq!(refusal(ActionClass::Irreversible), None);
     }
 
     #[test]

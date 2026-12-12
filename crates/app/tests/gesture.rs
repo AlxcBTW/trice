@@ -7,7 +7,8 @@
 //! panel, and the answer, streamed by a stand-in model service, goes into
 //! Notepad on Enter. Acting: ask for a page, and the stand-in model calls
 //! the verb that opens it, so the browser comes to fetch it; ask to be
-//! reminded, and the reminder comes back seconds later.
+//! reminded, and the reminder comes back seconds later. Consent: ask to
+//! empty the Recycle Bin, say no, then yes, and only the yes empties it.
 //!
 //! They press keys and take the foreground, and the last one ends the
 //! browsers, so they run only where `TRICE_E2E_WAV` names the sentence: on
@@ -303,6 +304,123 @@ fn a_reminder_comes_back_when_it_is_due() {
     assert_eq!(episode.actions[0].verb, "remind");
     assert!(episode.actions[0].done);
     drop((trice, notepad));
+}
+
+#[test]
+#[ignore = "presses keys on the desktop and empties its Recycle Bin; CI runs it with TRICE_E2E_WAV set"]
+fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    let recycled = std::env::temp_dir().join("trice-recycled.txt");
+    std::fs::write(&recycled, "recycled by the test").unwrap();
+    powershell(&format!(
+        "Add-Type -AssemblyName Microsoft.VisualBasic; \
+         [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('{}', 'OnlyErrorDialogs', 'SendToRecycleBin')",
+        recycled.display()
+    ));
+    assert_ne!(recycle_bin(), 0, "the file never reached the Recycle Bin");
+
+    // The model asks to empty it twice; the user says no, then yes.
+    fn empty(id: &str) -> Vec<Value> {
+        vec![
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": "empty-trash", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]}),
+        ]
+    }
+    let (address, requests) = model_service(|_, turn| match turn {
+        0 => empty("call_1"),
+        1 => vec![said_piece("I left it as it is.")],
+        2 => empty("call_2"),
+        _ => vec![said_piece("Emptied it.")],
+    });
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    keys.text("Empty my recycle bin").unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+
+    // Cancel has the keyboard, so Enter says no.
+    said(
+        &lines,
+        &["asks: Empty the Recycle Bin?"],
+        Duration::from_secs(30),
+    );
+    thread::sleep(Duration::from_millis(300));
+    keys.key(Key::Return, Direction::Click).unwrap();
+    said(&lines, &["consent refused"], Duration::from_secs(10));
+    let _first = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the model was asked");
+    let declined = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the no came back");
+    assert!(
+        declined.contains("chose not to empty the Recycle Bin"),
+        "{declined}"
+    );
+    assert_ne!(recycle_bin(), 0, "a no emptied the Recycle Bin");
+
+    // Asked again, the user moves to the button that empties it.
+    thread::sleep(Duration::from_millis(500));
+    keys.key(Key::Control, Direction::Press).unwrap();
+    keys.key(Key::Unicode('a'), Direction::Click).unwrap();
+    keys.key(Key::Control, Direction::Release).unwrap();
+    keys.text("Empty it after all").unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+    said(
+        &lines,
+        &["asks: Empty the Recycle Bin?"],
+        Duration::from_secs(30),
+    );
+    thread::sleep(Duration::from_millis(300));
+    keys.key(Key::Tab, Direction::Click).unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+    said(&lines, &["consent given"], Duration::from_secs(10));
+    let _again = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the model was asked again");
+    let emptied = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the yes came back");
+    assert!(emptied.contains("Emptied the Recycle Bin: "), "{emptied}");
+    assert_eq!(recycle_bin(), 0);
+
+    let episode = last(|e| e.outcome == Outcome::Acted).expect("the action was logged");
+    assert_eq!(episode.text, "Empty it after all");
+    assert_eq!(episode.actions.len(), 1);
+    assert_eq!(episode.actions[0].verb, "empty-trash");
+    assert!(episode.actions[0].done);
+    drop((trice, notepad));
+}
+
+/// Runs `script` in PowerShell and returns what it printed.
+fn powershell(script: &str) -> String {
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .expect("PowerShell runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// How many items the Recycle Bin holds, as Explorer counts them.
+fn recycle_bin() -> usize {
+    let count = powershell("(New-Object -ComObject Shell.Application).NameSpace(10).Items().Count");
+    count.trim().parse().expect("a count")
 }
 
 /// The sentence to replay, or `None` on a desktop someone works at.

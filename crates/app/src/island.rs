@@ -54,6 +54,14 @@ pub enum View<'a> {
     /// Reminders that came due, each with when it was for. They stay until
     /// the next gesture.
     Reminders { due: &'a [Due] },
+    /// Trice asks before an effect that cannot be undone or reaches other
+    /// people, in its own words: what will happen, what follows from it,
+    /// and the words on the button that lets it happen.
+    Consent {
+        question: &'a str,
+        consequence: &'a str,
+        act: &'a str,
+    },
     /// Something the user has to act on, with how to fix it. `fix` is
     /// trusted markup written by Trice, never by a model.
     Problem { text: &'a str, fix: &'a str },
@@ -91,6 +99,8 @@ pub enum Message {
     Faded,
     /// The page has loaded and can show things.
     Ready,
+    /// The user said yes or no to what Trice asked consent for.
+    Consent { given: bool },
     /// What is shown changed height, in logical pixels.
     Size { height: f64 },
 }

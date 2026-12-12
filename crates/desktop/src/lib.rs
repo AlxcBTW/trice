@@ -161,6 +161,22 @@ pub fn open_app(name: &str) -> Result<String, String> {
     platform::open_app(name)
 }
 
+/// What this system calls its trash: "Recycle Bin" on Windows, "Trash" on
+/// macOS.
+pub const TRASH: &str = platform::TRASH;
+
+/// How many items the trash holds and, where the system says, their size
+/// in bytes.
+pub fn trash() -> Result<(u64, Option<u64>), String> {
+    platform::trash()
+}
+
+/// Empties the trash for good, without asking: the caller has asked the
+/// user.
+pub fn empty_trash() -> Result<(), String> {
+    platform::empty_trash()
+}
+
 /// Which of the installed `apps`, each a name and the system's id for it,
 /// the user means by `name`: the app called exactly that, else the shortest
 /// name that holds it as whole words, so "chrome" finds "Google Chrome" and
@@ -286,6 +302,18 @@ mod tests {
         assert_eq!(app_name_from_path("Code.exe"), "Code");
         assert_eq!(app_name_from_path(".hidden"), ".hidden");
         assert_eq!(app_name_from_path(""), "");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_recycle_bin_says_what_it_holds() {
+        // Only counts; nothing is deleted.
+        let (items, bytes) = std::thread::spawn(trash).join().unwrap().unwrap();
+        assert_eq!(
+            items == 0,
+            bytes == Some(0),
+            "{items} items, {bytes:?} bytes"
+        );
     }
 
     #[test]

@@ -20,7 +20,7 @@ use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::{Action, Conventions, Episode, Log, Outcome, Reaction};
 use trice_desktop::Focus;
-use trice_verbs::{Contract, Verbs};
+use trice_verbs::{Ask, Consent, Contract, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
@@ -217,6 +217,13 @@ enum Event {
         question: String,
         actions: Vec<Action>,
     },
+    /// The panel's question number `generation` led to an effect that
+    /// needs the user's consent; `reply` carries their answer to it.
+    Asked {
+        generation: u64,
+        consent: Consent,
+        reply: mpsc::Sender<bool>,
+    },
     /// A reminder came due.
     Reminded(Reminder),
     /// What the user did with the text of the episode that started at
@@ -271,6 +278,9 @@ struct Panel {
     answer: Option<String>,
     /// What verbs looked up for the answer.
     actions: Vec<Action>,
+    /// Where the user's answer goes while Trice asks for consent. Dropping
+    /// it, as closing the panel does, says no.
+    consent: Option<mpsc::Sender<bool>>,
 }
 
 /// How a gesture without text ended, for the log and for the Island.
@@ -331,6 +341,11 @@ impl Gesture {
                 actions,
             } => self.acted(generation, &timing, question, actions),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
+            Event::Asked {
+                generation,
+                consent,
+                reply,
+            } => self.asked(generation, &consent, reply),
             Event::Reminded(reminder) => self.reminded(reminder),
             Event::Learned {
                 generation,
@@ -519,6 +534,7 @@ impl Gesture {
             }
             Message::Faded => {}
             Message::Ready => self.island.loaded(),
+            Message::Consent { given } => self.consented(given),
             Message::Size { height } => self.island.fit(height),
         }
     }
@@ -537,6 +553,7 @@ impl Gesture {
             question: String::new(),
             answer: None,
             actions: Vec::new(),
+            consent: None,
         });
         self.island.ask(&app);
     }
@@ -549,6 +566,34 @@ impl Gesture {
         if let Some(focus) = &panel.focus {
             focus.restore();
         }
+    }
+
+    /// Asks the user for consent in the panel, if the question it is for
+    /// is still the panel's; otherwise the answer is no.
+    fn asked(&mut self, generation: u64, consent: &Consent, reply: mpsc::Sender<bool>) {
+        let Some(panel) = &mut self.panel else {
+            return;
+        };
+        if panel.generation != generation {
+            return;
+        }
+        println!("trice: asks: {} {}", consent.question, consent.consequence);
+        panel.consent = Some(reply);
+        self.island.show(&View::Consent {
+            question: &consent.question,
+            consequence: &consent.consequence,
+            act: &consent.act,
+        });
+    }
+
+    /// The user answered what Trice asked consent for; the model goes on.
+    fn consented(&mut self, given: bool) {
+        let Some(reply) = self.panel.as_mut().and_then(|panel| panel.consent.take()) else {
+            return;
+        };
+        println!("trice: consent {}", if given { "given" } else { "refused" });
+        let _ = reply.send(given);
+        self.island.show(&View::Thinking);
     }
 
     /// A reminder came due. A gesture under way, down to the note of how
@@ -592,6 +637,8 @@ impl Gesture {
         };
         panel.answer = None;
         panel.actions.clear();
+        // A new question says no to what the last one asked consent for.
+        panel.consent = None;
         // Counted across panels, so an answer to a question from a panel
         // closed meanwhile never passes for one to the panel open now.
         self.questions += 1;
@@ -622,6 +669,16 @@ impl Gesture {
         };
         let verbs = self.verbs.clone();
         let proxy = self.proxy.clone();
+        let forward = self.proxy.clone();
+        let ask: Ask = Arc::new(move |consent: &Consent| {
+            let (reply, answer) = mpsc::channel();
+            let asked = Event::Asked {
+                generation,
+                consent: consent.clone(),
+                reply,
+            };
+            forward.send_event(asked).is_ok() && answer.recv().unwrap_or(false)
+        });
         self.island.show(&View::Thinking);
         thread::Builder::new()
             .name("trice-answer".into())
@@ -632,7 +689,7 @@ impl Gesture {
                     title: &title,
                 };
                 let verbs = verbs.as_deref();
-                let reply = provider.answer(&question, verbs, |so_far| {
+                let reply = provider.answer(&question, verbs, &ask, |so_far| {
                     let _ = proxy.send_event(Event::Answering {
                         generation,
                         text: so_far.to_owned(),
@@ -1003,6 +1060,19 @@ impl trice_verbs::Desktop for Desktop {
         let forgotten = self.reminders()?.forget(about)?;
         let at = jiff::Timestamp::from_millisecond(forgotten.at_ms).map_err(|e| e.to_string())?;
         Ok((at, forgotten.text))
+    }
+
+    fn trash(&self) -> std::result::Result<trice_verbs::Trash, String> {
+        let (items, bytes) = trice_desktop::trash()?;
+        Ok(trice_verbs::Trash {
+            name: trice_desktop::TRASH,
+            items,
+            bytes,
+        })
+    }
+
+    fn empty_trash(&self) -> std::result::Result<(), String> {
+        trice_desktop::empty_trash()
     }
 }
 

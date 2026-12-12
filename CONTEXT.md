@@ -70,6 +70,10 @@ _Avoid_: attribution, citation, source
 How far a verb's effect reaches: Reversible (only the user, with an inverse), Shared (visible to other people) or Irreversible.
 _Avoid_: risk level, severity
 
+**Consent**:
+The user's yes to one effect that cannot be undone or that other people will see, given on the Island after Trice has said, in its own words, what will happen.
+_Avoid_: approval, confirmation, permission (a Permission is what a verb may ask of Trice)
+
 **Registry**:
 The open index where verbs are published with their contracts and replay cases.
 _Avoid_: marketplace, store, hub

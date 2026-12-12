@@ -21,6 +21,10 @@ interface desktop {
     /// Forgets the waiting reminder whose text matches `about` best, and
     /// returns what it was and when.
     forget-reminder: func(about: string) -> result<string, string>;
+
+    /// Empties the trash for good, once the user has said yes to what
+    /// Trice tells them will be deleted, and returns what was.
+    empty-trash: func() -> result<string, string>;
 }
 
 /// What a verb may ask of the web. Each function needs the permission of

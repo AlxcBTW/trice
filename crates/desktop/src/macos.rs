@@ -32,6 +32,42 @@ pub(crate) fn open_link(url: &str) -> Result<(), String> {
     open([OsStr::new(url)])
 }
 
+pub(crate) const TRASH: &str = "Trash";
+
+/// The items in the Trash. Finder does not say their size without adding
+/// up every file, so the size is left out.
+pub(crate) fn trash() -> Result<(u64, Option<u64>), String> {
+    let count = finder("count items of trash")?;
+    let items = count
+        .trim()
+        .parse()
+        .map_err(|_| format!("Finder said {count:?} about the Trash."))?;
+    Ok((items, None))
+}
+
+pub(crate) fn empty_trash() -> Result<(), String> {
+    finder("empty trash").map(drop)
+}
+
+/// Has Finder do `command`. macOS asks the user once whether Trice may.
+fn finder(command: &str) -> Result<String, String> {
+    let script = format!("tell application \"Finder\" to {command}");
+    let out = Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .map_err(|e| format!("Finder could not be asked: {e}"))?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    Err(match said.contains("-1743") {
+        true => "Trice may not control Finder. Allow it in System Settings, Privacy & \
+                 Security, Automation."
+            .into(),
+        false => format!("Finder could not do it: {}", said.trim()),
+    })
+}
+
 pub(crate) fn open_app(name: &str) -> Result<String, String> {
     let apps = installed_apps();
     // A bundle's file name is the same in every language.

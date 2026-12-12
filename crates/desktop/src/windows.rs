@@ -21,7 +21,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT,
-    SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
+    SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW,
+    SHGetKnownFolderItem, SHQUERYRBINFO, SHQueryRecycleBinW, SIGDN, SIGDN_NORMALDISPLAY,
+    SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, w};
@@ -252,6 +254,35 @@ fn shell_open(target: &str) -> Result<(), String> {
 fn shell_thread() {
     // SAFETY: no pointers; a second call on the same thread is harmless.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+}
+
+pub(crate) const TRASH: &str = "Recycle Bin";
+
+/// The items in the Recycle Bins of all drives, and their size.
+pub(crate) fn trash() -> Result<(u64, Option<u64>), String> {
+    shell_thread();
+    let mut info = SHQUERYRBINFO {
+        cbSize: size_of::<SHQUERYRBINFO>() as u32,
+        i64Size: 0,
+        i64NumItems: 0,
+    };
+    // SAFETY: `info` is a sized SHQUERYRBINFO that outlives the call; no
+    // root path asks about every drive.
+    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut info) }
+        .map_err(|e| format!("The Recycle Bin could not be read: {}", e.message()))?;
+    let items = u64::try_from(info.i64NumItems).unwrap_or(0);
+    Ok((items, u64::try_from(info.i64Size).ok()))
+}
+
+/// Empties the Recycle Bins of all drives, without the shell's own
+/// question, progress or sound.
+pub(crate) fn empty_trash() -> Result<(), String> {
+    shell_thread();
+    let quietly = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+    // SAFETY: no window to own a dialog and no root path, which means
+    // every drive; the flags keep the shell from showing anything.
+    unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), quietly) }
+        .map_err(|e| format!("The Recycle Bin could not be emptied: {}", e.message()))
 }
 
 /// The settings app, whose id does not say what it is, so outside English

@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-/// How far a verb's effect reaches, and so how much consent it needs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// How far a verb's effect reaches, and so how much consent it needs;
+/// ordered from the least to the farthest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionClass {
     /// Affects only the user and has an inverse.
