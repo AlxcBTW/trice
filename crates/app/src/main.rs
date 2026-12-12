@@ -20,6 +20,7 @@ mod gesture;
 mod insert;
 mod island;
 mod onboard;
+mod reaction;
 mod settings;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;

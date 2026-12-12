@@ -1,4 +1,5 @@
-//! Windows: the foreground window, and a surface hidden by DWM cloaking.
+//! Windows: the foreground window, a surface hidden by DWM cloaking, and
+//! text fields read through UI Automation.
 //!
 //! Showing a window with `ShowWindow` activates it, which would take the
 //! keyboard from the user. A cloaked window stays shown as far as Windows is
@@ -9,6 +10,14 @@
 use std::ffi::c_void;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
+    IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
+};
+use windows::core::Interface;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -179,5 +188,86 @@ fn process_path(window: HWND) -> Option<String> {
             QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut size);
         CloseHandle(process);
         (ok != 0).then(|| String::from_utf16_lossy(&buffer[..size as usize]))
+    }
+}
+
+/// How long UI Automation waits for an app before giving up, in ms.
+const AUTOMATION_TIMEOUT_MS: u32 = 1_000;
+
+thread_local! {
+    /// UI Automation for this thread, made on first use.
+    static AUTOMATION: Option<IUIAutomation> = automation();
+}
+
+fn automation() -> Option<IUIAutomation> {
+    // SAFETY: COM set-up for this thread. A thread that already chose its
+    // COM model keeps it; UI Automation works in either.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
+        // An app that hangs would otherwise hold a call for 20 seconds.
+        if let Ok(timed) = automation.cast::<IUIAutomation2>() {
+            let _ = timed.SetConnectionTimeout(AUTOMATION_TIMEOUT_MS);
+            let _ = timed.SetTransactionTimeout(AUTOMATION_TIMEOUT_MS);
+        }
+        Some(automation)
+    }
+}
+
+/// A focused element that offers its text.
+pub(crate) struct Field {
+    element: IUIAutomationElement,
+}
+
+pub(crate) fn focused_field() -> Option<Field> {
+    AUTOMATION.with(|automation| {
+        let automation = automation.as_ref()?;
+        // SAFETY: calls on COM objects made on this thread.
+        unsafe {
+            let element = automation.GetFocusedElement().ok()?;
+            if element.CurrentIsPassword().ok()?.as_bool() {
+                return None;
+            }
+            let field = Field { element };
+            (field.text_pattern().is_some() || field.value_pattern().is_some()).then_some(field)
+        }
+    })
+}
+
+impl Field {
+    pub(crate) fn text(&self) -> Option<String> {
+        let limit = i32::try_from(crate::FIELD_TEXT_LIMIT).unwrap_or(i32::MAX);
+        // SAFETY: calls on COM objects made on this thread.
+        unsafe {
+            if let Some(pattern) = self.text_pattern()
+                && let Ok(text) = pattern.DocumentRange().and_then(|all| all.GetText(limit))
+            {
+                return Some(text.to_string());
+            }
+            Some(self.value_pattern()?.CurrentValue().ok()?.to_string())
+        }
+    }
+
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        AUTOMATION.with(|automation| {
+            automation.as_ref().is_some_and(|automation| {
+                // SAFETY: calls on COM objects made on this thread.
+                unsafe { automation.CompareElements(&self.element, &other.element) }
+                    .is_ok_and(|same| same.as_bool())
+            })
+        })
+    }
+
+    /// Documents and rich text offer their text this way.
+    unsafe fn text_pattern(&self) -> Option<IUIAutomationTextPattern> {
+        // SAFETY: a call on a COM object made on this thread.
+        unsafe { self.element.GetCurrentPatternAs(UIA_TextPatternId) }.ok()
+    }
+
+    /// Plain text boxes offer their text this way.
+    unsafe fn value_pattern(&self) -> Option<IUIAutomationValuePattern> {
+        // SAFETY: a call on a COM object made on this thread.
+        unsafe { self.element.GetCurrentPatternAs(UIA_ValuePatternId) }.ok()
     }
 }

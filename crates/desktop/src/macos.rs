@@ -1,8 +1,11 @@
-//! macOS: the frontmost app, and a surface that floats on every Space.
+//! macOS: the frontmost app, a surface that floats on every Space, and text
+//! fields read through the Accessibility API.
 //!
 //! Trice runs as an accessory app, so ordering its window to the front does
 //! not activate it; the user's app keeps the keyboard until Trice asks.
 #![allow(unsafe_code)]
+
+use std::ptr::NonNull;
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -10,6 +13,8 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSRunningApplication, NSView, NSWindow,
     NSWindowCollectionBehavior, NSWorkspace,
 };
+use objc2_application_services::{AXError, AXUIElement};
+use objc2_core_foundation::{CFRetained, CFString, CFType};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::Focus;
@@ -20,7 +25,7 @@ pub(crate) struct Target(i32);
 
 pub(crate) fn may_type(ask: bool) -> bool {
     use objc2_application_services::{AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};
-    use objc2_core_foundation::{CFBoolean, CFDictionary, CFString};
+    use objc2_core_foundation::{CFBoolean, CFDictionary};
 
     // SAFETY: a constant string exported by ApplicationServices.
     let key: &CFString = unsafe { kAXTrustedCheckOptionPrompt };
@@ -28,6 +33,57 @@ pub(crate) fn may_type(ask: bool) -> bool {
     let options: &CFDictionary = (*options).as_ref();
     // SAFETY: the options map a CFString key to a CFBoolean, as documented.
     unsafe { AXIsProcessTrustedWithOptions(Some(options)) }
+}
+
+/// How long an app may take to answer an Accessibility request, in seconds.
+const ACCESSIBILITY_TIMEOUT_S: f32 = 1.0;
+
+/// A focused element that shares its text.
+pub(crate) struct Field {
+    element: CFRetained<AXUIElement>,
+}
+
+pub(crate) fn focused_field() -> Option<Field> {
+    // SAFETY: creates a reference to the system-wide accessibility object.
+    let system = unsafe { AXUIElement::new_system_wide() };
+    // SAFETY: sets a timeout on an element this process holds.
+    unsafe { system.set_messaging_timeout(ACCESSIBILITY_TIMEOUT_S) };
+    let element = attribute(&system, "AXFocusedUIElement")?
+        .downcast::<AXUIElement>()
+        .ok()?;
+    let secure = attribute(&element, "AXSubrole")
+        .and_then(|role| role.downcast::<CFString>().ok())
+        .is_some_and(|role| role.to_string() == "AXSecureTextField");
+    // Text elements count their characters; the count says so without
+    // reading the text, which Trice does only in a field it wrote to.
+    let text = attribute(&element, "AXNumberOfCharacters").is_some();
+    (!secure && text).then_some(Field { element })
+}
+
+impl Field {
+    pub(crate) fn text(&self) -> Option<String> {
+        let value = attribute(&self.element, "AXValue")?;
+        Some(value.downcast::<CFString>().ok()?.to_string())
+    }
+
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.element == other.element
+    }
+}
+
+/// The value of an element's attribute, such as `AXValue`.
+fn attribute(element: &AXUIElement, name: &'static str) -> Option<CFRetained<CFType>> {
+    let name = CFString::from_static_str(name);
+    let mut value: *const CFType = std::ptr::null();
+    // SAFETY: `value` is a valid place for the result, which on success is
+    // a reference this function then owns.
+    let error = unsafe { element.copy_attribute_value(&name, NonNull::from(&mut value)) };
+    if error != AXError::Success {
+        return None;
+    }
+    let value = NonNull::new(value.cast_mut())?;
+    // SAFETY: the copy above handed over this reference.
+    Some(unsafe { CFRetained::from_raw(value) })
 }
 
 /// A double-clicked program opens in Terminal, which stays open after it.

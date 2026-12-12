@@ -1,14 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 /// What the user did with an outcome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Reaction {
     /// Kept as it was.
     Accepted,
     /// Kept after changing it.
-    Edited,
-    /// Reversed.
+    Edited {
+        /// The text as the user left it.
+        to: String,
+    },
+    /// Removed.
     Undone,
 }
 
@@ -29,7 +32,8 @@ pub enum Outcome {
 /// One gesture from key press to outcome, plus the user's reaction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Episode {
-    /// When the key went down, in milliseconds since the Unix epoch.
+    /// When the key went down, in milliseconds since the Unix epoch. It
+    /// also names the episode in the log.
     pub started_at_ms: u64,
     /// How long the key was held.
     pub held_ms: u64,

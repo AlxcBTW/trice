@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{Episode, Outcome};
+use crate::{Episode, Outcome, Reaction};
 
 /// What the log says about how well the gesture works.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +21,12 @@ pub struct Summary {
     pub latency_p90_ms: Option<u64>,
     /// Average words per inserted episode.
     pub words_per_insert: Option<f64>,
+    /// Inserted episodes the user kept as they were.
+    pub accepted: usize,
+    /// Inserted episodes the user changed afterwards.
+    pub edited: usize,
+    /// Inserted episodes the user removed.
+    pub undone: usize,
 }
 
 impl Summary {
@@ -35,6 +41,12 @@ impl Summary {
         let mut latencies: Vec<u64> = inserted.iter().map(|e| e.latency_ms).collect();
         latencies.sort_unstable();
         let words: usize = inserted.iter().map(|e| e.words()).sum();
+        let reacted = |wanted: fn(&Reaction) -> bool| {
+            inserted
+                .iter()
+                .filter(|e| e.reaction.as_ref().is_some_and(wanted))
+                .count()
+        };
 
         Self {
             episodes: episodes.len(),
@@ -45,6 +57,9 @@ impl Summary {
             latency_median_ms: percentile(&latencies, 0.5),
             latency_p90_ms: percentile(&latencies, 0.9),
             words_per_insert: (!inserted.is_empty()).then(|| words as f64 / inserted.len() as f64),
+            accepted: reacted(|r| *r == Reaction::Accepted),
+            edited: reacted(|r| matches!(r, Reaction::Edited { .. })),
+            undone: reacted(|r| *r == Reaction::Undone),
         }
     }
 }
@@ -73,7 +88,15 @@ impl fmt::Display for Summary {
             _ => writeln!(f, "Release to text: no inserted episodes yet")?,
         }
         if let Some(words) = self.words_per_insert {
-            write!(f, "Words per inserted episode: {words:.1}")?;
+            writeln!(f, "Words per inserted episode: {words:.1}")?;
+        }
+        if self.inserted > 0 {
+            let unknown = self.inserted - self.accepted - self.edited - self.undone;
+            write!(
+                f,
+                "Reactions: accepted {}, edited {}, undone {}, not seen yet {unknown}",
+                self.accepted, self.edited, self.undone
+            )?;
         }
         Ok(())
     }

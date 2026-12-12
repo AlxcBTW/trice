@@ -3,7 +3,8 @@
 //! Hold the key and speak: the Island listens, and on release the words land
 //! where the user is working. Tap the key: the Island opens a panel to ask
 //! or instruct by typing or by holding the key again; the answer can then be
-//! sent to the app the user came from. Every finished gesture is logged.
+//! sent to the app the user came from. Every finished gesture is logged, and
+//! so is what the user then did with the text, once Trice sees it.
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
@@ -15,13 +16,14 @@ use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use trice_core::{Episode, Log, Outcome};
+use trice_core::{Episode, Log, Outcome, Reaction};
 use trice_desktop::Focus;
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
 use crate::insert::Inserter;
 use crate::island::{Island, Mark, Message, View, escape};
+use crate::reaction::Reactions;
 use crate::{Paths, Result, download_model, load_model};
 use crate::{background, settings};
 
@@ -98,8 +100,14 @@ pub fn run(paths: &Paths) -> Result {
         let _ = forward.send_event(Event::Island(message));
     })?;
 
+    let forward = proxy.clone();
+    let reactions = Reactions::start(move |episode, reaction| {
+        let _ = forward.send_event(Event::Reacted { episode, reaction });
+    });
+
     let mut gesture = Gesture {
         hotkey,
+        reactions,
         microphone: Microphone::new(),
         inserter: Inserter::new()?,
         transcriber: spawn_transcriber(paths, proxy.clone()),
@@ -160,6 +168,12 @@ enum Event {
         generation: u64,
         why: String,
     },
+    /// What the user did with the text of the episode that started at
+    /// `episode`.
+    Reacted {
+        episode: u64,
+        reaction: Reaction,
+    },
 }
 
 /// The key is down.
@@ -207,6 +221,7 @@ struct Gesture {
     hotkey: HotKey,
     microphone: Microphone,
     inserter: Inserter,
+    reactions: Reactions,
     transcriber: mpsc::Sender<Job>,
     proxy: EventLoopProxy<Event>,
     provider: std::result::Result<Arc<Provider>, Unset>,
@@ -233,6 +248,7 @@ impl Gesture {
                 done,
             } => self.answered(generation, text, done),
             Event::AnswerFailed { generation, why } => self.answer_failed(generation, why),
+            Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
         }
     }
 
@@ -252,6 +268,7 @@ impl Gesture {
             None
         } else {
             self.island.show(&View::Listening);
+            self.reactions.pressed();
             Focus::current()
         };
         self.press = Some(Press {
@@ -573,6 +590,21 @@ impl Gesture {
         };
         println!("{}", describe(&episode));
         if let Err(e) = self.log.append(&episode) {
+            eprintln!("trice: the log could not be written: {e}");
+        }
+        if episode.outcome == Outcome::Inserted {
+            self.reactions
+                .inserted(episode.started_at_ms, &episode.text);
+        }
+    }
+
+    fn reacted(&mut self, episode: u64, reaction: &Reaction) {
+        match reaction {
+            Reaction::Accepted => println!("  the earlier text was kept"),
+            Reaction::Edited { to } => println!("  the earlier text became: {to}"),
+            Reaction::Undone => println!("  the earlier text was removed"),
+        }
+        if let Err(e) = self.log.react(episode, reaction) {
             eprintln!("trice: the log could not be written: {e}");
         }
     }

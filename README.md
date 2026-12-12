@@ -49,7 +49,7 @@ Answers need a model. Onboarding asks for a Claude API key and keeps it in the s
 
 An environment variable of the same name overrides a saved setting. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
 
-Trice then runs in the background and starts when you log in. `trice stop`, `trice start` and `trice status` control it, and `trice uninstall` removes it from login. `trice doctor` checks the model, the microphone, the hotkey, the answer service and the background instance, and says how to fix what fails; `trice doctor --fix` repairs what it can. `trice run` runs Trice in the terminal instead, for development. Every gesture is written to a local log. `trice report` summarises it, and `trice transcribe <file.wav>` measures recognition speed on a recording.
+Trice then runs in the background and starts when you log in. `trice stop`, `trice start` and `trice status` control it, and `trice uninstall` removes it from login. `trice doctor` checks the model, the microphone, the hotkey, the answer service and the background instance, and says how to fix what fails; `trice doctor --fix` repairs what it can. `trice run` runs Trice in the terminal instead, for development. Every gesture is written to a local log, and so is what you did with its text: at your next press in the same field, Trice reads that field once and notes whether you kept, edited or removed it. `trice report` summarises the log, and `trice transcribe <file.wav>` measures recognition speed on a recording.
 
 ## Speed
 

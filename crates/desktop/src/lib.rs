@@ -1,7 +1,9 @@
 //! What Trice needs from the desktop it runs on.
 //!
 //! [`Focus`] is the app the user is working in, read once when a gesture
-//! starts, so its result can go back there. The surface functions let the
+//! starts, so its result can go back there. [`Field`] is the text field
+//! inserted text went into, read back at a later press to learn what the
+//! user did with it. The surface functions let the
 //! Island appear and disappear without ever taking the keyboard from that
 //! app, and take it only when the user asks to type into the Island.
 
@@ -49,6 +51,47 @@ impl Focus {
     /// gone or the system refused.
     pub fn restore(&self) -> bool {
         platform::restore(&self.target)
+    }
+}
+
+/// The most of a field's text Trice reads, in characters.
+const FIELD_TEXT_LIMIT: usize = 200_000;
+
+/// A text field in another app, such as the one inserted text went into.
+///
+/// A field belongs to the thread that found it: Windows ties it there.
+/// Reading one asks the app, which takes a moment and can stall on an app
+/// that hangs, so keep it off threads that must stay responsive.
+pub struct Field {
+    target: platform::Field,
+    _thread_bound: std::marker::PhantomData<*const ()>,
+}
+
+impl Field {
+    /// The field that has the keyboard now; `None` when that is no text
+    /// field, is a password field, or the app does not say.
+    pub fn focused() -> Option<Self> {
+        platform::focused_field().map(|target| Self {
+            target,
+            _thread_bound: std::marker::PhantomData,
+        })
+    }
+
+    /// The field's text as it reads now, up to the first 200 000
+    /// characters; `None` when the field is gone.
+    pub fn text(&self) -> Option<String> {
+        let text = self.target.text()?;
+        Some(match text.char_indices().nth(FIELD_TEXT_LIMIT) {
+            Some((end, _)) => text[..end].to_owned(),
+            None => text,
+        })
+    }
+}
+
+impl PartialEq for Field {
+    /// Whether both are the same field.
+    fn eq(&self, other: &Self) -> bool {
+        self.target.same(&other.target)
     }
 }
 
@@ -123,6 +166,25 @@ mod tests {
         assert_eq!(app_name_from_path("Code.exe"), "Code");
         assert_eq!(app_name_from_path(".hidden"), ".hidden");
         assert_eq!(app_name_from_path(""), "");
+    }
+
+    #[test]
+    #[ignore = "asks the desktop which field has the keyboard"]
+    fn a_focused_field_is_found_again() {
+        // Reads no text, only whether a text field has the keyboard, from
+        // a thread of its own as Trice does.
+        let found = std::thread::spawn(|| {
+            let first = Field::focused();
+            let again = Field::focused();
+            match (first, again) {
+                (Some(first), Some(again)) => Some(first == again),
+                _ => None,
+            }
+        })
+        .join()
+        .unwrap();
+        eprintln!("text field with the keyboard found again: {found:?}");
+        assert_ne!(found, Some(false));
     }
 
     #[test]

@@ -18,6 +18,22 @@ pub(crate) fn open_terminal() -> bool {
     false
 }
 
+pub(crate) struct Field;
+
+impl Field {
+    pub(crate) fn text(&self) -> Option<String> {
+        None
+    }
+
+    pub(crate) fn same(&self, _: &Self) -> bool {
+        false
+    }
+}
+
+pub(crate) fn focused_field() -> Option<Field> {
+    None
+}
+
 pub(crate) fn focus() -> Option<Focus> {
     None
 }

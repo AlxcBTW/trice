@@ -2,12 +2,15 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 
-use crate::Episode;
+use serde::{Deserialize, Serialize};
+
+use crate::{Episode, Reaction};
 
 /// The local record of every episode, one JSON object per line.
 ///
 /// Lines are only ever appended, so the file survives a crash mid-write with
-/// at most its last line damaged; `read` skips such a line.
+/// at most its last line damaged; `read` skips such a line. A reaction,
+/// learned later than its episode, gets a line of its own.
 pub struct Log {
     file: File,
 }
@@ -24,13 +27,27 @@ impl Log {
 
     /// Appends one episode and flushes it to disk.
     pub fn append(&mut self, episode: &Episode) -> io::Result<()> {
-        let mut line = serde_json::to_vec(episode)?;
+        self.write(episode)
+    }
+
+    /// Records the user's reaction to the episode that started at
+    /// `started_at_ms`.
+    pub fn react(&mut self, started_at_ms: u64, reaction: &Reaction) -> io::Result<()> {
+        self.write(&Reacted {
+            reaction_to: started_at_ms,
+            reaction: reaction.clone(),
+        })
+    }
+
+    fn write(&mut self, record: &impl Serialize) -> io::Result<()> {
+        let mut line = serde_json::to_vec(record)?;
         line.push(b'\n');
         self.file.write_all(&line)?;
         self.file.flush()
     }
 
-    /// Reads every episode in the log at `path`. A missing log is empty.
+    /// Reads every episode in the log at `path`, each with the reaction
+    /// recorded for it. A missing log is empty.
     pub fn read(path: &Path) -> io::Result<Vec<Episode>> {
         let file = match File::open(path) {
             Ok(file) => file,
@@ -39,12 +56,39 @@ impl Log {
         };
         let mut episodes = Vec::new();
         for line in BufReader::new(file).lines() {
-            if let Ok(episode) = serde_json::from_str(&line?) {
-                episodes.push(episode);
+            match serde_json::from_str(&line?) {
+                Ok(Line::Episode(episode)) => episodes.push(episode),
+                Ok(Line::Reacted(Reacted {
+                    reaction_to,
+                    reaction,
+                })) => {
+                    let episode = episodes
+                        .iter_mut()
+                        .rev()
+                        .find(|e: &&mut Episode| e.started_at_ms == reaction_to);
+                    if let Some(episode) = episode {
+                        episode.reaction = Some(reaction);
+                    }
+                }
+                Err(_) => {}
             }
         }
         Ok(episodes)
     }
+}
+
+/// A reaction, recorded after its episode.
+#[derive(Serialize, Deserialize)]
+struct Reacted {
+    reaction_to: u64,
+    reaction: Reaction,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Line {
+    Episode(Episode),
+    Reacted(Reacted),
 }
 
 #[cfg(test)]
@@ -81,6 +125,26 @@ mod tests {
         log.append(&first).unwrap();
         log.append(&second).unwrap();
 
+        assert_eq!(Log::read(&path).unwrap(), vec![first, second]);
+    }
+
+    #[test]
+    fn a_reaction_joins_its_episode() {
+        let path = scratch("reaction.jsonl");
+        let mut first = episode("see you Thursday", Outcome::Inserted);
+        let mut second = first.clone();
+        second.started_at_ms += 5_000;
+
+        let mut log = Log::open(&path).unwrap();
+        log.append(&first).unwrap();
+        log.append(&second).unwrap();
+        let edited = Reaction::Edited {
+            to: "see you Friday".into(),
+        };
+        log.react(first.started_at_ms, &edited).unwrap();
+
+        first.reaction = Some(edited);
+        second.reaction = None;
         assert_eq!(Log::read(&path).unwrap(), vec![first, second]);
     }
 
