@@ -193,6 +193,7 @@ pub fn expand(episodes: Vec<Episode>, confirms: &dyn Fn(&str) -> bool) -> Vec<Ep
                 check,
                 tokens: Default::default(),
                 pace: Default::default(),
+                answer: None,
                 trail: Trail {
                     taint: Some(if clean { Taint::Clean } else { Taint::Outside }),
                     build: episode.trail.build.clone(),
@@ -236,6 +237,7 @@ mod tests {
             check: None,
             tokens: Default::default(),
             pace: Default::default(),
+            answer: None,
             trail,
         }
     }

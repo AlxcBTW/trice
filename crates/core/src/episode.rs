@@ -2,6 +2,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Action, Trail};
 
+/// The most characters of a run's final words that an episode keeps.
+pub const ANSWER_CHARS: usize = 2_000;
+
+/// The final words of a run for an episode's log line: trimmed and cut to
+/// `ANSWER_CHARS`, with an ellipsis where cut; none when there are none.
+pub fn closing_words(words: &str) -> Option<String> {
+    let words = words.trim();
+    if words.is_empty() {
+        return None;
+    }
+    match words.char_indices().nth(ANSWER_CHARS) {
+        Some((end, _)) => Some(format!("{}…", words[..end].trim_end())),
+        None => Some(words.to_owned()),
+    }
+}
+
 /// What the user did with an outcome.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
@@ -170,6 +186,12 @@ pub struct Episode {
     pub by_routine: bool,
     /// What the user did with the outcome, once known.
     pub reaction: Option<Reaction>,
+    /// The final words of a run that acted, as the model said them, cut to
+    /// `ANSWER_CHARS`, so that a log shows why it stopped or what it asked.
+    /// Only for reading: it is never the user's request, and nothing learns
+    /// from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
     /// What Trice found when it checked the result itself, where it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
@@ -203,5 +225,25 @@ impl Episode {
                 .check
                 .as_ref()
                 .is_none_or(|check| check.verdict == Verdict::Done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_words_are_trimmed_and_capped() {
+        assert_eq!(closing_words("  \n "), None);
+        assert_eq!(
+            closing_words(" Did you mean Jaimy? ").unwrap(),
+            "Did you mean Jaimy?"
+        );
+        let long = "é".repeat(ANSWER_CHARS + 50);
+        let kept = closing_words(&long).unwrap();
+        assert_eq!(kept.chars().count(), ANSWER_CHARS + 1);
+        assert!(kept.ends_with('…'));
+        let exact = "a".repeat(ANSWER_CHARS);
+        assert_eq!(closing_words(&exact).unwrap(), exact);
     }
 }

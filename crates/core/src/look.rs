@@ -11,6 +11,9 @@ const SHOWN: usize = 600;
 const BUDGET: usize = 3_500;
 /// The most controls a search of a look lists.
 const FOUND: usize = 40;
+
+/// The most controls named as the closest when a search finds nothing.
+const CLOSEST: usize = 3;
 /// The most characters of a name or a value a look shows.
 const NAME: usize = 100;
 const VALUE: usize = 200;
@@ -205,6 +208,11 @@ impl Look {
                 self.controls.len(),
                 cut(query, NAME)
             ));
+            let closest = self.closest(&words);
+            if !closest.is_empty() {
+                let called: Vec<String> = closest.iter().map(|c| c.called()).collect();
+                text.push_str(&format!(" Closest: {}.", called.join(", ")));
+            }
             return text;
         }
         let mut used = text.chars().count();
@@ -228,6 +236,41 @@ impl Look {
             ));
         }
         text
+    }
+
+    /// Up to `CLOSEST` controls whose names have, for each of the folded
+    /// `words`, a word within a few typing slips of it, the nearest first:
+    /// a lead for a search that found nothing, such as a contact named
+    /// "Jaimy" for "Jamie".
+    fn closest(&self, words: &[String]) -> Vec<&Control> {
+        let mut near: Vec<(usize, usize)> = Vec::new();
+        for (i, control) in self.controls.iter().enumerate() {
+            let name = fold(&control.name);
+            let theirs: Vec<&str> = name
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .collect();
+            let mut total = 0;
+            for word in words {
+                let best = theirs.iter().filter_map(|other| slips(word, other)).min();
+                match best {
+                    Some(slips) => total += slips,
+                    None => {
+                        total = usize::MAX;
+                        break;
+                    }
+                }
+            }
+            if !words.is_empty() && total != usize::MAX {
+                near.push((total, i));
+            }
+        }
+        // The nearest first; of equal ones, the earlier in the window.
+        near.sort();
+        near.into_iter()
+            .take(CLOSEST)
+            .map(|(_, i)| &self.controls[i])
+            .collect()
     }
 
     /// The nearest named control that holds control `i`.
@@ -345,6 +388,38 @@ impl Control {
         }
         line
     }
+}
+
+/// How many typing slips (an inserted, dropped or changed letter, or two
+/// letters swapped) lie between the folded words `wanted` and `word`, when
+/// that is few enough for them to be the same word: at most two fifths of
+/// the wanted word's length, and at least one. Words that differ by more in
+/// length, and long ones, are not compared.
+fn slips(wanted: &str, word: &str) -> Option<usize> {
+    let (a, b): (Vec<char>, Vec<char>) = (wanted.chars().collect(), word.chars().collect());
+    let allowed = (a.len() * 2 / 5).max(1);
+    if a.len() > 40 || b.len() > 40 || a.len().abs_diff(b.len()) > allowed {
+        return None;
+    }
+    // Optimal string alignment distance, row by row.
+    let mut before: Vec<usize> = vec![0; b.len() + 1];
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let two_back = before;
+        before = row.clone();
+        row[0] = i;
+        for j in 1..=b.len() {
+            let same = usize::from(a[i - 1] != b[j - 1]);
+            row[j] = (before[j] + 1)
+                .min(row[j - 1] + 1)
+                .min(before[j - 1] + same);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(two_back[j - 2] + 1);
+            }
+        }
+    }
+    let slips = row[b.len()];
+    (slips <= allowed).then_some(slips)
 }
 
 /// `text` in lower case with its accents taken off, so that a search for
@@ -1130,6 +1205,49 @@ mod tests {
             "Spotify, window “Home”\nNo control among 6 matches “podcast”."
         );
         assert!(look.find("  ").contains("No control"));
+    }
+
+    #[test]
+    fn a_search_that_finds_nothing_names_the_closest_controls() {
+        let look = look_of(vec![
+            plain(0, Kind::Button, "Home"),
+            plain(0, Kind::Link, "Jaimy (direct message)"),
+            plain(0, Kind::Link, "Alexander"),
+            plain(0, Kind::Field, ""),
+        ]);
+        assert_eq!(
+            look.find("Jamie"),
+            "Spotify, window “Home”\nNo control among 4 matches “Jamie”. \
+             Closest: link “Jaimy (direct message)”."
+        );
+        // Nothing is near: no lead is made up. An unnamed control is never one.
+        assert_eq!(
+            look.find("podcast"),
+            "Spotify, window “Home”\nNo control among 4 matches “podcast”."
+        );
+        // Up to three, the nearest first, then the earlier.
+        let many = look_of(vec![
+            plain(0, Kind::Link, "Jaimy"),
+            plain(0, Kind::Link, "Jamey"),
+            plain(0, Kind::Link, "Jamiee"),
+            plain(0, Kind::Link, "Jaime"),
+            plain(0, Kind::Link, "Jamiy"),
+        ]);
+        let said = many.find("Jamiez");
+        assert!(
+            said.ends_with("Closest: link “Jamiee”, link “Jamey”, link “Jaime”."),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn slips_count_typing_errors_and_leave_other_words_alone() {
+        assert_eq!(slips("jamie", "jaimy"), Some(2));
+        assert_eq!(slips("jamie", "jamie"), Some(0));
+        assert_eq!(slips("jamie", "jamis"), Some(1));
+        assert_eq!(slips("cat", "dog"), None);
+        assert_eq!(slips("jamie", "jam"), Some(2));
+        assert_eq!(slips("jamie", "alexander"), None);
     }
 
     #[test]

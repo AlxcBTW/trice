@@ -1071,6 +1071,13 @@ struct Streamed<'a> {
     /// the part it was in. The ones after it in that part do not run: the
     /// model wrote them for a window in which it had worked (ADR 0032).
     broken: Option<(String, Option<usize>)>,
+    /// Which look was the latest when the model began this message: the one
+    /// whose numbers its calls go by.
+    looked: u64,
+    /// The first call of this message that made another window the latest
+    /// look, so that the calls after it, which cannot know that window's
+    /// numbers, do not run by them.
+    replaced: Option<String>,
     /// The steps on the run for verbs that are named.
     steps: Vec<Opening>,
     /// What the verbs that started early came to.
@@ -1121,6 +1128,8 @@ impl<'a> Streamed<'a> {
             cautious,
             held: false,
             broken: None,
+            looked: verbs.look_id(),
+            replaced: None,
             steps: Vec::new(),
             done: Vec::new(),
             took: Duration::ZERO,
@@ -1210,6 +1219,12 @@ impl<'a> Streamed<'a> {
             .verbs
             .contract(&call.name)
             .is_some_and(|contract| !contract.confirms_itself());
+        let numbered = self
+            .verbs
+            .contract(&call.name)
+            .is_some_and(Contract::uses_numbers);
+        let stale = numbered && self.verbs.look_id() != self.looked;
+        let before = self.verbs.look_id();
         let note = self.watch.note(&call.input);
         let (ask, declined) = parts::watching(self.ask);
         let run = &mut *so_far.run;
@@ -1234,6 +1249,24 @@ impl<'a> Streamed<'a> {
                             Undo::default(),
                             Vec::new(),
                         ),
+                        // The model wrote its numbers for the look it had;
+                        // an earlier call of this message replaced it.
+                        _ if stale => (
+                            Action {
+                                verb: call.name.clone(),
+                                input: call.input.clone(),
+                                report: format!(
+                                    "Not run: {} made another window the latest look earlier in \
+                                     this message, so the control numbers of this call, written \
+                                     for the look before it, no longer apply. Look at the app \
+                                     again, then use the new numbers.",
+                                    self.replaced.as_deref().unwrap_or("another run")
+                                ),
+                                done: false,
+                            },
+                            Undo::default(),
+                            Vec::new(),
+                        ),
                         _ => act(self.verbs, call, &ask, self.plan, note.as_deref()),
                     };
                     // A step that waits for the plan needs the user, as a
@@ -1243,6 +1276,9 @@ impl<'a> Streamed<'a> {
                     ran
                 }
             };
+        if self.replaced.is_none() && self.verbs.look_id() != before {
+            self.replaced = Some(call.name.clone());
+        }
         if let Some(contract) = self.verbs.contract(&call.name) {
             self.watch.took(contract, &call.input, &action);
         }
@@ -2341,13 +2377,29 @@ mod tests {
         }
     }
 
-    /// A desktop that opens nothing.
-    struct Nowhere;
+    /// A desktop that opens nothing but Discord, and keeps which window the
+    /// latest look is of and what was done in it.
+    #[derive(Default)]
+    struct Nowhere {
+        window: std::sync::Mutex<Option<&'static str>>,
+        looks: std::sync::atomic::AtomicU64,
+        done: std::sync::Mutex<Vec<String>>,
+    }
 
-    /// A window with one button, as a look reads it.
-    fn editor() -> trice_core::Look {
+    impl Nowhere {
+        fn app(&self) -> &'static str {
+            self.window.lock().unwrap().unwrap_or("Editor")
+        }
+
+        fn did(&self) -> Vec<String> {
+            self.done.lock().unwrap().clone()
+        }
+    }
+
+    /// The window of `app` with one button.
+    fn in_app(app: &str) -> trice_core::Look {
         trice_core::Look {
-            app: "Editor".into(),
+            app: app.into(),
             title: "notes".into(),
             controls: vec![trice_core::Control {
                 depth: 0,
@@ -2369,16 +2421,30 @@ mod tests {
             Ok(())
         }
 
-        fn look(&self, _: Option<&str>) -> Result<trice_core::Look, String> {
-            Ok(editor())
+        fn look(&self, app: Option<&str>) -> Result<trice_core::Look, String> {
+            let app = match app {
+                Some("Discord") => Some("Discord"),
+                _ => None,
+            };
+            *self.window.lock().unwrap() = app;
+            self.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(in_app(self.app()))
+        }
+
+        fn look_id(&self) -> u64 {
+            self.looks.load(std::sync::atomic::Ordering::SeqCst)
         }
 
         fn latest(&self) -> Option<trice_core::Look> {
-            Some(editor())
+            Some(in_app(self.app()))
         }
 
-        fn click(&self, _: u32) -> Result<Option<trice_core::Look>, String> {
-            Ok(Some(editor()))
+        fn click(&self, number: u32) -> Result<Option<trice_core::Look>, String> {
+            self.done
+                .lock()
+                .unwrap()
+                .push(format!("click {number} in {}", self.app()));
+            Ok(Some(in_app(self.app())))
         }
 
         fn see(&self, _: Option<&str>) -> Result<trice_verbs::Picture, String> {
@@ -2394,7 +2460,13 @@ mod tests {
         }
 
         fn open_app(&self, name: &str) -> Result<String, String> {
-            Err(format!("No app called {name} is installed."))
+            match name {
+                "Discord" => {
+                    self.done.lock().unwrap().push("open Discord".into());
+                    Ok(name.into())
+                }
+                _ => Err(format!("No app called {name} is installed.")),
+            }
         }
 
         fn compose_mail(&self, _: &str) -> Result<(), String> {
@@ -2472,11 +2544,66 @@ mod tests {
 
     /// The builtin verbs, compiled once for all tests.
     fn verbs() -> Verbs {
+        verbs_on(std::sync::Arc::new(Nowhere::default()))
+    }
+
+    /// The builtin verbs acting on `desktop`.
+    fn verbs_on(desktop: std::sync::Arc<Nowhere>) -> Verbs {
         static VERBS: std::sync::OnceLock<Verbs> = std::sync::OnceLock::new();
-        let nowhere = || std::sync::Arc::new(Nowhere);
         VERBS
-            .get_or_init(|| Verbs::builtin(nowhere()).unwrap())
-            .on(nowhere())
+            .get_or_init(|| Verbs::builtin(std::sync::Arc::new(Nowhere::default())).unwrap())
+            .on(desktop)
+    }
+
+    /// One model message that calls `calls` in order, then a closing one.
+    fn message_of(calls: &[(&str, &str)]) -> Vec<(u16, String)> {
+        let calls: Vec<Value> = calls
+            .iter()
+            .enumerate()
+            .map(|(i, (name, input))| {
+                json!({"index": i, "id": format!("c{i}"), "function": {"name": name, "arguments": input}})
+            })
+            .collect();
+        let first =
+            json!({"choices": [{"delta": {"tool_calls": calls}, "finish_reason": "tool_calls"}]});
+        let said = json!({"choices": [{"delta": {"content": "Done."}}]});
+        vec![(200, stream(&[first])), (200, stream(&[said]))]
+    }
+
+    #[test]
+    fn a_call_with_numbers_runs_before_a_later_call_that_replaces_the_look() {
+        let desktop = std::sync::Arc::new(Nowhere::default());
+        let verbs = verbs_on(std::sync::Arc::clone(&desktop));
+        let (provider, _sent) = stand_in(message_of(&[
+            ("click", r#"{"control":1}"#),
+            ("open-app", r#"{"name":"Discord"}"#),
+        ]));
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
+        assert_eq!(reply.text.unwrap(), "Done.");
+        assert_eq!(desktop.did(), ["click 1 in Editor", "open Discord"]);
+        assert!(reply.actions.iter().all(|action| action.done));
+    }
+
+    #[test]
+    fn a_call_after_one_that_replaced_the_look_does_not_go_by_its_numbers() {
+        let desktop = std::sync::Arc::new(Nowhere::default());
+        let verbs = verbs_on(std::sync::Arc::clone(&desktop));
+        let (provider, _sent) = stand_in(message_of(&[
+            ("open-app", r#"{"name":"Discord"}"#),
+            ("click", r#"{"control":1}"#),
+        ]));
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
+        assert_eq!(reply.text.unwrap(), "Done.");
+        assert_eq!(desktop.did(), ["open Discord"]);
+        let click = &reply.actions[1];
+        assert!(!click.done);
+        assert!(
+            click
+                .report
+                .starts_with("Not run: open-app made another window the latest look"),
+            "{}",
+            click.report
+        );
     }
 
     #[test]

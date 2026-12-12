@@ -13,7 +13,7 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, 
 use trice_core::{Control, Found, Kind, State};
 
 use super::{Target, attribute};
-use crate::window::{Operation, Read, Typed, moved_on, value_taken};
+use crate::window::{Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken};
 
 /// How long an app may take to answer while Trice reads or operates it, in
 /// seconds: a large window of a busy app can take a while.
@@ -260,47 +260,76 @@ pub(crate) fn operate(
     path: &[u32],
     expected: &Control,
     operation: Operation<'_>,
-) -> Result<Typed, String> {
-    let (_, mut element) = front_window(target)?;
-    for &i in path {
-        element = children_named(&element, "AXChildren")
-            .into_iter()
-            .nth(i as usize)
-            .ok_or_else(|| moved_on(expected, None))?;
-    }
-    let found = describe(&element, path.len()).ok_or_else(|| moved_on(expected, None))?;
-    if found.control.kind != expected.kind || found.control.name.trim() != expected.name.trim() {
-        return Err(moved_on(expected, Some(&found.control)));
-    }
-    match operation {
-        Operation::Click => press(&element).map(|()| Typed::Set),
+) -> Result<Operated, String> {
+    // The element at `path` and what it is now.
+    let at = |path: &[u32]| -> Option<(CFRetained<AXUIElement>, Found)> {
+        let (_, mut element) = front_window(target).ok()?;
+        for &i in path {
+            element = children_named(&element, "AXChildren")
+                .into_iter()
+                .nth(i as usize)?;
+        }
+        let found = describe(&element, path.len())?;
+        Some((element, found))
+    };
+    let same = |found: &Found| {
+        found.control.kind == expected.kind && found.control.name.trim() == expected.name.trim()
+    };
+    front_window(target)?;
+    let (element, found, again) = match at(path) {
+        Some((element, found)) if same(&found) => (element, found, false),
+        here => {
+            // The tree may have been rebuilt around the control: look for
+            // it in the live window by kind and name.
+            let now = here.as_ref().map(|(_, found)| &found.control);
+            let live = read(target)?;
+            let (element, found) = refound(expected, &live.found)
+                .and_then(|i| at(&live.paths[i]))
+                .ok_or_else(|| moved_on(expected, now))?;
+            if !same(&found) {
+                return Err(moved_on(expected, now));
+            }
+            (element, found, true)
+        }
+    };
+    let typed = match operation {
+        Operation::Click => press(&element).map(|()| Typed::Set)?,
         Operation::Type(text) => {
             if found.control.state.secret {
                 return Err("Trice does not type passwords; type it yourself.".into());
             }
             let value = CFString::from_str(text);
             let name = CFString::from_static_str("AXValue");
+            let mut held = None;
             // SAFETY: sets an attribute of an element this process holds.
             if settable(&element, "AXValue") {
                 let before = value_words(&element);
+                held = before.clone();
                 // SAFETY: as above.
                 if unsafe { element.set_attribute_value(&name, &value) } == AXError::Success {
                     let after = value_words(&element);
                     // Web editors say success and keep their old content:
                     // then the field gets the keyboard and the caller types.
                     if value_taken(before.as_deref(), after.as_deref(), text) {
-                        return Ok(Typed::Set);
+                        return Ok(Operated {
+                            typed: Typed::Set,
+                            refound: again,
+                        });
                     }
                 }
             }
             let focused = CFString::from_static_str("AXFocused");
             // SAFETY: as above.
             match unsafe { element.set_attribute_value(&focused, CFBoolean::new(true)) } {
-                AXError::Success => Ok(Typed::Focused),
-                _ => Err("The field did not take the keyboard.".into()),
+                AXError::Success => keyboard(held.as_deref()),
+                _ => return Err("The field did not take the keyboard.".into()),
             }
         }
-    }
+    };
+    Ok(Operated {
+        typed,
+        refound: again,
+    })
 }
 
 /// The words an element holds as its value, if it holds words.

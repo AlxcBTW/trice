@@ -1414,6 +1414,7 @@ impl Gesture {
                 .collect::<Vec<_>>()
                 .join(" "),
         };
+        let answer = acted.then(|| closing(&ended, &words)).flatten();
         let outcome = match (&ended, acted) {
             (_, true) => Outcome::Acted,
             (Ok(_), false) => Outcome::Answered(words),
@@ -1431,6 +1432,7 @@ impl Gesture {
             by_convention: false,
             by_routine: true,
             reaction: None,
+            answer,
             trail: Trail::default(),
             check,
             tokens,
@@ -1929,6 +1931,9 @@ impl Gesture {
             false => Outcome::Failed(failed.join(" ")),
         };
         let mut episode = self.episode(timing, question, outcome, true);
+        if matches!(episode.outcome, Outcome::Acted) {
+            episode.answer = closing(&ended, &words);
+        }
         episode.actions = actions;
         episode.by_convention = by_convention;
         episode.check = check;
@@ -2065,6 +2070,7 @@ impl Gesture {
             check: None,
             tokens: Tokens::default(),
             pace: Pace::default(),
+            answer: None,
             trail: Trail::default(),
         }
     }
@@ -2321,6 +2327,10 @@ pub(crate) struct Desktop {
     sight: Mutex<Option<Sight>>,
     /// When Trice last opened, clicked or pressed something.
     acted: Mutex<Option<Instant>>,
+    /// What the steps since the last report did beyond what was asked.
+    remarked: Mutex<Vec<&'static str>>,
+    /// How many times a look made another window the latest look.
+    looks: std::sync::atomic::AtomicU64,
 }
 
 /// A window and the picture Trice took of it.
@@ -2361,6 +2371,29 @@ pub(crate) enum Chore {
     /// Where the user was working when they asked.
     Where { reply: mpsc::Sender<Option<Focus>> },
 }
+
+/// The words of a run that acted, as its episode keeps them: what the model
+/// said last, or why the run stopped.
+fn closing(ended: &std::result::Result<String, String>, words: &str) -> Option<String> {
+    match ended {
+        Ok(_) => trice_core::closing_words(words),
+        Err(why) => trice_core::closing_words(&format!("Stopped: {why}")),
+    }
+}
+
+/// What Trice says when a control had moved and was found again.
+const REFOUND: &str =
+    "The control had moved in the window; Trice found it again by its kind and name.";
+
+/// What Trice says when it selected a field's old text before typing.
+const REPLACED: &str = "The field kept its old text, so Trice selected it first and typed over it.";
+
+/// The shortcut that selects all in a field.
+const SELECT_ALL: &str = if cfg!(target_os = "macos") {
+    "cmd+a"
+} else {
+    "ctrl+a"
+};
 
 /// What to put where the keyboard is.
 pub(crate) enum Keys {
@@ -2415,6 +2448,8 @@ impl Desktop {
             seen: Mutex::new(None),
             sight: Mutex::new(None),
             acted: Mutex::new(None),
+            remarked: Mutex::new(Vec::new()),
+            looks: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -2422,6 +2457,14 @@ impl Desktop {
     pub(crate) fn with_routines(mut self, routines: Arc<Routines>) -> Self {
         self.routines = Some(routines);
         self
+    }
+
+    /// Notes what a step did beyond what was asked, for the report.
+    fn remark(&self, said: &'static str) {
+        let mut said_so = self.remarked.lock().unwrap_or_else(|e| e.into_inner());
+        if !said_so.contains(&said) {
+            said_so.push(said);
+        }
     }
 
     /// Notes that Trice opened, clicked or pressed something just now.
@@ -2595,11 +2638,21 @@ impl trice_verbs::Desktop for Desktop {
         let window = self.steady(window);
         let look = window.look().clone();
         *self.seen() = Some(window);
+        self.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(look)
+    }
+
+    fn look_id(&self) -> u64 {
+        self.looks.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn latest(&self) -> Option<Look> {
         self.seen().as_ref().map(|window| window.look().clone())
+    }
+
+    fn remarks(&self) -> Option<String> {
+        let said = std::mem::take(&mut *self.remarked.lock().unwrap_or_else(|e| e.into_inner()));
+        (!said.is_empty()).then(|| said.join(" "))
     }
 
     fn click(&self, number: u32) -> std::result::Result<Option<Look>, String> {
@@ -2626,16 +2679,29 @@ impl trice_verbs::Desktop for Desktop {
             Step::Click(number) => {
                 let seen = self.seen();
                 let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-                window.click(number)?;
+                if window.click(number)?.refound {
+                    self.remark(REFOUND);
+                }
             }
             Step::Type(number, text) => {
                 let seen = self.seen();
                 let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-                if window.type_into(number, text)? == Typed::Focused {
+                let first = window.type_into(number, text)?;
+                if first.refound {
+                    self.remark(REFOUND);
+                }
+                if first.typed != Typed::Set {
                     // The field takes keys only: it gets them once its window
                     // is in front and it has the keyboard again.
                     forward(window)?;
-                    window.type_into(number, text)?;
+                    let again = window.type_into(number, text)?;
+                    if again.typed == Typed::Replace || first.typed == Typed::Replace {
+                        // The field kept its old text: typing alone would add
+                        // to it, so the old text is selected and typed over.
+                        let keys = Keys::Chord(SELECT_ALL.to_owned());
+                        self.chore(|reply| Chore::Keys { keys, reply })??;
+                        self.remark(REPLACED);
+                    }
                     let keys = Keys::Text(text.to_owned());
                     self.chore(|reply| Chore::Keys { keys, reply })??;
                 }

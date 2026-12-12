@@ -124,6 +124,7 @@ mod tests {
             check: None,
             tokens: crate::Tokens::default(),
             pace: Default::default(),
+            answer: None,
             trail: crate::Trail::default(),
         }
     }
@@ -173,6 +174,27 @@ mod tests {
         first.reaction = Some(edited);
         second.reaction = None;
         assert_eq!(Log::read(&path).unwrap(), vec![first, second]);
+    }
+
+    #[test]
+    fn the_final_words_of_an_acted_run_are_kept_and_old_lines_still_read() {
+        let path = scratch("answer.jsonl");
+        let mut asked = episode("write to Jamie", Outcome::Acted);
+        asked.answer = Some("Did you mean Jaimy?".into());
+        let mut log = Log::open(&path).unwrap();
+        log.append(&asked).unwrap();
+        let old = episode("older", Outcome::Acted);
+        log.append(&old).unwrap();
+        drop(log);
+        // A line written before the field existed has none.
+        let mut line = serde_json::to_value(&old).unwrap();
+        assert!(line.as_object_mut().unwrap().remove("answer").is_none());
+        fs::write(
+            &path,
+            format!("{}\n{line}\n", serde_json::to_string(&asked).unwrap()),
+        )
+        .unwrap();
+        assert_eq!(Log::read(&path).unwrap(), vec![asked, old]);
     }
 
     #[test]

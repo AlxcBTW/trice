@@ -110,6 +110,11 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         }
         _ => None,
     };
+    let answer = match (&reply.text, acted) {
+        (Ok(words), true) => trice_core::closing_words(words),
+        (Err(why), true) => trice_core::closing_words(&format!("Stopped: {why}")),
+        _ => None,
+    };
     let outcome = match reply.text {
         _ if acted => Outcome::Acted,
         Ok(words) => Outcome::Answered(words),
@@ -130,6 +135,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         check: reply.check,
         tokens: reply.tokens,
         pace: reply.pace,
+        answer,
         trail,
     };
     if let Err(e) = log.append(&episode) {

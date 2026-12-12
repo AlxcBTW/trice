@@ -35,6 +35,51 @@ pub enum Typed {
     Set,
     /// The field has the keyboard now; the caller types the text.
     Focused,
+    /// As `Focused`, but the field offers a value and already holds some:
+    /// the caller selects all before typing, so that the field ends up
+    /// holding exactly the text.
+    Replace,
+}
+
+/// What operating a control came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Operated {
+    /// How text reached the field; `Set` for a click.
+    pub typed: Typed,
+    /// Whether the control was no longer where the look saw it, and was
+    /// found again as the only one of its kind and name.
+    pub refound: bool,
+}
+
+/// What a field that did not take its value gets instead: `Replace` where
+/// it held some text, which typing would only add to.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn keyboard(before: Option<&str>) -> Typed {
+    match before {
+        Some(before) if !before.is_empty() => Typed::Replace,
+        _ => Typed::Focused,
+    }
+}
+
+/// The one live control that is `expected` by kind and name, as an index
+/// into `live`, for when the control moved while the window was rebuilt. A
+/// control without a name is never found this way, nor is one of several
+/// alike.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn refound(expected: &Control, live: &[trice_core::Found]) -> Option<usize> {
+    let name = expected.name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let mut same = live
+        .iter()
+        .enumerate()
+        .filter(|(_, found)| {
+            found.control.kind == expected.kind && found.control.name.trim() == name
+        })
+        .map(|(i, _)| i);
+    let only = same.next()?;
+    same.next().is_none().then_some(only)
 }
 
 /// Whether a field took `text` as its value, judged by what it held
@@ -142,16 +187,18 @@ impl Window {
     /// Clicks the control the look numbers `number`, as a user would: it
     /// presses a button, follows a link, toggles a checkbox, chooses an
     /// entry or opens a menu. Fails, doing nothing, when that place in the
-    /// window now holds another control.
-    pub fn click(&self, number: u32) -> Result<(), String> {
+    /// window now holds another control and the control is not found again
+    /// as the only one of its kind and name.
+    pub fn click(&self, number: u32) -> Result<Operated, String> {
         let (path, control) = self.at(number)?;
-        platform::operate(&self.target, path, control, Operation::Click).map(|_| ())
+        platform::operate(&self.target, path, control, Operation::Click)
     }
 
     /// Puts `text` into the field the look numbers `number`. A field that
     /// takes a whole value gets exactly `text`; any other gets the keyboard,
-    /// and the caller types `text` where its cursor is.
-    pub fn type_into(&self, number: u32, text: &str) -> Result<Typed, String> {
+    /// and the caller types `text` where its cursor is, after selecting all
+    /// where the answer is `Typed::Replace`.
+    pub fn type_into(&self, number: u32, text: &str) -> Result<Operated, String> {
         let (path, control) = self.at(number)?;
         if control.state.secret {
             return Err("Trice does not type passwords; type it yourself.".into());
@@ -268,6 +315,58 @@ mod tests {
             moved_on(&control(Kind::Button, ""), None),
             "The control Trice meant (an unnamed button) is gone from the window, so Trice did nothing. Look again."
         );
+    }
+
+    #[test]
+    fn a_field_that_kept_its_text_is_replaced_not_added_to() {
+        assert_eq!(keyboard(Some("@Jamie")), Typed::Replace);
+        assert_eq!(keyboard(Some("")), Typed::Focused);
+        assert_eq!(keyboard(None), Typed::Focused);
+    }
+
+    fn live(controls: &[(Kind, &str)]) -> Vec<trice_core::Found> {
+        controls
+            .iter()
+            .map(|(kind, name)| trice_core::Found {
+                depth: 0,
+                offscreen: false,
+                control: control(*kind, name),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_control_that_moved_is_found_again_when_it_is_the_only_one() {
+        let window = live(&[
+            (Kind::List, "Results"),
+            (Kind::Item, "Jamie"),
+            (Kind::Choice, "Quick Switcher"),
+        ]);
+        let want = control(Kind::Choice, " Quick Switcher ");
+        assert_eq!(refound(&want, &window), Some(2));
+    }
+
+    #[test]
+    fn a_control_is_not_found_again_when_none_or_several_match() {
+        let window = live(&[
+            (Kind::Choice, "Quick Switcher"),
+            (Kind::Choice, "Quick Switcher"),
+            (Kind::Link, "Send"),
+        ]);
+        assert_eq!(
+            refound(&control(Kind::Choice, "Quick Switcher"), &window),
+            None
+        );
+        assert_eq!(refound(&control(Kind::Button, "Send"), &window), None);
+        assert_eq!(refound(&control(Kind::Link, "Send"), &window), Some(2));
+    }
+
+    #[test]
+    fn an_unnamed_control_is_never_found_again() {
+        let window = live(&[(Kind::Button, ""), (Kind::Button, "  ")]);
+        assert_eq!(refound(&control(Kind::Button, ""), &window), None);
+        let one = live(&[(Kind::Field, "")]);
+        assert_eq!(refound(&control(Kind::Field, ""), &one), None);
     }
 
     #[test]

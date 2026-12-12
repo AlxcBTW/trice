@@ -1011,6 +1011,7 @@ mod tests {
                 cached: 0,
                 output: 100,
             },
+            answer: None,
             trail: Trail {
                 taint: Some(crate::Taint::Clean),
                 ..Trail::default()
