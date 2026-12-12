@@ -275,7 +275,14 @@ mod tests {
             due.recv_timeout(Duration::from_secs(5)).unwrap().text,
             "Missed"
         );
-        thread::sleep(Duration::from_millis(100));
+        // The file is written once the reminder is handed over, which a
+        // busy machine may take a while to get to.
+        for _ in 0..250 {
+            if read(&path).len() == 1 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
         assert_eq!(read(&path).len(), 1);
     }
 
