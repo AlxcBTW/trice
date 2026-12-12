@@ -29,30 +29,25 @@
 
 ## Hand over the whole job
 
-Hold a key, say the job, and go back to what you were doing. Trice works through it in your apps and files, and asks you before anything that leaves your computer or can't be taken back.
+Hold a key, say the job, and go back to what you were doing. Trice works through it in your apps, your files and the services you add with `trice add`, and asks you before anything that leaves your computer or can't be taken back.
 
 | You say | Trice |
 | --- | --- |
 | "File every invoice that came in by email this month, log it in Invoices.xlsx and tell me what's due this week" | Saves each PDF to your Invoices folder, adds supplier, amount and due date as a row, and names the ones due by Friday |
+| "Turn every bug in this mail thread into a Linear issue and reply with the links" | Opens one issue per bug in Linear, asks before each goes out, and writes the reply with the links in your mail app |
 | "Enter every customer in this sheet into our order system" | Types each row into the desktop app your company runs on, the one with no API, and checks every record it saved |
+| "Which payments failed this week? Draft a note to each customer" | Looks the payments up in Stripe without asking, since that only reads, and leaves one draft per customer in your mail app |
 | "Compare the supplier's new price list with our order sheet" | Reads the PDF and the spreadsheet side by side and marks every price that went up, with the old price beside it |
 | "Watch how I do this one" | Follows along while you do it once, then does the next forty the same way |
+| "Open a GitHub issue for this error", with the log selected | Files the issue with the log attached, once you have seen exactly what it will post |
 | "Every Friday at 5, put this week's sales in the report and draft the email to the team" | Fills in the report and leaves the email ready for you to send |
+| "Write this week's release notes from the done Jira tickets into Confluence" | Collects the tickets, drafts the page and shows it to you before it publishes |
 | "Free up 20 GB on C:" | Shows what it would remove and how much each part frees, cleans up after your yes, and says what you got back |
 | "Brief me on Anna before my 2 pm call" | Reads your last threads with her, what she sent and what is still open, and puts a one-page brief in front of you |
-| "Fill in this form with the details from that email" | Reads both windows and fills every field, then leaves Submit to you |
-| "Read the lease in Downloads and put every deadline in my calendar" | Adds an event for each deadline. With a local model, the lease never leaves your computer |
-
-Add the services you use with `trice add`, and one job runs through your desktop apps and your services together:
-
-| You say | Trice |
-| --- | --- |
-| "Turn every bug in this mail thread into a Linear issue and reply with the links" | Opens one issue per bug in Linear, asks before each goes out, and writes the reply with the links in your mail app |
-| "Which payments failed this week? Draft a note to each customer" | Looks the payments up in Stripe without asking, since that only reads, and leaves one draft per customer in your mail app |
-| "Open a GitHub issue for this error", with the log selected | Files the issue with the log attached, once you have seen exactly what it will post |
-| "Write this week's release notes from the done Jira tickets into Confluence" | Collects the tickets, drafts the page and shows it to you before it publishes |
 | "Every morning at 9, put what I closed in Linear yesterday into my standup note" | Runs as a routine and has the note ready before your standup |
+| "Fill in this form with the details from that email" | Reads both windows and fills every field, then leaves Submit to you |
 | "Add everyone who replied to the event mail to HubSpot" | Reads the replies in your mail app and adds each person through Zapier's server, which reaches the apps you connected there |
+| "Read the lease in Downloads and put every deadline in my calendar" | Adds an event for each deadline. With a local model, the lease never leaves your computer |
 
 Linear, Stripe, GitHub, Atlassian and Zapier connect with an access token today. Services that need a browser sign-in, such as Notion and Slack, come with v0.1.0.
 
