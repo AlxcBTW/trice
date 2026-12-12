@@ -47,6 +47,7 @@
   .mark { display: flex; align-items: center; gap: 8px; font-weight: 500; }
   .mark svg { width: 16px; height: 16px; flex: none; }
   .mark.problem svg { color: var(--problem); }
+  .mark .took { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
   /* A reminder stays until the next gesture, so it says only what and when.
      Several that came due together stack, their words on one edge. */
   .pill.reminding { height: auto; min-height: 36px; padding: 8px 16px; }
@@ -266,8 +267,14 @@ const island = {
         const mark = document.createElement("span");
         mark.className = PROBLEM.has(state.mark) ? "mark problem" : "mark";
         mark.append(icon(state.mark), state.label);
+        if (state.took) {
+          const took = document.createElement("span");
+          took.className = "took";
+          took.textContent = state.took;
+          mark.append(took);
+        }
         this.pillWith(mark);
-        this.say(state.label);
+        this.say(state.took ? `${state.label}, ${state.took}` : state.label);
         this.timer = setTimeout(() => {
           pill.classList.add("leaving");
           this.timer = setTimeout(() => { this.show({ kind: "hidden" }); send({ type: "faded" }); }, 170);

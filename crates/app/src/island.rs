@@ -34,8 +34,14 @@ pub enum View<'a> {
     Listening,
     /// Speech is being turned into text.
     Working,
-    /// How a gesture ended, shown briefly.
-    Outcome { mark: Mark, label: &'a str },
+    /// How a gesture ended, shown briefly; `took` says how long a run
+    /// that acted took, and in how many steps.
+    Outcome {
+        mark: Mark,
+        label: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        took: Option<&'a str>,
+    },
     /// The panel, open for typing; `app` is where results will go. `undo`
     /// is what the latest action did, while it can still be undone.
     Ask {
@@ -347,6 +353,7 @@ mod tests {
         let view = View::Outcome {
             mark: Mark::Inserted,
             label: "Inserted",
+            took: None,
         };
         assert_eq!(
             serde_json::to_string(&view).unwrap(),

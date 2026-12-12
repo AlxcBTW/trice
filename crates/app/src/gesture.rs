@@ -368,6 +368,8 @@ struct Panel {
     generation: u64,
     /// The latest question, and the answer to it once one came.
     question: String,
+    /// When the latest question was asked.
+    asked: Instant,
     answer: Option<String>,
     /// What verbs looked up for the answer.
     actions: Vec<Action>,
@@ -678,6 +680,7 @@ impl Gesture {
             self.island.show(&View::Outcome {
                 mark: ending.mark,
                 label: ending.label,
+                took: None,
             });
         }
         self.record(timing, String::new(), ending.outcome, into_panel);
@@ -720,6 +723,7 @@ impl Gesture {
             selection,
             started_unix_ms,
             opened: Instant::now(),
+            asked: Instant::now(),
             generation: 0,
             question: String::new(),
             answer: None,
@@ -788,6 +792,7 @@ impl Gesture {
         self.island.show(&View::Outcome {
             mark,
             label: &shorten(label, LABEL),
+            took: None,
         });
     }
 
@@ -914,6 +919,7 @@ impl Gesture {
         self.questions += 1;
         panel.generation = self.questions;
         panel.question.clone_from(&text);
+        panel.asked = Instant::now();
         let selected = panel.selection.get().cloned();
         let generation = panel.generation;
         let (app, title) = panel
@@ -1259,9 +1265,12 @@ impl Gesture {
                 (true, false) => (Mark::Failed, all.join(" ")),
                 (false, _) => (Mark::Failed, failed.join(" ")),
             };
+            let took =
+                matches!(mark, Mark::Inserted).then(|| took(panel.asked.elapsed(), actions.len()));
             self.island.show(&View::Outcome {
                 mark,
                 label: &shorten(&said, LABEL),
+                took: took.as_deref(),
             });
         }
         let outcome = match any_done {
@@ -1446,6 +1455,7 @@ impl Gesture {
         self.island.show(&View::Outcome {
             mark: Mark::Failed,
             label,
+            took: None,
         });
     }
 
@@ -1584,6 +1594,20 @@ fn capitalise(text: &str) -> String {
 }
 
 /// `text` cut to at most `limit` characters, with an ellipsis where it was cut.
+/// How long a run took and how many steps it made, as the pill shows it
+/// beside what was done: "4.2 s · 2 steps".
+fn took(time: Duration, steps: usize) -> String {
+    let seconds = time.as_secs_f64();
+    let time = match seconds < 10.0 {
+        true => format!("{seconds:.1} s"),
+        false => format!("{} s", seconds.round()),
+    };
+    match steps {
+        1 => format!("{time} · 1 step"),
+        steps => format!("{time} · {steps} steps"),
+    }
+}
+
 fn shorten(text: &str, limit: usize) -> String {
     match text.char_indices().nth(limit) {
         None => text.to_owned(),
