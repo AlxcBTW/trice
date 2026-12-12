@@ -81,7 +81,7 @@ _Avoid_: marketplace, store, hub
 ## Learning
 
 **Convention**:
-A learned, scoped mapping from what the user says to what Trice does. It has an expiry and stays only while replay shows it saves effort.
+A learned, scoped mapping from what the user says to what Trice does. It has an expiry and stays only while replay shows it saves effort. One kind writes dictated words the way the user keeps correcting them; an action convention runs, without the model, the actions the model always chose for the same ask.
 _Avoid_: shortcut, skill, memory, rule, habit, macro
 
 **Replay**:

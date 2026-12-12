@@ -119,6 +119,7 @@ mod tests {
             text: text.into(),
             outcome,
             actions: Vec::new(),
+            by_convention: false,
             reaction: None,
         }
     }

@@ -236,7 +236,7 @@ fn report(paths: &Paths) -> Result {
     if conventions.is_empty() {
         println!(
             "Conventions: none yet. Trice learns one when you correct the same words the same \
-             way in two dictations."
+             way in two dictations, or when the model does the same for the same ask in two apps."
         );
     } else {
         println!("Conventions:");
@@ -249,6 +249,19 @@ fn report(paths: &Paths) -> Result {
             println!(
                 "  \u{201c}{}\u{201d} \u{2192} \u{201c}{}\u{201d}{scope}, saved {} corrections",
                 c.said, c.writes, c.saves
+            );
+        }
+        for c in conventions.actions() {
+            let runs: Vec<String> = c
+                .runs
+                .iter()
+                .map(|(verb, input)| format!("{verb} {input}"))
+                .collect();
+            println!(
+                "  \u{201c}{}\u{201d} runs {} without the model, saved {} model turns",
+                c.said,
+                runs.join(", then "),
+                c.saves
             );
         }
     }

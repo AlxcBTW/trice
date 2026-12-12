@@ -18,7 +18,7 @@ use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use trice_core::{Action, Conventions, Episode, Log, Outcome, Reaction};
+use trice_core::{Action, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, gate};
 use trice_desktop::Focus;
 use trice_verbs::{Ask, Consent, Contract, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
@@ -157,7 +157,11 @@ pub fn run(paths: &Paths) -> Result {
         println!("Replaying {} instead of the microphone.", file.display());
     }
     println!("Microphone: {microphone}");
-    println!("Conventions: {}", gesture.conventions.iter().count());
+    println!(
+        "Conventions: {} for dictation, {} for asks",
+        gesture.conventions.iter().count(),
+        gesture.conventions.actions().count()
+    );
     match &gesture.provider {
         Ok(provider) => println!("Model: {}", provider.model()),
         Err(unset) => println!("Model: none. {}", unset.text),
@@ -217,6 +221,8 @@ enum Event {
         timing: Timing,
         question: String,
         actions: Vec<Action>,
+        /// Whether a convention chose them, rather than the model.
+        by_convention: bool,
     },
     /// The panel's question number `generation` led to an effect that
     /// needs the user's consent; `reply` carries their answer to it.
@@ -351,7 +357,8 @@ impl Gesture {
                 timing,
                 question,
                 actions,
-            } => self.acted(generation, &timing, question, actions),
+                by_convention,
+            } => self.acted(generation, &timing, question, actions, by_convention),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
             Event::Asked {
                 generation,
@@ -677,15 +684,6 @@ impl Gesture {
         self.questions += 1;
         panel.generation = self.questions;
         panel.question.clone_from(&text);
-        let provider = match &self.provider {
-            Ok(provider) => Arc::clone(provider),
-            Err(unset) => {
-                return self.island.show(&View::Problem {
-                    text: unset.text,
-                    fix: unset.fix,
-                });
-            }
-        };
         let generation = panel.generation;
         let (app, title) = panel
             .focus
@@ -700,8 +698,6 @@ impl Gesture {
             held: Duration::ZERO,
             released: panel.opened,
         };
-        let verbs = self.verbs.clone();
-        let proxy = self.proxy.clone();
         let forward = self.proxy.clone();
         let ask: Ask = Arc::new(move |consent: &Consent| {
             let (reply, answer) = mpsc::channel();
@@ -712,6 +708,21 @@ impl Gesture {
             };
             forward.send_event(asked).is_ok() && answer.recv().unwrap_or(false)
         });
+        // Words the model always answered alike need no model (ADR 0014).
+        if let Some(runs) = self.conventional(&text) {
+            return self.run_convention(generation, timing, text, runs, ask);
+        }
+        let provider = match &self.provider {
+            Ok(provider) => Arc::clone(provider),
+            Err(unset) => {
+                return self.island.show(&View::Problem {
+                    text: unset.text,
+                    fix: unset.fix,
+                });
+            }
+        };
+        let verbs = self.verbs.clone();
+        let proxy = self.proxy.clone();
         self.island.show(&View::Thinking);
         thread::Builder::new()
             .name("trice-answer".into())
@@ -742,6 +753,7 @@ impl Gesture {
                         timing,
                         question: text,
                         actions: reply.actions,
+                        by_convention: false,
                     },
                     Ok(text) => Event::Answered {
                         generation,
@@ -753,6 +765,70 @@ impl Gesture {
                 });
             })
             .expect("the answer thread could not start");
+    }
+
+    /// The verbs and inputs an action convention runs for `asked`, if one
+    /// holds and every verb in it may run through a convention without a
+    /// word from the user.
+    fn conventional(&self, asked: &str) -> Option<Vec<(String, String)>> {
+        let verbs = self.verbs.as_deref()?;
+        let convention = self.conventions.acting(asked)?;
+        let may = |verb: &String| {
+            verbs.contract(verb).is_some_and(|contract| {
+                contract.acts() && gate(contract.class, Origin::Convention) == Gate::Run
+            })
+        };
+        convention
+            .runs
+            .iter()
+            .all(|(verb, _)| may(verb))
+            .then(|| convention.runs.clone())
+    }
+
+    /// Runs, on a thread of its own, the actions an action convention
+    /// chose for the panel's question `generation`, and ends the question
+    /// as the model's actions would. The first that fails ends the run.
+    fn run_convention(
+        &mut self,
+        generation: u64,
+        timing: Timing,
+        question: String,
+        runs: Vec<(String, String)>,
+        ask: Ask,
+    ) {
+        let Some(verbs) = self.verbs.clone() else {
+            return;
+        };
+        let proxy = self.proxy.clone();
+        self.island.show(&View::Thinking);
+        thread::Builder::new()
+            .name("trice-convention".into())
+            .spawn(move || {
+                let mut actions = Vec::new();
+                for (verb, input) in runs {
+                    let (report, done) = match verbs.run_asking(&verb, &input, Arc::clone(&ask)) {
+                        Ok(report) => (report, true),
+                        Err(why) => (why, false),
+                    };
+                    actions.push(Action {
+                        verb,
+                        input,
+                        report,
+                        done,
+                    });
+                    if !done {
+                        break;
+                    }
+                }
+                let _ = proxy.send_event(Event::Acted {
+                    generation,
+                    timing,
+                    question,
+                    actions,
+                    by_convention: true,
+                });
+            })
+            .expect("the convention thread could not start");
     }
 
     fn current(&mut self, generation: u64) -> Option<&mut Panel> {
@@ -807,11 +883,26 @@ impl Gesture {
         });
     }
 
-    /// The model did what was asked. If the question is still the panel's,
-    /// the panel's work is done: it closes into a short note of what
-    /// happened, and the keyboard stays where the action put it, such as in
-    /// an app it opened. The episode is logged either way.
-    fn acted(&mut self, generation: u64, timing: &Timing, question: String, actions: Vec<Action>) {
+    /// The model, or a convention, did what was asked. If the question is
+    /// still the panel's, the panel's work is done: it closes into a short
+    /// note of what happened, and the keyboard stays where the action put
+    /// it, such as in an app it opened. The episode is logged either way.
+    fn acted(
+        &mut self,
+        generation: u64,
+        timing: &Timing,
+        question: String,
+        actions: Vec<Action>,
+        by_convention: bool,
+    ) {
+        let failed: Vec<&str> = actions
+            .iter()
+            .filter(|action| !action.done)
+            .map(|action| action.report.as_str())
+            .collect();
+        // Only a convention's actions can all fail: when the model's do, it
+        // says why in words.
+        let any_done = actions.iter().any(|action| action.done);
         let current = self.panel.as_ref().map(|panel| panel.generation) == Some(generation);
         if current && let Some(panel) = self.panel.take() {
             let kept = self.island.has_keyboard();
@@ -824,14 +915,27 @@ impl Gesture {
                 .filter(|action| action.done)
                 .map(|action| action.report.as_str())
                 .collect();
+            let (mark, said) = match any_done {
+                true => (Mark::Inserted, reports.join(" ")),
+                false => (Mark::Failed, failed.join(" ")),
+            };
             self.island.show(&View::Outcome {
-                mark: Mark::Inserted,
-                label: &shorten(&reports.join(" "), LABEL),
+                mark,
+                label: &shorten(&said, LABEL),
             });
         }
-        let mut episode = self.episode(timing, question, Outcome::Acted, true);
+        let outcome = match any_done {
+            true => Outcome::Acted,
+            false => Outcome::Failed(failed.join(" ")),
+        };
+        let mut episode = self.episode(timing, question, outcome, true);
         episode.actions = actions;
+        episode.by_convention = by_convention;
         self.log_episode(episode);
+        // What the model chose is evidence for an action convention.
+        if !by_convention {
+            self.relearn();
+        }
     }
 
     /// Sends the answer to the app the user came from.
@@ -897,6 +1001,7 @@ impl Gesture {
             text,
             outcome,
             actions: Vec::new(),
+            by_convention: false,
             reaction: None,
         }
     }
@@ -957,6 +1062,16 @@ impl Gesture {
                 );
             }
         }
+        for convention in learned.actions() {
+            if self.conventions.acting(&convention.said).is_none() {
+                let verbs: Vec<&str> = convention.runs.iter().map(|(v, _)| v.as_str()).collect();
+                println!(
+                    "  learned: {} \u{2192} {}",
+                    convention.said,
+                    verbs.join(", ")
+                );
+            }
+        }
         self.conventions = learned;
     }
 }
@@ -1005,7 +1120,16 @@ fn describe(episode: &Episode) -> String {
         Outcome::Inserted(_) => format!("{timing}: {}", episode.text),
         Outcome::Acted => {
             let reports: Vec<&str> = episode.actions.iter().map(|a| a.report.as_str()).collect();
-            format!("{timing}: {} \u{2192} {}", episode.text, reports.join(" "))
+            let by = if episode.by_convention {
+                " (by convention)"
+            } else {
+                ""
+            };
+            format!(
+                "{timing}: {} \u{2192} {}{by}",
+                episode.text,
+                reports.join(" ")
+            )
         }
         Outcome::Empty => format!("{timing}: nothing recognised"),
         Outcome::Aborted => "too short, ignored".into(),

@@ -23,7 +23,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use serde_json::{Value, json};
@@ -43,6 +43,9 @@ const ANSWER: [&str; 3] = ["I'll send ", "the weekly report ", "on Friday."];
 /// What the user asks Trice to do, and the page the stand-in model opens.
 const ACT: &str = "Open my test page";
 const PAGE: &str = "/opened";
+
+/// What the user asks in the test of action conventions.
+const AGAIN: &str = "Open my page again";
 
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
@@ -239,7 +242,92 @@ fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
         "the model was asked again: {later:?}"
     );
     drop((trice, notepad));
-    // The browser would take the keyboard from the next test.
+    close_browsers();
+}
+
+#[test]
+#[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn an_ask_the_model_always_answered_alike_runs_without_it() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // The model is not needed; if it is asked, it says so.
+    let (address, requests) = model_service(|_, _| vec![said_piece("The model was asked.")]);
+    let root = address.trim_end_matches("/v1").to_owned();
+    // It answered these words twice before, in two apps, by opening a page.
+    let input = json!({"url": format!("{root}{PAGE}")}).to_string();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let path = dirs::data_dir().unwrap().join("Trice").join("log.jsonl");
+    let mut log = Log::open(&path).expect("the log opens");
+    for (app, minutes_ago) in [("Code", 2), ("Chrome", 1)] {
+        log.append(&Episode {
+            started_at_ms: now - minutes_ago * 60_000,
+            held_ms: 0,
+            latency_ms: 900,
+            app: Some(app.into()),
+            asked: true,
+            text: AGAIN.into(),
+            outcome: Outcome::Acted,
+            actions: vec![Action {
+                verb: "open-link".into(),
+                input: input.clone(),
+                report: "Opened the page.".into(),
+                done: true,
+            }],
+            by_convention: false,
+            reaction: None,
+        })
+        .expect("the log takes an episode");
+    }
+    drop(log);
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    let asked = AGAIN.to_lowercase();
+    keys.text(&asked).unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+
+    // The browser fetches the page, and the model is never asked.
+    match requests.recv_timeout(Duration::from_secs(60)) {
+        Ok(request) if request == format!("GET {PAGE}") => {}
+        other => panic!("expected the page to be fetched, got {other:?}"),
+    }
+    let report = format!("Opened {}.", root.trim_start_matches("http://"));
+    said(
+        &lines,
+        &[&format!("{report} (by convention)")],
+        Duration::from_secs(10),
+    );
+    let episode = last(|e| e.by_convention).expect("the action was logged");
+    assert!(episode.asked);
+    assert_eq!(episode.text, asked);
+    assert_eq!(episode.outcome, Outcome::Acted);
+    assert_eq!(episode.actions[0].input, input);
+    let later: Vec<String> = requests.try_iter().collect();
+    assert!(
+        later.iter().all(|r| r.starts_with("GET ")),
+        "the model was asked: {later:?}"
+    );
+    drop((trice, notepad));
+    close_browsers();
+}
+
+/// Ends the browsers a test opened, which would take the keyboard from the
+/// next test.
+fn close_browsers() {
     for browser in ["msedge.exe", "chrome.exe", "firefox.exe"] {
         let _ = Command::new("taskkill")
             .args(["/F", "/T", "/IM", browser])

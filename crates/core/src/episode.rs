@@ -58,6 +58,9 @@ pub struct Episode {
     /// The verbs Trice ran, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<Action>,
+    /// Whether a convention chose the actions, rather than the model.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_convention: bool,
     /// What the user did with the outcome, once known.
     pub reaction: Option<Reaction>,
 }
