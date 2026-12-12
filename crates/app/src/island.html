@@ -346,12 +346,14 @@ const island = {
         box.append(question, consequence);
         this.setAnswer(box);
         $("consent").textContent = state.act;
+        $("choices").dataset.id = state.id;
         $("choices").hidden = false;
         $("escape").textContent = "cancel";
         // The least harmful choice has the keyboard, so an Enter meant for
         // the question never says yes.
         $("decline").focus();
         this.say(`${state.question} ${state.consequence}`);
+        send({ type: "asking", id: state.id });
         return;
       }
       case "problem": {
@@ -454,10 +456,12 @@ $("ask").addEventListener("input", () => {
 $("insert").addEventListener("click", () => send({ type: "insert" }));
 
 function consent(given) {
-  $("choices").hidden = true;
+  const choices = $("choices");
+  if (choices.hidden) return;
+  choices.hidden = true;
   $("escape").textContent = "close";
   $("ask").focus();
-  send({ type: "consent", given });
+  send({ type: "consent", id: Number(choices.dataset.id), given });
 }
 $("decline").addEventListener("click", () => consent(false));
 $("consent").addEventListener("click", () => consent(true));

@@ -145,6 +145,7 @@ pub fn run(paths: &Paths) -> Result {
         provider,
         verbs,
         questions: 0,
+        consents: 0,
         due: Vec::new(),
         log,
         island,
@@ -278,9 +279,18 @@ struct Panel {
     answer: Option<String>,
     /// What verbs looked up for the answer.
     actions: Vec<Action>,
-    /// Where the user's answer goes while Trice asks for consent. Dropping
-    /// it, as closing the panel does, says no.
-    consent: Option<mpsc::Sender<bool>>,
+    /// What Trice asks consent for, if it does. Dropping it, as closing
+    /// the panel does, says no.
+    consent: Option<Asking>,
+}
+
+/// A question for consent that waits for its answer.
+struct Asking {
+    id: u64,
+    /// The question and its consequence, for the record.
+    said: String,
+    /// Where the user's answer goes.
+    reply: mpsc::Sender<bool>,
 }
 
 /// How a gesture without text ended, for the log and for the Island.
@@ -306,6 +316,8 @@ struct Gesture {
     verbs: Option<Arc<Verbs>>,
     /// Questions asked since start.
     questions: u64,
+    /// Questions for consent asked since start.
+    consents: u64,
     /// Reminders that came due and are not yet seen: on the Island, or
     /// waiting for the gesture under way to end.
     due: Vec<Reminder>,
@@ -534,7 +546,12 @@ impl Gesture {
             }
             Message::Faded => {}
             Message::Ready => self.island.loaded(),
-            Message::Consent { given } => self.consented(given),
+            Message::Asking { id } => {
+                if let Some(asking) = self.asking(id) {
+                    println!("trice: asks: {}", asking.said);
+                }
+            }
+            Message::Consent { id, given } => self.consented(id, given),
             Message::Size { height } => self.island.fit(height),
         }
     }
@@ -577,22 +594,38 @@ impl Gesture {
         if panel.generation != generation {
             return;
         }
-        println!("trice: asks: {} {}", consent.question, consent.consequence);
-        panel.consent = Some(reply);
+        self.consents += 1;
+        let id = self.consents;
+        panel.consent = Some(Asking {
+            id,
+            said: format!("{} {}", consent.question, consent.consequence),
+            reply,
+        });
         self.island.show(&View::Consent {
+            id,
             question: &consent.question,
             consequence: &consent.consequence,
             act: &consent.act,
         });
     }
 
-    /// The user answered what Trice asked consent for; the model goes on.
-    fn consented(&mut self, given: bool) {
-        let Some(reply) = self.panel.as_mut().and_then(|panel| panel.consent.take()) else {
+    /// The question for consent `id`, if it still waits for its answer.
+    fn asking(&self, id: u64) -> Option<&Asking> {
+        let panel = self.panel.as_ref()?;
+        panel.consent.as_ref().filter(|asking| asking.id == id)
+    }
+
+    /// The user answered the question `id`; the model goes on. An answer
+    /// to a question that no longer waits reaches nothing.
+    fn consented(&mut self, id: u64, given: bool) {
+        if self.asking(id).is_none() {
+            return;
+        }
+        let Some(asking) = self.panel.as_mut().and_then(|panel| panel.consent.take()) else {
             return;
         };
         println!("trice: consent {}", if given { "given" } else { "refused" });
-        let _ = reply.send(given);
+        let _ = asking.reply.send(given);
         self.island.show(&View::Thinking);
     }
 

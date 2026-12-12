@@ -6,7 +6,7 @@
     "properties": {
       "level": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The volume to set, from 0 to 100, as the system's slider shows it" },
       "change": { "type": "integer", "minimum": -100, "maximum": 100, "description": "Points to raise (above 0) or lower (below 0) the volume by, instead of a level" },
-      "muted": { "type": "boolean", "description": "true to mute the sound, false to unmute it; a level or change above 0 unmutes anyway" }
+      "muted": { "type": "boolean", "description": "true to mute the sound, false to unmute it; a level above 0 or a raise unmutes anyway" }
     },
     "additionalProperties": false
   },

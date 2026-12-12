@@ -27,7 +27,8 @@ impl Guest for Exchange {
         let Input { amount, from, to } = serde_json::from_str(&input).map_err(|e| {
             format!("Expected {{\"amount\": ..., \"from\": ..., \"to\": ...}}: {e}")
         })?;
-        let amount = amount.unwrap_or(1.0);
+        // Adding 0.0 turns -0 into 0, which nobody writes.
+        let amount = amount.unwrap_or(1.0) + 0.0;
         if !amount.is_finite() {
             return Err("The amount has to be a number.".into());
         }
@@ -37,15 +38,27 @@ impl Guest for Exchange {
             from.to_lowercase(),
             to.to_lowercase()
         ))
-        .map_err(|e| match e.split_once("\"message\":\"") {
+        .map_err(|e| match said(&e) {
             // Frankfurter says what was wrong, such as "invalid currency: XYZ".
-            Some((_, said)) => format!("Frankfurter: {}.", said.trim_end_matches("\"}")),
+            Some(said) => format!("Frankfurter: {said}."),
             None => e,
         })?;
         let Rate { date, rate } = serde_json::from_str(&body)
             .map_err(|e| format!("Frankfurter sent something unexpected: {e}"))?;
+        if !(amount * rate).is_finite() {
+            return Err("The amount is too large to convert.".into());
+        }
         Ok(report(amount, &from, &to, rate, &date))
     }
+}
+
+/// The message in Frankfurter's answer to a request it refused, such as
+/// `{"status":422,"message":"invalid currency: XYZ"}`, which `fetch`
+/// passes on after the status.
+fn said(error: &str) -> Option<String> {
+    let body = &error[error.find('{')?..];
+    let refused: serde_json::Value = serde_json::from_str(body).ok()?;
+    refused["message"].as_str().map(str::to_owned)
 }
 
 export!(Exchange);

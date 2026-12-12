@@ -57,7 +57,9 @@ pub enum View<'a> {
     /// Trice asks before an effect that cannot be undone or reaches other
     /// people, in its own words: what will happen, what follows from it,
     /// and the words on the button that lets it happen.
+    /// `id` comes back with the answer, so it reaches only this question.
     Consent {
+        id: u64,
         question: &'a str,
         consequence: &'a str,
         act: &'a str,
@@ -99,8 +101,10 @@ pub enum Message {
     Faded,
     /// The page has loaded and can show things.
     Ready,
-    /// The user said yes or no to what Trice asked consent for.
-    Consent { given: bool },
+    /// The question `id` is shown, with the keyboard on Cancel.
+    Asking { id: u64 },
+    /// The user said yes or no to the question `id`.
+    Consent { id: u64, given: bool },
     /// What is shown changed height, in logical pixels.
     Size { height: f64 },
 }

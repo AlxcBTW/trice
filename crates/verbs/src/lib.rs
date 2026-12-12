@@ -336,12 +336,22 @@ impl Contract {
         if !valid_name(name) {
             return Some(format!("{name:?} is not a verb name"));
         }
-        if let Some(farther) = self.permissions.iter().find(|p| p.class() > self.class) {
-            return Some(format!(
-                "verb {name} may {}, so its class must be {:?}",
-                farther.what(),
-                farther.class()
-            ));
+        // Consent is asked where an effect happens (ADR 0013), so a class
+        // above what the verb may do would claim a question nobody asks.
+        let gravest = self.permissions.iter().max_by_key(|p| p.class());
+        let class = gravest.map_or(ActionClass::Reversible, |p| p.class());
+        if self.class != class {
+            return Some(match gravest.filter(|p| p.class() > self.class) {
+                Some(farther) => format!(
+                    "verb {name} may {}, so its class must be {class:?}",
+                    farther.what()
+                ),
+                None => format!(
+                    "verb {name} is {:?}, but nothing it may do asks the user first, \
+                     so its class must be {class:?}",
+                    self.class
+                ),
+            });
         }
         let fetches = self.permissions.contains(&Permission::Fetch);
         if fetches == self.hosts.is_empty() {
@@ -727,25 +737,33 @@ impl bindings::trice::verb::desktop::Host for Run {
                 "The user chose not to empty the {name}, so nothing was deleted."
             ));
         }
-        self.desktop.empty_trash()?;
+        if let Err(failed) = self.desktop.empty_trash() {
+            // Emptied meanwhile, say from Explorer: what the user wanted
+            // is done, though the system calls it a failure.
+            if !self.desktop.trash().is_ok_and(|trash| trash.items == 0) {
+                return Err(failed);
+            }
+        }
         Ok(format!("Emptied the {name}: {contents} deleted for good."))
     }
 
     fn volume(&mut self, level: Option<Loudness>, muted: Option<bool>) -> Result<String, String> {
         self.may(Permission::Volume)?;
         let before = self.desktop.sound()?;
-        let level = match level {
-            None => None,
-            Some(Loudness::To(level)) if level <= 100 => Some(level),
+        let (level, louder) = match level {
+            None => (None, false),
+            Some(Loudness::To(level)) if level <= 100 => (Some(level), level > 0),
             Some(Loudness::To(level)) => {
                 return Err(format!("{level} is not a volume; use 0 to 100."));
             }
             Some(Loudness::By(by)) => {
-                Some((i16::from(before.level) + i16::from(by)).clamp(0, 100) as u8)
+                let level = (i16::from(before.level) + i16::from(by)).clamp(0, 100) as u8;
+                (Some(level), by > 0 && level > 0)
             }
         };
-        // Asked for a level to hear, the user means to hear it.
-        let unmute = level.is_some_and(|level| level > 0).then_some(false);
+        // Asked for a level to hear, or for more, the user means to hear
+        // it; asked for less, they do not mean to hear more.
+        let unmute = louder.then_some(false);
         let after = Sound {
             level: level.unwrap_or(before.level),
             muted: muted.or(unmute).unwrap_or(before.muted),
@@ -801,6 +819,9 @@ mod tests {
         pages: Vec<(&'static str, &'static str)>,
         sound: Mutex<Sound>,
         dark: Mutex<bool>,
+        /// Someone else empties the trash just as Trice tries to.
+        emptied_elsewhere: bool,
+        trash_gone: Mutex<bool>,
     }
 
     impl Recorder {
@@ -839,15 +860,20 @@ mod tests {
         }
 
         fn trash(&self) -> Result<Trash, String> {
+            let gone = *self.trash_gone.lock().unwrap();
             Ok(Trash {
                 name: "Recycle Bin",
-                items: 23,
-                bytes: Some(1_288_490_189),
+                items: if gone { 0 } else { 23 },
+                bytes: Some(if gone { 0 } else { 1_288_490_189 }),
             })
         }
 
         fn empty_trash(&self) -> Result<(), String> {
             self.note("empty trash".into());
+            if self.emptied_elsewhere {
+                *self.trash_gone.lock().unwrap() = true;
+                return Err("Unexpected failure".into());
+            }
             Ok(())
         }
 
@@ -972,9 +998,12 @@ mod tests {
             ("{}", "The volume is at 60%, muted."),
             (
                 r#"{"change":-10}"#,
-                "Turned the sound on and set the volume to 50% (it was 60%).",
+                "Set the volume to 50% (it was 60%). The sound is still muted.",
             ),
-            (r#"{"change":70}"#, "Set the volume to 100% (it was 50%)."),
+            (
+                r#"{"change":70}"#,
+                "Turned the sound on and set the volume to 100% (it was 50%).",
+            ),
             (r#"{"muted":true}"#, "Muted the sound, which was at 100%."),
             (
                 r#"{"level":20,"muted":true}"#,
@@ -1007,6 +1036,10 @@ mod tests {
                     r#"{"date":"2026-12-12","base":"USD","quote":"EUR","rate":0.92393}"#,
                 ),
                 (
+                    "https://api.frankfurter.dev/v2/rate/eur/jpy",
+                    r#"{"date":"2026-12-12","base":"EUR","quote":"JPY","rate":160.52}"#,
+                ),
+                (
                     "https://api.frankfurter.dev/v2/rate/eur/btc",
                     r#"{"date":"2026-12-12","base":"EUR","quote":"BTC","rate":0.0000108231}"#,
                 ),
@@ -1034,7 +1067,15 @@ mod tests {
                 .unwrap_err()
                 .starts_with("dollars is not a currency code")
         );
-        assert_eq!(desktop.asked().len(), 3);
+        assert_eq!(
+            run(r#"{"amount":1e308,"from":"EUR","to":"JPY"}"#).unwrap_err(),
+            "The amount is too large to convert."
+        );
+        assert_eq!(
+            run(r#"{"amount":-0.0,"from":"EUR","to":"JPY"}"#).unwrap(),
+            "0 EUR is 0.00 JPY at the reference rate of 2026-12-12 (1 EUR = 160.52 JPY)."
+        );
+        assert_eq!(desktop.asked().len(), 5);
     }
 
     #[test]
@@ -1157,6 +1198,18 @@ mod tests {
         );
         assert!(contract("shared").is_some());
         assert_eq!(contract("irreversible"), None);
+
+        let opens = serde_json::from_str::<Contract>(
+            r#"{"name":"v","does":"","input":{},"class":"irreversible","permissions":["open-link"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            opens.fault().as_deref(),
+            Some(
+                "verb v is Irreversible, but nothing it may do asks the user first, \
+                 so its class must be Reversible"
+            )
+        );
     }
 
     /// Looks up the real weather and a real rate once:
@@ -1382,6 +1435,20 @@ mod tests {
         assert_eq!(
             verbs.contract("empty-trash").unwrap().class,
             ActionClass::Irreversible
+        );
+
+        // Emptied by someone else just then, the trash is as the user
+        // wanted it, whatever the system calls the attempt.
+        let elsewhere = Arc::new(Recorder {
+            emptied_elsewhere: true,
+            ..Recorder::default()
+        });
+        let verbs = Verbs::builtin(elsewhere).unwrap();
+        assert!(
+            verbs
+                .run_asking("empty-trash", "{}", answer(true))
+                .unwrap()
+                .starts_with("Emptied the Recycle Bin")
         );
     }
 

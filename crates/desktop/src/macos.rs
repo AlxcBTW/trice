@@ -51,7 +51,7 @@ pub(crate) fn empty_trash() -> Result<(), String> {
 
 pub(crate) fn sound() -> Result<(u8, bool), String> {
     // "output volume:50, input volume:75, alert volume:100, output muted:false"
-    let said = script(&["get volume settings"])?;
+    let said = script(&["get volume settings"], "read")?;
     let field = |name: &str| {
         said.split(',')
             .find_map(|field| field.trim().strip_prefix(name))
@@ -64,15 +64,19 @@ pub(crate) fn sound() -> Result<(u8, bool), String> {
 }
 
 pub(crate) fn set_sound(level: u8, muted: bool) -> Result<(), String> {
-    script(&[
-        &format!("set volume output volume {level}"),
-        &format!("set volume output muted {muted}"),
-    ])
+    script(
+        &[
+            &format!("set volume output volume {level}"),
+            &format!("set volume output muted {muted}"),
+        ],
+        "changed",
+    )
     .map(drop)
 }
 
-/// Runs AppleScript `lines`, which need no app's permission.
-fn script(lines: &[&str]) -> Result<String, String> {
+/// Runs AppleScript `lines` about the volume, which need no app's
+/// permission; if they fail, the volume could not be `done`.
+fn script(lines: &[&str], done: &str) -> Result<String, String> {
     let mut osascript = Command::new("osascript");
     for line in lines {
         osascript.args(["-e", line]);
@@ -83,7 +87,7 @@ fn script(lines: &[&str]) -> Result<String, String> {
     match out.status.success() {
         true => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
         false => Err(format!(
-            "The volume could not be changed: {}",
+            "The volume could not be {done}: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         )),
     }
