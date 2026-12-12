@@ -47,7 +47,13 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
         .expect("Trice starts");
     let lines = lines_of(&mut trice);
     let trice = Running(trice);
-    said(&lines, "Ready.", Duration::from_secs(180));
+    // The key works once Trice is ready; the model may load after that,
+    // and a gesture made meanwhile would wait for it and time the load.
+    said(
+        &lines,
+        &["Ready.", "Speech model loaded"],
+        Duration::from_secs(180),
+    );
     let kept = wait(Duration::from_secs(5), || {
         Field::focused().filter(|now| *now == field)
     });
@@ -59,7 +65,7 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
 
     let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
     press_hotkey(&mut keys, Duration::from_millis(900));
-    said(&lines, "after release:", Duration::from_secs(60));
+    said(&lines, &["after release:"], Duration::from_secs(60));
     let landed = wait(Duration::from_secs(10), || {
         field
             .text()
@@ -87,7 +93,11 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
     })
     .expect("the edit never showed up in Notepad");
     press_hotkey(&mut keys, Duration::from_millis(60));
-    said(&lines, "the earlier text became", Duration::from_secs(20));
+    said(
+        &lines,
+        &["the earlier text became"],
+        Duration::from_secs(20),
+    );
     keys.key(Key::Escape, Direction::Click).unwrap();
 
     let log = dirs::data_dir().unwrap().join("Trice").join("log.jsonl");
@@ -170,15 +180,19 @@ fn lines_of(trice: &mut Child) -> mpsc::Receiver<String> {
     lines
 }
 
-/// Waits until Trice prints a line containing `words`.
-fn said(lines: &mpsc::Receiver<String>, words: &str, limit: Duration) {
+/// Waits until Trice has printed a line containing each of `all`, in any
+/// order.
+fn said(lines: &mpsc::Receiver<String>, all: &[&str], limit: Duration) {
+    let mut unsaid = all.to_vec();
     let deadline = Instant::now() + limit;
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         match lines.recv_timeout(left) {
-            Ok(line) if line.contains(words) => return,
-            Ok(_) => {}
+            Ok(line) => unsaid.retain(|words| !line.contains(words)),
             Err(_) => break,
         }
+        if unsaid.is_empty() {
+            return;
+        }
     }
-    panic!("Trice never said {words:?}");
+    panic!("Trice never said {unsaid:?}");
 }
