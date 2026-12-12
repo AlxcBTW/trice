@@ -42,14 +42,18 @@ image)
 prepare)
   mkdir -p "$STORAGE"
   ISO="$WORK/setup.iso"
-  curl -L --fail --retry 3 -o "$ISO" 'https://go.microsoft.com/fwlink/p/?linkid=2195682&clcid=0x409&culture=en-us&country=us'
+  # Windows 11 Enterprise Evaluation 24H2 (26100), English (US): the direct link of
+  # Microsoft's evaluation download (the fwlink of the evaluation page leads to a form).
+  curl -L --fail --retry 3 -o "$ISO" 'https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso'
   ls -l "$ISO"
+  [ "$(stat -c %s "$ISO")" -gt 4000000000 ] || { echo "::error::the ISO download is too small"; exit 1; }
   docker_run --mount "type=bind,source=$ISO,target=/custom.iso" "$IMAGE" \
     -c './entry.sh --prepare-image true --start-client false'
   # The image is ready when the container ends on its own after shutting Windows down.
   for i in $(seq 1 150); do # up to 150 x 30 s = 75 min
     state=$(docker inspect -f '{{.State.Status}}' winarena)
     [ "$state" = exited ] && break
+    if docker logs winarena 2>&1 | grep -q "ERROR"; then docker logs --tail 40 winarena; echo "::error::the Windows setup reported an error"; exit 1; fi
     sleep 30
     [ $((i % 10)) -eq 0 ] && { echo "--- prepare, $((i / 2)) min"; docker logs --tail 5 winarena 2>&1 || true; df -h / | tail -1; }
   done
