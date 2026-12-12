@@ -1566,6 +1566,8 @@ pub(crate) struct Desktop {
     hands: Option<Hands>,
     /// The window Trice looked at last, whose numbers the model goes by.
     seen: Mutex<Option<Window>>,
+    /// When Trice last clicked or pressed keys.
+    acted: Mutex<Option<Instant>>,
 }
 
 /// Hands a chore to the event loop, which has the keyboard and knows the
@@ -1607,6 +1609,10 @@ const OPENING: Duration = Duration::from_secs(5);
 /// How long a command may run before it is stopped.
 const COMMAND: Duration = Duration::from_secs(60);
 
+/// How long after a click or keys of Trice's what plays may still change,
+/// as when a click starts a playlist.
+const SETTLING: Duration = Duration::from_secs(3);
+
 /// What clicking and typing say before any look.
 const LOOK_FIRST: &str = "Look at the app first.";
 
@@ -1618,7 +1624,13 @@ impl Desktop {
             reminders,
             hands,
             seen: Mutex::new(None),
+            acted: Mutex::new(None),
         }
+    }
+
+    /// Notes that Trice clicked or pressed keys just now.
+    fn acted(&self) {
+        *self.acted.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     }
 
     /// Has the event loop do the chore `make` builds around where to reply,
@@ -1710,7 +1722,9 @@ impl trice_verbs::Desktop for Desktop {
     }
 
     fn click(&self, number: u32) -> std::result::Result<(), String> {
-        self.seen().as_ref().ok_or(LOOK_FIRST)?.click(number)
+        self.seen().as_ref().ok_or(LOOK_FIRST)?.click(number)?;
+        self.acted();
+        Ok(())
     }
 
     fn type_into(&self, number: u32, text: &str) -> std::result::Result<(), String> {
@@ -1735,7 +1749,9 @@ impl trice_verbs::Desktop for Desktop {
         self.in_front(|_| {
             let keys = Keys::Chord(keys.to_owned());
             self.chore(|reply| Chore::Keys { keys, reply })?
-        })
+        })?;
+        self.acted();
+        Ok(())
     }
 
     fn shell(&self) -> Option<&'static str> {
@@ -1830,12 +1846,18 @@ impl trice_verbs::Desktop for Desktop {
             Next => To::Next,
             Previous => To::Previous,
         });
-        Ok(trice_desktop::media(act)?.map(|now| trice_verbs::Playing {
-            app: now.app,
-            title: now.title,
-            artist: now.artist,
-            playing: now.playing,
-        }))
+        let settle = match *self.acted.lock().unwrap_or_else(|e| e.into_inner()) {
+            Some(at) => SETTLING.saturating_sub(at.elapsed()),
+            None => Duration::ZERO,
+        };
+        Ok(
+            trice_desktop::media(act, settle)?.map(|now| trice_verbs::Playing {
+                app: now.app,
+                title: now.title,
+                artist: now.artist,
+                playing: now.playing,
+            }),
+        )
     }
 
     fn dark(&self) -> std::result::Result<bool, String> {

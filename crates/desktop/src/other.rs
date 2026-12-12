@@ -63,6 +63,10 @@ pub(crate) fn bring_forward(_: &WindowTarget) -> bool {
     false
 }
 
+pub(crate) fn describes_late(_: &WindowTarget) -> bool {
+    false
+}
+
 pub(crate) fn open_link(_: &str) -> Result<(), String> {
     Err("Opening links is not supported on this system yet.".into())
 }

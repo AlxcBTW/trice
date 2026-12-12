@@ -25,9 +25,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, SW_RESTORE, SetCursorPos, SetForegroundWindow, ShowWindow,
-    WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_RESTORE, SetCursorPos,
+    SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
 
 use trice_core::{Control, Found, Kind, State};
@@ -51,6 +51,16 @@ thread_local! {
 /// A top-level window, kept as a number so a `Window` can cross threads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WindowTarget(isize);
+
+/// Whether the window is Chromium's, which describes its page only once
+/// UI Automation asks: Chrome, Edge, and apps built on Chromium such as
+/// Spotify, Slack or Visual Studio Code.
+pub(crate) fn describes_late(window: &WindowTarget) -> bool {
+    let mut class = [0u16; 64];
+    // SAFETY: the buffer and its length match; any window value is checked.
+    let length = unsafe { GetClassNameW(window.0 as HWND, class.as_mut_ptr(), class.len() as i32) };
+    String::from_utf16_lossy(&class[..length.max(0) as usize]).starts_with("Chrome_WidgetWin")
+}
 
 pub(crate) fn window_at(focus: &Target) -> Option<WindowTarget> {
     let window = focus.0 as HWND;

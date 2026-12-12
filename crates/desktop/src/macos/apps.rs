@@ -27,6 +27,20 @@ const DEPTH: usize = 60;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WindowTarget(i32);
 
+/// Whether the app describes its windows only once asked to, as apps
+/// built on Electron do: asking is setting `AXManualAccessibility`, which
+/// only they accept, so this asks as it tells.
+pub(crate) fn describes_late(target: &WindowTarget) -> bool {
+    // SAFETY: creates a reference to the app's accessibility object and
+    // sets an attribute on it, which the app may refuse.
+    unsafe {
+        let app = AXUIElement::new_application(target.0);
+        app.set_messaging_timeout(PATIENCE_S);
+        let manual = CFString::from_static_str("AXManualAccessibility");
+        app.set_attribute_value(&manual, CFBoolean::new(true)) == AXError::Success
+    }
+}
+
 pub(crate) fn window_at(focus: &Target) -> Option<WindowTarget> {
     NSRunningApplication::runningApplicationWithProcessIdentifier(focus.0)
         .map(|_| WindowTarget(focus.0))

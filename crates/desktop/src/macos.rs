@@ -26,7 +26,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::Focus;
 
 mod apps;
-pub(crate) use apps::{WindowTarget, bring_forward, find_window, operate, read, window_at};
+pub(crate) use apps::{
+    WindowTarget, bring_forward, describes_late, find_window, operate, read, window_at,
+};
 
 /// The frontmost app's process id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

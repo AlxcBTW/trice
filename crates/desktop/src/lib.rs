@@ -7,6 +7,9 @@
 //! Island appear and disappear without ever taking the keyboard from that
 //! app, and take it only when the user asks to type into the Island.
 
+use std::thread;
+use std::time::{Duration, Instant};
+
 use raw_window_handle::HasWindowHandle;
 
 #[cfg(target_os = "macos")]
@@ -257,10 +260,63 @@ pub struct Playing {
     pub playing: bool,
 }
 
+/// How long a skip gets to show in what the app says plays.
+const SKIPPING: Duration = Duration::from_secs(2);
+
+/// How often what plays is read again while it may still change.
+const LISTENING: Duration = Duration::from_millis(150);
+
 /// Has the app that plays media `act`, where given, and says what plays
 /// in it; `None` when no app plays media.
-pub fn media(act: Option<Playback>) -> Result<Option<Playing>, String> {
-    platform::media(act)
+///
+/// Apps tell the system what plays a moment after it changed. After a skip,
+/// and for `settle` when something else may have changed it, such as a
+/// click in the app, what plays is read again until it changes or that
+/// time is up.
+pub fn media(act: Option<Playback>, settle: Duration) -> Result<Option<Playing>, String> {
+    let skipping = matches!(act, Some(Playback::Next | Playback::Previous));
+    let before = match skipping {
+        true => platform::media(None)?,
+        false => None,
+    };
+    let now = platform::media(act)?;
+    let (from, patience) = match act {
+        Some(Playback::Next | Playback::Previous) => (before, SKIPPING),
+        None => (now.clone(), settle),
+        // Whether it plays is what was asked; the app may say so late.
+        Some(Playback::Play | Playback::Pause) => return Ok(now),
+    };
+    Ok(changed(|| platform::media(None), &from, now, patience))
+}
+
+/// What `read` says plays once it is no longer what `from` was, or `now`
+/// when that does not happen within `patience`. A change is read once
+/// more, since an app may name the new track before its artist.
+fn changed(
+    mut read: impl FnMut() -> Result<Option<Playing>, String>,
+    from: &Option<Playing>,
+    now: Option<Playing>,
+    patience: Duration,
+) -> Option<Playing> {
+    let track = |playing: &Option<Playing>| {
+        playing
+            .as_ref()
+            .map(|p| (p.app.clone(), p.title.clone(), p.artist.clone()))
+    };
+    let until = Instant::now() + patience;
+    let mut latest = now;
+    while track(&latest) == track(from) {
+        if Instant::now() >= until {
+            return latest;
+        }
+        thread::sleep(LISTENING);
+        match read() {
+            Ok(again) => latest = again,
+            Err(_) => return latest,
+        }
+    }
+    thread::sleep(LISTENING);
+    read().unwrap_or(latest)
 }
 
 /// Whether apps and the system show themselves dark.
@@ -354,6 +410,47 @@ fn app_name_from_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn playing(title: &str, artist: &str) -> Option<Playing> {
+        Some(Playing {
+            app: "Spotify".into(),
+            title: title.into(),
+            artist: artist.into(),
+            playing: true,
+        })
+    }
+
+    #[test]
+    fn what_plays_is_read_again_until_the_app_names_the_new_track() {
+        let old = playing("The One That Got Away", "prodArvee");
+        // The app names the new track, then its artist.
+        let mut said = vec![
+            Ok(old.clone()),
+            Ok(playing("Palmen aus Plastik", "")),
+            Ok(playing("Palmen aus Plastik", "Bonez MC, RAF Camora")),
+        ]
+        .into_iter();
+        let read = || said.next().unwrap_or(Err("no more".into()));
+        let now = changed(read, &old, old.clone(), Duration::from_secs(2));
+        assert_eq!(now, playing("Palmen aus Plastik", "Bonez MC, RAF Camora"));
+    }
+
+    #[test]
+    fn what_plays_stays_as_it_was_when_nothing_changes_in_time() {
+        let old = playing("The One That Got Away", "prodArvee");
+        let started = Instant::now();
+        let now = changed(
+            || Ok(old.clone()),
+            &old,
+            old.clone(),
+            Duration::from_millis(400),
+        );
+        assert_eq!(now, old);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // Without patience it is not read again.
+        let now = changed(|| Err("not read".into()), &old, old.clone(), Duration::ZERO);
+        assert_eq!(now, old);
+    }
 
     #[test]
     fn the_app_meant_is_the_closest_by_name() {
@@ -449,7 +546,11 @@ mod tests {
     #[cfg(windows)]
     fn windows_says_what_plays() {
         // Only reads, and keeps what it read to itself.
-        assert!(media(None).is_ok(), "{:?}", media(None).err());
+        assert!(
+            media(None, Duration::ZERO).is_ok(),
+            "{:?}",
+            media(None, Duration::ZERO).err()
+        );
     }
 
     #[test]

@@ -58,7 +58,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::{Focus, app_name_from_path};
 
 mod apps;
-pub(crate) use apps::{WindowTarget, bring_forward, find_window, operate, read, window_at};
+pub(crate) use apps::{
+    WindowTarget, bring_forward, describes_late, find_window, operate, read, window_at,
+};
 
 /// A window handle kept as a number, so a `Focus` can cross threads. It is
 /// only ever handed back to the system, which checks it.

@@ -5,7 +5,7 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use trice_core::{Control, Look};
+use trice_core::{Control, Kind, Look};
 
 use crate::{Focus, platform};
 
@@ -38,6 +38,12 @@ pub enum Typed {
 
 /// How often Trice looks for a window that is still opening.
 const GLANCE: Duration = Duration::from_millis(200);
+
+/// How long a window that describes its page only once asked gets to do
+/// so. Chromium-based apps, Spotify and Electron apps among them, build
+/// that description on the first request, so the first read finds only
+/// their frame.
+const WAKING: Duration = Duration::from_secs(2);
 
 /// One window of an app, as Trice read it at one moment. A window belongs
 /// to no thread: each call reads the app afresh, so a `Window` can cross
@@ -81,7 +87,19 @@ impl Window {
     }
 
     fn read(target: platform::WindowTarget) -> Result<Self, String> {
-        let read = platform::read(&target)?;
+        let late = platform::describes_late(&target);
+        let until = Instant::now() + WAKING;
+        let mut read = platform::read(&target)?;
+        while late
+            && !read
+                .found
+                .iter()
+                .any(|found| found.control.kind == Kind::Document)
+            && Instant::now() < until
+        {
+            thread::sleep(GLANCE);
+            read = platform::read(&target)?;
+        }
         let (shown, more) = trice_core::shown(&read.found);
         let mut paths = Vec::with_capacity(shown.len());
         let mut controls = Vec::with_capacity(shown.len());
