@@ -265,6 +265,7 @@ mod tests {
             reaction: None,
             check: None,
             tokens: Tokens::default(),
+            answer: None,
             trail: Trail {
                 taint: Some(Taint::Clean),
                 ..Trail::default()

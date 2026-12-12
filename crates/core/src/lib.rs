@@ -24,7 +24,9 @@ pub use action::{Action, ActionClass, Autonomy, Gate, Origin, gate};
 pub use convention::{ActionConvention, Convention, Conventions};
 pub use curve::Curve;
 pub use effect::effect;
-pub use episode::{Check, Episode, Outcome, Pace, Reaction, Tokens, Verdict};
+pub use episode::{
+    ANSWER_CHARS, Check, Episode, Outcome, Pace, Reaction, Tokens, Verdict, closing_words,
+};
 pub use ledger::{Entry, Ledger, What, Why};
 pub use log::Log;
 pub use look::{Control, Found, Kind, Look, Operation, Reach, State, reach, shown};

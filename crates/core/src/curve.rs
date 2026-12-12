@@ -209,6 +209,7 @@ mod tests {
                 cached: 0,
                 output: 0,
             },
+            answer: None,
             trail: Trail {
                 path: path.then_some(1),
                 ..Trail::default()

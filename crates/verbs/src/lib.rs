@@ -209,6 +209,21 @@ pub trait Desktop: Send + Sync {
         None
     }
 
+    /// Which look the latest one is: a number that changes whenever a call
+    /// of `look` makes another window the latest look, and in no other
+    /// case. A message's calls go by the numbers of the look the model saw;
+    /// once this changes in the middle of one, they no longer do.
+    fn look_id(&self) -> u64 {
+        0
+    }
+
+    /// What the last steps did beyond what was asked, such as finding a
+    /// control again after the window was rebuilt, in words for the report;
+    /// taken, so that each is said once. None where there is nothing to say.
+    fn remarks(&self) -> Option<String> {
+        None
+    }
+
     /// Clicks the control the latest look numbers `number`, and returns the
     /// window once it has settled, which is then the latest look; `None`
     /// when it can no longer be read. Fails, doing nothing, when that place
@@ -868,6 +883,13 @@ impl Contract {
         self.permissions.iter().any(|p| p.acts())
     }
 
+    /// Whether it goes by the numbers of a look, as clicking and typing do.
+    pub fn uses_numbers(&self) -> bool {
+        self.permissions
+            .iter()
+            .any(|permission| matches!(permission, Permission::Click | Permission::Type))
+    }
+
     /// Whether it may change something the host does not record, so that
     /// undo has nothing to put back (ADR 0033).
     fn leaves_unrecorded(&self) -> bool {
@@ -1169,6 +1191,11 @@ impl Verbs {
     /// The contracts of all verbs, for the model to choose from.
     pub fn contracts(&self) -> impl Iterator<Item = &Contract> {
         self.verbs.iter().map(|v| &v.contract)
+    }
+
+    /// Which look the desktop's latest one is; see `Desktop::look_id`.
+    pub fn look_id(&self) -> u64 {
+        self.desktop.look_id()
     }
 
     /// The contract of the verb called `name`.
@@ -1508,6 +1535,16 @@ fn valid_host(host: &str) -> bool {
         })
 }
 
+/// What Trice says of a control that takes no typed text, naming the
+/// window the number was read in, so that a wrong window shows.
+fn takes_no_text(look: &Look, number: u32, control: &Control) -> String {
+    format!(
+        "In {}, control {number} is {}, which takes no typed text; click it, or type into a field.",
+        look.app,
+        control.called()
+    )
+}
+
 /// What an action changed in the window, on lines after its report: the
 /// effect of going from `before` to `after`, or that the window could not
 /// be read again.
@@ -1519,6 +1556,15 @@ fn told(before: &Look, after: Option<Look>) -> String {
 }
 
 impl Run {
+    /// What the desktop did beyond what was asked, as words to follow a
+    /// report on the same line; empty where there is nothing.
+    fn remarked(&self) -> String {
+        self.desktop
+            .remarks()
+            .map(|said| format!(" {said}"))
+            .unwrap_or_default()
+    }
+
     /// The control the latest look numbers `number`, and the app it is in.
     fn seen(&self, number: u32) -> Result<(Look, Control), String> {
         let look = self.desktop.latest().ok_or(
@@ -1642,7 +1688,8 @@ impl bindings::trice::verb::desktop::Host for Run {
         self.consent(reach, &app, &format!("click {called}"), &act)?;
         let after = self.desktop.click(control)?;
         Ok(format!(
-            "Clicked {called} in {app}.{}",
+            "Clicked {called} in {app}.{}{}",
+            self.remarked(),
             told(&before, after)
         ))
     }
@@ -1661,15 +1708,13 @@ impl bindings::trice::verb::desktop::Host for Run {
         // button that has the keyboard.
         let takes_text = field.state.editable || matches!(field.kind, Kind::Field | Kind::Document);
         if !takes_text {
-            return Err(format!(
-                "{} takes no typed text; click it, or type into a field.",
-                capitalise(&field.called())
-            ));
+            return Err(takes_no_text(&before, control, &field));
         }
         let after = self.desktop.type_into(control, &text)?;
         Ok(format!(
-            "Typed into {} in {app}.{}",
+            "Typed into {} in {app}.{}{}",
             field.called(),
+            self.remarked(),
             told(&before, after)
         ))
     }
@@ -2098,6 +2143,8 @@ mod tests {
         after: Mutex<Option<Look>>,
         /// A step, by how it is noted, that fails with the words given.
         step_fails: Mutex<Option<(String, String)>>,
+        /// What the desktop says it did beyond what was asked, once.
+        remark: Mutex<Option<String>>,
         /// What the window is at each next reading, in turn; the latest look
         /// when none is left.
         readings: Mutex<std::collections::VecDeque<Look>>,
@@ -2309,6 +2356,10 @@ mod tests {
 
         fn latest(&self) -> Option<Look> {
             self.latest.lock().unwrap().clone()
+        }
+
+        fn remarks(&self) -> Option<String> {
+            self.remark.lock().unwrap().take()
         }
 
         fn click(&self, number: u32) -> Result<Option<Look>, String> {
@@ -3194,7 +3245,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             button,
-            "Button “Attach file” takes no typed text; click it, or type into a field."
+            "In Outlook, control 3 is button “Attach file”, which takes no typed text; click it, or type into a field."
         );
         assert_eq!(
             verbs.run("click", r#"{"control":9}"#).unwrap_err(),
@@ -3277,6 +3328,41 @@ mod tests {
         assert!(
             pressed.starts_with("Pressed tab in Outlook.\n"),
             "{pressed}"
+        );
+    }
+
+    #[test]
+    fn what_the_desktop_did_beyond_the_ask_is_in_the_report() {
+        let (verbs, desktop) = builtin();
+        verbs.run("look-at-app", r#"{"app":"Outlook"}"#).unwrap();
+        *desktop.remark.lock().unwrap() = Some("Trice found it again.".into());
+        let typed = verbs
+            .run("type-into", r#"{"control":1,"text":"x"}"#)
+            .unwrap();
+        assert!(
+            typed.starts_with("Typed into field “To” in Outlook. Trice found it again.\n"),
+            "{typed}"
+        );
+        *desktop.remark.lock().unwrap() = Some("Trice found it again.".into());
+        let batch = verbs
+            .run("do-steps", r#"{"steps":[{"do":"click","control":3}]}"#)
+            .unwrap();
+        assert!(
+            batch.contains("1. Clicked button “Attach file”. Trice found it again.\n"),
+            "{batch}"
+        );
+        // A batch that names a control of the wrong kind names the window.
+        let wrong = verbs
+            .run(
+                "do-steps",
+                r#"{"steps":[{"do":"type-into","control":3,"text":"x"}]}"#,
+            )
+            .unwrap_err();
+        assert!(
+            wrong.contains(
+                "In Outlook, control 3 is button “Attach file”, which takes no typed text"
+            ),
+            "{wrong}"
         );
     }
 
@@ -4338,6 +4424,7 @@ mod tests {
             reaction: None,
             check: None,
             tokens: Tokens::default(),
+            answer: None,
             trail: Trail {
                 taint: Some(Taint::Clean),
                 ..Trail::default()

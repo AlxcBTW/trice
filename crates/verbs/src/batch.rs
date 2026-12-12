@@ -4,7 +4,7 @@
 
 use trice_core::{Kind, Operation};
 
-use super::{ACT, KEYS, Permission, Planned, Run, Step, WRITE, capitalise, cut, told};
+use super::{ACT, KEYS, Permission, Planned, Run, Step, WRITE, cut, takes_no_text, told};
 
 /// The most steps one batch holds.
 const STEPS: usize = 12;
@@ -88,15 +88,12 @@ impl Run {
                 if typing.text.chars().count() > WRITE {
                     return Err(format!("Trice types at most {WRITE} characters at once."));
                 }
-                let (_, field) = self.seen(typing.control)?;
+                let (look, field) = self.seen(typing.control)?;
                 if field.state.secret {
                     return Err("Trice does not type passwords; the user types them.".into());
                 }
                 if !(field.state.editable || matches!(field.kind, Kind::Field | Kind::Document)) {
-                    return Err(format!(
-                        "{} takes no typed text; click it, or type into a field.",
-                        capitalise(&field.called())
-                    ));
+                    return Err(takes_no_text(&look, typing.control, &field));
                 }
                 Ok(Ready::Type(typing.control, typing.text))
             }
@@ -124,12 +121,12 @@ impl Run {
                 };
                 self.consent(reach, &look.app, &format!("click {called}"), &act)?;
                 self.desktop.step(Step::Click(*control))?;
-                Ok(format!("Clicked {called}."))
+                Ok(format!("Clicked {called}.{}", self.remarked()))
             }
             Ready::Type(control, text) => {
                 let (_, field) = self.seen(*control)?;
                 self.desktop.step(Step::Type(*control, text))?;
-                Ok(format!("Typed into {}.", field.called()))
+                Ok(format!("Typed into {}.{}", field.called(), self.remarked()))
             }
             Ready::Press(keys) => {
                 // Where the keyboard is now, which earlier steps may have moved.

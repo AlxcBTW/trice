@@ -34,7 +34,7 @@ use trice_core::{Control, Found, Kind, State};
 
 use super::{Target, automation, process_path, window_title};
 use crate::app_name_from_path;
-use crate::window::{Operation, Read, Typed, moved_on, value_taken};
+use crate::window::{Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken};
 
 /// How long reading or operating an app may wait for it, in ms: a large
 /// window of a busy app can take seconds to describe itself.
@@ -335,7 +335,7 @@ pub(crate) fn operate(
     path: &[u32],
     expected: &Control,
     operation: Operation<'_>,
-) -> Result<Typed, String> {
+) -> Result<Operated, String> {
     let handle = window.0 as HWND;
     // SAFETY: IsWindow accepts any value.
     if unsafe { IsWindow(handle) } == 0 {
@@ -350,27 +350,48 @@ pub(crate) fn operate(
         unsafe {
             let request = request(automation, TreeScope_Element)?;
             let view = automation.ControlViewCondition().map_err(failed)?;
-            let mut element = automation
-                .ElementFromHandleBuildCache(Handle(handle), &request)
-                .map_err(failed)?;
-            for &i in path {
-                let children = element
-                    .FindAllBuildCache(TreeScope_Children, &view, &request)
-                    .map_err(|_| moved_on(expected, None))?;
-                element = children
-                    .GetElement(i as i32)
-                    .map_err(|_| moved_on(expected, None))?;
-            }
-            let found = describe(&element, path.len()).ok_or_else(|| moved_on(expected, None))?;
-            if found.control.kind != expected.kind
-                || found.control.name.trim() != expected.name.trim()
-            {
-                return Err(moved_on(expected, Some(&found.control)));
-            }
-            match operation {
-                Operation::Click => click(&element, handle).map(|()| Typed::Set),
-                Operation::Type(text) => type_into(&element, text),
-            }
+            // The element at `path` and what it is now.
+            let at = |path: &[u32]| -> Option<(IUIAutomationElement, Found)> {
+                let mut element = automation
+                    .ElementFromHandleBuildCache(Handle(handle), &request)
+                    .ok()?;
+                for &i in path {
+                    let children = element
+                        .FindAllBuildCache(TreeScope_Children, &view, &request)
+                        .ok()?;
+                    element = children.GetElement(i as i32).ok()?;
+                }
+                let found = describe(&element, path.len())?;
+                Some((element, found))
+            };
+            let same = |found: &Found| {
+                found.control.kind == expected.kind
+                    && found.control.name.trim() == expected.name.trim()
+            };
+            let (element, again) = match at(path) {
+                Some((element, found)) if same(&found) => (element, false),
+                here => {
+                    // The tree may have been rebuilt around the control:
+                    // look for it in the live window by kind and name.
+                    let now = here.as_ref().map(|(_, found)| &found.control);
+                    let live = read(window)?;
+                    let (element, found) = refound(expected, &live.found)
+                        .and_then(|i| at(&live.paths[i]))
+                        .ok_or_else(|| moved_on(expected, now))?;
+                    if !same(&found) {
+                        return Err(moved_on(expected, now));
+                    }
+                    (element, true)
+                }
+            };
+            let typed = match operation {
+                Operation::Click => click(&element, handle).map(|()| Typed::Set)?,
+                Operation::Type(text) => type_into(&element, text)?,
+            };
+            Ok(Operated {
+                typed,
+                refound: again,
+            })
         }
     })
 }
@@ -451,6 +472,7 @@ unsafe fn type_into(element: &IUIAutomationElement, text: &str) -> Result<Typed,
         {
             return Err("Trice does not type passwords; type it yourself.".into());
         }
+        let mut held = None;
         if let Ok(value) =
             element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
             && !value
@@ -458,6 +480,7 @@ unsafe fn type_into(element: &IUIAutomationElement, text: &str) -> Result<Typed,
                 .is_ok_and(|read_only| read_only.as_bool())
         {
             let before = value.CurrentValue().ok().map(|v| v.to_string());
+            held = before.clone();
             if value.SetValue(&BSTR::from(text)).is_ok() {
                 let after = value.CurrentValue().ok().map(|v| v.to_string());
                 // Rich editors say OK and keep their old content: then the
@@ -470,7 +493,7 @@ unsafe fn type_into(element: &IUIAutomationElement, text: &str) -> Result<Typed,
         element
             .SetFocus()
             .map_err(|e| format!("The field did not take the keyboard: {e}"))?;
-        Ok(Typed::Focused)
+        Ok(keyboard(held.as_deref()))
     }
 }
 
@@ -656,7 +679,10 @@ mod tests {
         );
         assert!(look.control(field).unwrap().state.editable);
 
-        assert_eq!(read.type_into(field, "hello there").unwrap(), Typed::Set);
+        assert_eq!(
+            read.type_into(field, "hello there").unwrap().typed,
+            Typed::Set
+        );
         let after = read.again().unwrap();
         assert_eq!(
             after.look().control(field).unwrap().value.as_deref(),
