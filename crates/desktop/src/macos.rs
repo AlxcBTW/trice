@@ -446,3 +446,18 @@ fn ns_window(window: &impl HasWindowHandle) -> Option<Retained<NSWindow>> {
         _ => None,
     }
 }
+
+/// What Trice says where it cannot take a picture of a window.
+const NO_PICTURE: &str = "Trice cannot see windows on macOS yet.";
+
+pub(crate) fn frame(_: &WindowTarget) -> Result<crate::picture::Frame, String> {
+    Err(NO_PICTURE.into())
+}
+
+pub(crate) fn window_rect(_: &WindowTarget) -> Result<crate::picture::Rect, String> {
+    Err(NO_PICTURE.into())
+}
+
+pub(crate) fn click_point(_: i32, _: i32) -> Result<(), String> {
+    Err(NO_PICTURE.into())
+}

@@ -15,11 +15,12 @@ use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
 use std::time::{Duration, Instant};
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::Serialize;
 use serde_json::{Value, json};
 use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Pace, Tokens, Verdict, gate};
 use trice_desktop::Selected;
-use trice_verbs::{Ask, Contract, Ran, Undo, Verbs};
+use trice_verbs::{Ask, Contract, Picture, Ran, Undo, Verbs};
 
 use crate::{Paths, settings};
 
@@ -372,10 +373,12 @@ impl Provider {
             }
             let before = actions.len();
             let mut results = Vec::with_capacity(turn.calls.len());
+            let mut pictured = Vec::new();
             for call in &turn.calls {
                 let taken = streamed.take(call, so_far);
                 pace.tools_ms += millis(taken.took);
-                results.push(self.result(call, &taken.action));
+                results.push(self.result(call, &taken.action, &taken.pictures));
+                pictured.extend(taken.pictures);
                 actions.push(taken.action);
                 undo.then(taken.changed);
             }
@@ -388,21 +391,20 @@ impl Provider {
             pace.nudges += u32::from(told.nudge.is_some());
             pace.notes += u32::from(told.note.is_some());
             messages.push(turn.assistant);
-            match self {
-                Self::Claude { .. } => {
-                    results.extend(
-                        told.nudge
-                            .iter()
-                            .chain(&told.note)
-                            .map(|text| json!({"type": "text", "text": text})),
-                    );
-                    messages.push(json!({"role": "user", "content": results}));
-                }
-                Self::OpenAi { .. } => {
-                    messages.extend(results);
-                    for text in told.nudge.iter().chain(&told.note) {
-                        messages.push(json!({"role": "user", "content": text}));
-                    }
+            // A nudge or note goes after the results: inside Claude's one
+            // message, or as a message of its own for an OpenAI-style service.
+            let told_texts = told.nudge.iter().chain(&told.note);
+            if let Self::Claude { .. } = self {
+                results.extend(
+                    told_texts
+                        .clone()
+                        .map(|text| json!({"type": "text", "text": text})),
+                );
+            }
+            messages.extend(self.handed_back(results, pictured));
+            if let Self::OpenAi { .. } = self {
+                for text in told_texts {
+                    messages.push(json!({"role": "user", "content": text}));
                 }
             }
         }
@@ -440,20 +442,84 @@ impl Provider {
             .collect()
     }
 
-    /// What came of a call, in this service's format.
-    fn result(&self, call: &Call, action: &Action) -> Value {
+    /// What came of a call, in this service's format. Claude takes the
+    /// pictures the call made inside its result; an OpenAI-style service
+    /// takes them from `handed_back`, since a tool message holds only text.
+    fn result(&self, call: &Call, action: &Action, pictures: &[Picture]) -> Value {
         match self {
-            Self::Claude { .. } => json!({
-                "type": "tool_result",
-                "tool_use_id": call.id,
-                "content": action.report,
-                "is_error": !action.done,
-            }),
+            Self::Claude { .. } => {
+                let content = match pictures.is_empty() {
+                    true => json!(action.report),
+                    false => {
+                        let mut blocks = vec![json!({"type": "text", "text": action.report})];
+                        blocks.extend(pictures.iter().map(|picture| {
+                            json!({
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": "image/png",
+                                    "data": BASE64_STANDARD.encode(&picture.png),
+                                },
+                            })
+                        }));
+                        json!(blocks)
+                    }
+                };
+                json!({
+                    "type": "tool_result",
+                    "tool_use_id": call.id,
+                    "content": content,
+                    "is_error": !action.done,
+                })
+            }
             Self::OpenAi { .. } => json!({
                 "role": "tool",
                 "tool_call_id": call.id,
                 "content": action.report,
             }),
+        }
+    }
+
+    /// The messages that give a turn's `results` back to the model. Claude
+    /// gets one message holding them all. An OpenAI-style service gets a
+    /// tool message each, then one user message with the `pictures` of the
+    /// turn, after all of them: a message between two tool messages would
+    /// break the pairing of calls and results.
+    fn handed_back(&self, results: Vec<Value>, pictures: Vec<Picture>) -> Vec<Value> {
+        match self {
+            Self::Claude { .. } => vec![json!({"role": "user", "content": results})],
+            Self::OpenAi { .. } => {
+                let mut messages = results;
+                if !pictures.is_empty() {
+                    let parts: Vec<Value> = pictures
+                        .iter()
+                        .flat_map(|picture| {
+                            [
+                                json!({
+                                    "type": "text",
+                                    "text": format!(
+                                        "A picture of {}'s window, {}×{} pixels:",
+                                        plain_line(&picture.app),
+                                        picture.width,
+                                        picture.height
+                                    ),
+                                }),
+                                json!({
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": format!(
+                                            "data:image/png;base64,{}",
+                                            BASE64_STANDARD.encode(&picture.png)
+                                        ),
+                                    },
+                                }),
+                            ]
+                        })
+                        .collect();
+                    messages.push(json!({"role": "user", "content": parts}));
+                }
+                messages
+            }
         }
     }
 
@@ -529,16 +595,15 @@ impl Provider {
             if turn.calls.is_empty() {
                 return verdict(&turn.text);
             }
-            let results: Vec<Value> = turn
-                .calls
-                .iter()
-                .map(|call| self.result(call, &act(&looking, call, &nobody).0))
-                .collect();
-            messages.push(turn.assistant);
-            match self {
-                Self::Claude { .. } => messages.push(json!({"role": "user", "content": results})),
-                Self::OpenAi { .. } => messages.extend(results),
+            let mut results = Vec::with_capacity(turn.calls.len());
+            let mut pictured = Vec::new();
+            for call in &turn.calls {
+                let (action, _, pictures) = act(&looking, call, &nobody);
+                results.push(self.result(call, &action, &pictures));
+                pictured.extend(pictures);
             }
+            messages.push(turn.assistant);
+            messages.extend(self.handed_back(results, pictured));
         }
         None
     }
@@ -959,6 +1024,7 @@ struct Finished {
     call: Call,
     action: Action,
     changed: Undo,
+    pictures: Vec<Picture>,
     took: Duration,
 }
 
@@ -966,6 +1032,7 @@ struct Finished {
 struct Taken {
     action: Action,
     changed: Undo,
+    pictures: Vec<Picture>,
     took: Duration,
 }
 
@@ -1021,12 +1088,13 @@ impl<'a> Streamed<'a> {
                     return;
                 }
                 self.steps[at].used = true;
-                let (action, changed, took) = self.run(&call, line, so_far);
+                let (action, changed, pictures, took) = self.run(&call, line, so_far);
                 self.took += took;
                 self.done.push(Finished {
                     call,
                     action,
                     changed,
+                    pictures,
                     took,
                 });
             }
@@ -1034,13 +1102,18 @@ impl<'a> Streamed<'a> {
     }
 
     /// Runs `call` on its step `line`.
-    fn run(&self, call: &Call, line: usize, so_far: &mut Progress) -> (Action, Undo, Duration) {
+    fn run(
+        &self,
+        call: &Call,
+        line: usize,
+        so_far: &mut Progress,
+    ) -> (Action, Undo, Vec<Picture>, Duration) {
         let began = Instant::now();
-        let (action, changed) = act(self.verbs, call, self.ask);
+        let (action, changed, pictures) = act(self.verbs, call, self.ask);
         let took = began.elapsed();
         so_far.run.end(line, &action);
         so_far.show();
-        (action, changed, took)
+        (action, changed, pictures, took)
     }
 
     /// What came of `call`, which the message ended with: what ran early,
@@ -1050,12 +1123,14 @@ impl<'a> Streamed<'a> {
             let Finished {
                 action,
                 changed,
+                pictures,
                 took,
                 ..
             } = self.done.remove(at);
             return Taken {
                 action,
                 changed,
+                pictures,
                 took,
             };
         }
@@ -1072,10 +1147,11 @@ impl<'a> Streamed<'a> {
             None => so_far.run.start(call),
         };
         so_far.show();
-        let (action, changed, took) = self.run(call, line, so_far);
+        let (action, changed, pictures, took) = self.run(call, line, so_far);
         Taken {
             action,
             changed,
+            pictures,
             took,
         }
     }
@@ -1265,9 +1341,10 @@ enum Failure {
 /// Runs one verb the model called, if its action class lets it run, with
 /// `ask` to ask the user before an effect that needs their consent. The
 /// user asked in the panel, so the intent is direct. Says too what the
-/// run changed.
-fn act(verbs: &Verbs, call: &Call, ask: &Ask) -> (Action, Undo) {
+/// run changed and the pictures it took.
+fn act(verbs: &Verbs, call: &Call, ask: &Ask) -> (Action, Undo, Vec<Picture>) {
     let refused = |why| Ran {
+        pictures: Vec::new(),
         said: Err(why),
         undo: Undo::default(),
     };
@@ -1288,7 +1365,7 @@ fn act(verbs: &Verbs, call: &Call, ask: &Ask) -> (Action, Undo) {
         report,
         done,
     };
-    (action, ran.undo)
+    (action, ran.undo, ran.pictures)
 }
 
 /// Why a verb of `class` may not run, if it may not. What needs consent
@@ -2088,6 +2165,16 @@ mod tests {
         );
     }
 
+    /// The picture the stand-in desktop takes of any window.
+    fn drawing() -> trice_verbs::Picture {
+        trice_verbs::Picture {
+            app: "Editor".into(),
+            png: b"\x89PNG stand-in picture".to_vec(),
+            width: 640,
+            height: 480,
+        }
+    }
+
     /// A desktop that opens nothing.
     struct Nowhere;
 
@@ -2126,6 +2213,18 @@ mod tests {
 
         fn click(&self, _: u32) -> Result<Option<trice_core::Look>, String> {
             Ok(Some(editor()))
+        }
+
+        fn see(&self, _: Option<&str>) -> Result<trice_verbs::Picture, String> {
+            Ok(drawing())
+        }
+
+        fn latest_picture(&self) -> Option<trice_verbs::Picture> {
+            Some(drawing())
+        }
+
+        fn click_at(&self, _: u32, _: u32) -> Result<(), String> {
+            Ok(())
         }
 
         fn open_app(&self, name: &str) -> Result<String, String> {
@@ -2244,7 +2343,7 @@ mod tests {
             name: name.into(),
             input: input.into(),
         };
-        let (opened, changed) = act(
+        let (opened, changed, _) = act(
             &verbs,
             &call("open-link", r#"{"url":"https://example.com/x"}"#),
             &nobody(),
@@ -2252,7 +2351,7 @@ mod tests {
         assert!(changed.is_empty());
         assert!(opened.done, "{}", opened.report);
         assert_eq!(opened.report, "Opened example.com.");
-        let (missing, _) = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#), &nobody());
+        let (missing, _, _) = act(&verbs, &call("open-app", r#"{"name":"Nope"}"#), &nobody());
         assert_eq!(
             (missing.done, missing.report.as_str()),
             (false, "No app called Nope is installed.")
@@ -2268,7 +2367,7 @@ mod tests {
             name: "empty-trash".into(),
             input: "{}".into(),
         };
-        let (declined, _) = act(&verbs, &empty, &nobody());
+        let (declined, _, _) = act(&verbs, &empty, &nobody());
         assert_eq!(
             (declined.done, declined.report.as_str()),
             (
@@ -2282,7 +2381,7 @@ mod tests {
             *heard.lock().unwrap() = format!("{} {}", consent.question, consent.consequence);
             true
         });
-        let (emptied, _) = act(&verbs, &empty, &yes);
+        let (emptied, _, _) = act(&verbs, &empty, &yes);
         assert_eq!(
             (emptied.done, emptied.report.as_str()),
             (true, "Emptied the Recycle Bin: 3 items deleted for good.")
@@ -2435,6 +2534,145 @@ mod tests {
             messages[3],
             json!({"role": "tool", "tool_call_id": "call_1", "content": "Opened example.com."})
         );
+    }
+
+    /// What a picture of `drawing()` becomes in a message, as base64.
+    fn drawn() -> String {
+        BASE64_STANDARD.encode(drawing().png)
+    }
+
+    #[test]
+    fn claude_gets_a_picture_inside_the_result_of_the_call_that_took_it() {
+        let claude = Provider::from_vars(vars(&[("ANTHROPIC_API_KEY", "k")])).unwrap();
+        let call = Call {
+            id: "toolu_1".into(),
+            name: "see-app".into(),
+            input: "{}".into(),
+        };
+        let action = Action {
+            verb: "see-app".into(),
+            input: "{}".into(),
+            report: "A picture of Editor's window, 640×480 pixels.".into(),
+            done: true,
+        };
+        let pictured = claude.result(&call, &action, &[drawing()]);
+        assert_eq!(
+            pictured,
+            json!({
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "content": [
+                    {"type": "text", "text": "A picture of Editor's window, 640×480 pixels."},
+                    {"type": "image", "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": drawn(),
+                    }},
+                ],
+                "is_error": false,
+            })
+        );
+        // Without a picture the content stays a plain string.
+        assert_eq!(
+            claude.result(&call, &action, &[])["content"],
+            "A picture of Editor's window, 640×480 pixels."
+        );
+        // All results of a turn travel in one user message, as the request
+        // body carries them.
+        let messages = claude.handed_back(vec![pictured.clone()], vec![drawing()]);
+        assert_eq!(messages, [json!({"role": "user", "content": [pictured]})]);
+    }
+
+    #[test]
+    fn an_openai_style_service_gets_the_pictures_in_one_user_message_after_the_tool_messages() {
+        let see = |id: &str, name: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": name, "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]});
+        let two = json!({"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "id": "a", "function": {"name": "see-app", "arguments": "{}"}},
+            {"index": 1, "id": "b", "function": {"name": "look-at-app", "arguments": "{}"}},
+        ]}, "finish_reason": "tool_calls"}]});
+        let said = json!({"choices": [{"delta": {"content": "I can see it."}}]});
+        let (provider, sent) = stand_in(vec![
+            (200, stream(&[two])),
+            (200, stream(&[see("c", "see-app")])),
+            (200, stream(&[said])),
+        ]);
+        let verbs = verbs();
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
+        assert_eq!(reply.text.unwrap(), "I can see it.");
+        assert_eq!(reply.actions.len(), 3);
+
+        let requests: Vec<Value> = sent
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).unwrap())
+            .collect();
+        let second = requests[1]["messages"].as_array().unwrap();
+        // system, user, assistant, the two tool messages, then the pictures.
+        assert_eq!(second.len(), 6);
+        assert_eq!(
+            second[3],
+            json!({"role": "tool", "tool_call_id": "a", "content": "A picture of Editor's window, 640×480 pixels."})
+        );
+        assert_eq!(second[4]["role"], "tool");
+        assert_eq!(
+            second[5],
+            json!({"role": "user", "content": [
+                {"type": "text", "text": "A picture of Editor's window, 640×480 pixels:"},
+                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{}", drawn())}},
+            ]})
+        );
+        // Earlier messages are never changed: each request starts with the
+        // whole of the one before.
+        let third = requests[2]["messages"].as_array().unwrap();
+        assert_eq!(third[..second.len()], *second);
+        assert_eq!(third.len(), second.len() + 3);
+    }
+
+    #[test]
+    fn the_check_may_look_at_a_picture_too() {
+        let call = |id: &str, name: &str, input: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": name, "arguments": input}}]}, "finish_reason": "tool_calls"}]});
+        let said = |text: &str| json!({"choices": [{"delta": {"content": text}}]});
+        let (provider, sent) = stand_in(vec![
+            (
+                200,
+                stream(&[call(
+                    "c1",
+                    "click-at",
+                    r#"{"x":10,"y":10,"what":"the Bold button"}"#,
+                )]),
+            ),
+            (200, stream(&[said("Made it bold.")])),
+            (200, stream(&[call("k1", "see-app", "{}")])),
+            (200, stream(&[said("DONE: the heading is bold.")])),
+        ]);
+        let verbs = verbs();
+        let yes: Ask = std::sync::Arc::new(|_| true);
+        let reply = provider.answer(&QUESTION, Some(&verbs), &yes, |_| {});
+        assert_eq!(reply.text.unwrap(), "Made it bold.");
+        assert_eq!(reply.check.unwrap().verdict, Verdict::Done);
+        assert_eq!(
+            reply.actions.len(),
+            1,
+            "the check's picture is not the task's"
+        );
+        let requests: Vec<Value> = sent
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).unwrap())
+            .collect();
+        let tools: Vec<&str> = requests[2]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["function"]["name"].as_str().unwrap())
+            .collect();
+        assert!(tools.contains(&"see-app") && !tools.contains(&"click-at"));
+        let last = requests[3]["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["role"], "user");
+        assert_eq!(
+            last["content"][1]["image_url"]["url"],
+            format!("data:image/png;base64,{}", drawn())
+        );
+        // The task's own conversation never saw the check's picture.
+        assert!(!requests[1].to_string().contains("image_url"));
     }
 
     #[test]

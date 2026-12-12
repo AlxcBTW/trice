@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use trice_core::{Control, Kind, Look};
 
+use crate::picture::Shot;
 use crate::{Focus, platform};
 
 /// What a control's window found when Trice read it: the app, the window's
@@ -150,6 +151,37 @@ impl Window {
         platform::bring_forward(&self.target)
     }
 
+    /// A picture of the window as it is now, scaled to what a model reads
+    /// well, even where other windows cover it (ADR 0021).
+    pub fn see(&self) -> Result<Shot, String> {
+        let frame = platform::frame(&self.target)?;
+        Ok(Shot::of(&self.look.app, &frame))
+    }
+
+    /// Clicks the pixel (`x`, `y`) of `shot`, a picture of this window.
+    /// Fails, doing nothing, when the window is not where the picture saw
+    /// it. `front` brings the window to the front, after which the place is
+    /// checked once more, and the cursor goes back where it was.
+    pub fn click_at(
+        &self,
+        shot: &Shot,
+        x: u32,
+        y: u32,
+        front: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let (at_x, at_y) = shot
+            .on_screen(x, y)
+            .ok_or_else(|| format!("The point ({x}, {y}) is outside the picture."))?;
+        let unmoved = || match platform::window_rect(&self.target)? == shot.rect {
+            true => Ok(()),
+            false => Err(MOVED.to_owned()),
+        };
+        unmoved()?;
+        front()?;
+        unmoved()?;
+        platform::click_point(at_x, at_y)
+    }
+
     fn at(&self, number: u32) -> Result<(&[u32], &Control), String> {
         let control = self.look.control(number).ok_or_else(|| {
             format!(
@@ -164,3 +196,6 @@ impl Window {
 
 /// What Trice says when a control is no longer where the look saw it.
 pub(crate) const CHANGED: &str = "That control changed since the last look, so Trice did nothing.";
+
+/// What Trice says when a window is not where the picture saw it.
+pub const MOVED: &str = "The window moved since the picture; see it again.";

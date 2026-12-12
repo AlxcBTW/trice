@@ -15,7 +15,8 @@
 //! the mode is back. Apps: the stand-in model reads Notepad's window,
 //! types into its text field by the number the look gives it, and presses
 //! keys there. The command line: `trice do` has the same done in Notepad,
-//! checks it, and ends in success.
+//! checks it, and ends in success. Pictures: the stand-in model asks for a
+//! picture of Notepad, and it reaches the model as an image.
 //!
 //! They press keys and take the foreground, and the last one ends the
 //! browsers, so they run only where `TRICE_E2E_WAV` names the sentence: on
@@ -59,6 +60,9 @@ const TYPED: &str = "Typed by Trice!";
 /// What the user asks on the command line, and what gets typed for it.
 const ON_COMMAND_LINE: &str = "Write a note in Notepad";
 const NOTE: &str = "Noted from the command line.";
+
+/// What is asked on the command line when the model should see Notepad.
+const SEE_NOTEPAD: &str = "Look at Notepad and tell me what you see";
 
 /// What the user asks Trice to do, and the page the stand-in model opens.
 const ACT: &str = "Open my test page";
@@ -483,6 +487,59 @@ fn a_request_on_the_command_line_is_done_checked_and_logged() {
         episode.check.map(|check| check.verdict),
         Some(Verdict::Done)
     );
+    drop(notepad);
+}
+
+#[test]
+#[ignore = "takes a picture of Notepad's window; CI runs it with TRICE_E2E_WAV set"]
+fn a_picture_of_an_apps_window_reaches_the_model() {
+    if wav().is_none() {
+        return;
+    }
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // The model asks for a picture of Notepad, then says what it got.
+    let (address, requests) = model_service(|_, turn, _| match turn {
+        0 => vec![
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_0", "type": "function", "function": {"name": "see-app", "arguments": "{\"app\":\"Notepad\"}"}}]}, "finish_reason": "tool_calls"}]}),
+        ],
+        _ => vec![said_piece("I can see Notepad.")],
+    });
+    let (notepad, _field) = notepad();
+    let done = Command::new(env!("CARGO_BIN_EXE_trice"))
+        .args(["do", SEE_NOTEPAD])
+        .env("OPENAI_BASE_URL", &address)
+        .env("TRICE_MODEL", "stand-in")
+        .stdin(Stdio::null())
+        .output()
+        .expect("trice do runs");
+    let out = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        done.status.success(),
+        "trice do failed: {out}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let sent: Vec<String> = requests.try_iter().collect();
+    assert_eq!(sent.len(), 2, "{out}");
+    let second: Value = serde_json::from_str(&sent[1]).unwrap();
+    let messages = second["messages"].as_array().unwrap();
+    // After the tool message that says what the picture is, one user
+    // message carries it, a PNG file (its base64 starts with iVBORw0KGgo).
+    let tool = messages.iter().find(|m| m["role"] == "tool").unwrap();
+    assert!(
+        tool["content"]
+            .as_str()
+            .is_some_and(|said| said.starts_with("A picture of Notepad's window, ")),
+        "{tool}"
+    );
+    let pictured = messages.last().unwrap();
+    assert_eq!(pictured["role"], "user");
+    let url = pictured["content"][1]["image_url"]["url"].as_str().unwrap();
+    assert!(
+        url.starts_with("data:image/png;base64,iVBORw0KGgo"),
+        "{}",
+        &url[..url.len().min(60)]
+    );
+    assert!(out.contains("I can see Notepad."), "{out}");
     drop(notepad);
 }
 

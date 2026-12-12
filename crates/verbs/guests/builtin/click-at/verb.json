@@ -1,0 +1,16 @@
+{
+  "name": "click-at",
+  "does": "Clicks one point in the latest picture from see-app, given in the picture's own pixels: x counts from the left edge, y from the top. Use it only where look-at-app showed too little to click by number, and name the spot as exactly as you can: aim for the middle of what you want to press. Say in what the words for what is at the point, such as the Play button; Trice shows them to the user, who must say yes every time, since from a picture Trice cannot tell what a click will do. Take a new picture afterwards to see what changed.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "x": { "type": "integer", "minimum": 0, "description": "Pixels from the left edge of the latest picture" },
+      "y": { "type": "integer", "minimum": 0, "description": "Pixels from the top edge of the latest picture" },
+      "what": { "type": "string", "description": "What is at that point, in a few words, such as the Play button" }
+    },
+    "required": ["x", "y", "what"],
+    "additionalProperties": false
+  },
+  "class": "irreversible",
+  "permissions": ["click-at"]
+}

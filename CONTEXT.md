@@ -113,6 +113,9 @@ _Avoid_: screenshot, snapshot, tree, DOM
 **Effect**:
 What an action changed in the app's window, which Trice reads once the window has settled and adds to the action's report: controls that appeared, went away or changed, or the whole new look when the window changed a lot.
 _Avoid_: result, diff, feedback
+**Picture**:
+A picture of one app window at one moment, taken only when its look shows too little, scaled down for the model to read. The model points at a place in it, and Trice asks the user before it clicks there.
+_Avoid_: screenshot, snapshot, capture
 
 **Reach**:
 How far clicking a control or pressing keys in an app may go beyond the user, judged by Trice from the control's own name: it stays with the user, reaches other people, or changes something for good.

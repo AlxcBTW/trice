@@ -78,6 +78,13 @@ const ACT: usize = 24;
 /// What the desktop says where it cannot read or operate apps.
 const NO_APPS: &str = "Trice cannot read or operate apps here.";
 
+/// What the desktop says where it cannot take pictures of windows.
+const NO_PICTURES: &str = "Trice cannot see windows here.";
+
+/// The most characters of the model's word for what lies at a point that
+/// the question for consent shows.
+const WHAT: usize = 60;
+
 /// The longest command, in characters: short enough to read whole before
 /// saying yes.
 const COMMAND: usize = 2_000;
@@ -202,6 +209,27 @@ pub trait Desktop: Send + Sync {
         Err(NO_APPS.into())
     }
 
+    /// Takes a picture of the front window of the app the user knows as
+    /// `app`, or of the app they were working in when they asked, and
+    /// keeps it as the latest picture, whose pixels clicking at a point
+    /// goes by.
+    fn see(&self, app: Option<&str>) -> Result<Picture, String> {
+        let _ = app;
+        Err(NO_PICTURES.into())
+    }
+
+    /// The latest picture, as it was taken.
+    fn latest_picture(&self) -> Option<Picture> {
+        None
+    }
+
+    /// Clicks the pixel (`x`, `y`) of the latest picture. Fails, doing
+    /// nothing, when the window is no longer where the picture saw it.
+    fn click_at(&self, x: u32, y: u32) -> Result<(), String> {
+        let _ = (x, y);
+        Err(NO_PICTURES.into())
+    }
+
     /// The shell commands run in, such as PowerShell; none where Trice
     /// runs no commands.
     fn shell(&self) -> Option<&'static str> {
@@ -292,6 +320,19 @@ pub struct Printed {
 /// Asks the user for consent and says whether they gave it.
 pub type Ask = Arc<dyn Fn(&Consent) -> bool + Send + Sync>;
 
+/// A picture of an app's window, taken for the model to look at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// The app the window belongs to, by the name the user knows it by.
+    pub app: String,
+    /// The picture, as a PNG file.
+    pub png: Vec<u8>,
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+}
+
 /// What a run of a verb came to.
 #[derive(Debug)]
 pub struct Ran {
@@ -299,6 +340,9 @@ pub struct Ran {
     pub said: Result<String, String>,
     /// What it changed, so it can be undone, even if it failed after.
     pub undo: Undo,
+    /// The pictures it took, in order. A verb's report is words, so the
+    /// pictures go beside it to the model (ADR 0021).
+    pub pictures: Vec<Picture>,
 }
 
 /// What runs changed, as the host functions recorded it, so it can be
@@ -634,6 +678,10 @@ pub enum Permission {
     /// Make a server its contract names do something, which may change
     /// things there for good.
     Call,
+    /// Take pictures of the windows of apps.
+    See,
+    /// Click a point in a picture of an app.
+    ClickAt,
 }
 
 impl Permission {
@@ -661,6 +709,8 @@ impl Permission {
             Self::Command => "run commands in your shell",
             Self::Query => "ask a server for information",
             Self::Call => "make a server do something",
+            Self::See => "take pictures of the windows of your apps",
+            Self::ClickAt => "click in pictures of your apps",
         }
     }
 
@@ -669,10 +719,14 @@ impl Permission {
         match self {
             // What a click or keys do is judged from the app's own words at
             // the effect, so they may reach as far as anything can.
-            // A command may do anything the user may.
-            Self::EmptyTrash | Self::Click | Self::Keys | Self::Command | Self::Call => {
-                ActionClass::Irreversible
-            }
+            // A command may do anything the user may, and a click at a
+            // point of a picture has no control name to be judged by.
+            Self::EmptyTrash
+            | Self::Click
+            | Self::Keys
+            | Self::Command
+            | Self::Call
+            | Self::ClickAt => ActionClass::Irreversible,
             _ => ActionClass::Reversible,
         }
     }
@@ -698,8 +752,9 @@ impl Permission {
             | Self::Type
             | Self::Keys
             | Self::Command
-            | Self::Call => true,
-            Self::Fetch | Self::Clock | Self::Look | Self::Query => false,
+            | Self::Call
+            | Self::ClickAt => true,
+            Self::Fetch | Self::Clock | Self::Look | Self::Query | Self::See => false,
         }
     }
 }
@@ -745,7 +800,7 @@ impl Contract {
         !self.permissions.iter().any(|permission| {
             matches!(
                 permission,
-                Permission::Click | Permission::Type | Permission::Keys
+                Permission::Click | Permission::Type | Permission::Keys | Permission::ClickAt
             )
         })
     }
@@ -858,6 +913,8 @@ struct Run {
     requests: u32,
     /// What the run changed, latest last.
     changes: Vec<Change>,
+    /// The pictures the run took, latest last.
+    pictures: Vec<Picture>,
 }
 
 impl Verbs {
@@ -1010,7 +1067,8 @@ impl Verbs {
     /// an effect does not happen. Says too what the run changed.
     pub fn run_asking(&self, name: &str, input: &str, ask: Ask) -> Ran {
         let mut changes = Vec::new();
-        let said = self.run_into(name, input, ask, &mut changes);
+        let mut pictures = Vec::new();
+        let said = self.run_into(name, input, ask, &mut changes, &mut pictures);
         let undo = match changes.is_empty() {
             true => Undo::default(),
             false => Undo {
@@ -1018,7 +1076,11 @@ impl Verbs {
                 changes,
             },
         };
-        Ran { said, undo }
+        Ran {
+            said,
+            undo,
+            pictures,
+        }
     }
 
     /// Puts back what `undo` recorded, latest first, each change only while
@@ -1044,6 +1106,7 @@ impl Verbs {
         input: &str,
         ask: Ask,
         changes: &mut Vec<Change>,
+        pictures: &mut Vec<Picture>,
     ) -> Result<String, String> {
         let verb = self
             .verbs
@@ -1070,6 +1133,7 @@ impl Verbs {
                 .build(),
             requests: 0,
             changes: Vec::new(),
+            pictures: Vec::new(),
         };
         let mut store = Store::new(&self.engine, run);
         store.limiter(|run| &mut run.limits);
@@ -1081,6 +1145,7 @@ impl Verbs {
         let instance = ready.instantiate(&mut store).map_err(stopped)?;
         let said = instance.call_run(&mut store, input).map_err(stopped);
         *changes = std::mem::take(&mut store.data_mut().changes);
+        *pictures = std::mem::take(&mut store.data_mut().pictures);
         said?
     }
 }
@@ -1533,6 +1598,62 @@ impl bindings::trice::verb::desktop::Host for Run {
         ))
     }
 
+    fn see(&mut self, app: Option<String>) -> Result<String, String> {
+        self.may(Permission::See)?;
+        let app = app.as_deref().map(str::trim).filter(|app| !app.is_empty());
+        let picture = self.desktop.see(app)?;
+        let said = format!(
+            "A picture of {}'s window, {}×{} pixels.",
+            picture.app, picture.width, picture.height
+        );
+        self.pictures.push(picture);
+        Ok(said)
+    }
+
+    fn click_at(&mut self, x: u32, y: u32, what: String) -> Result<String, String> {
+        self.may(Permission::ClickAt)?;
+        let what = one_line(&what);
+        if what.is_empty() {
+            return Err(
+                "Say what is at the point, in a few words, such as the Play button.".into(),
+            );
+        }
+        let picture = self
+            .desktop
+            .latest_picture()
+            .ok_or("See the app first: click-at goes by the pixels of the latest picture.")?;
+        let Picture {
+            app, width, height, ..
+        } = picture;
+        if x >= width || y >= height {
+            return Err(format!(
+                "The point ({x}, {y}) is outside the latest picture, which is {width}×{height} pixels."
+            ));
+        }
+        // From a picture Trice cannot tell what a click does, so it is
+        // treated as the click on a control without a name is: it asks
+        // under every autonomy (ADR 0018, ADR 0021). The words for what is
+        // there are the model's, so they are quoted and never vouched for.
+        let said = cut(&what, WHAT);
+        let consent = Consent {
+            question: format!("Click “{said}” in {app}?"),
+            consequence: format!(
+                "Trice clicks a point in a picture of {app} and cannot tell what that does: \
+                 it may send, share, buy or delete something."
+            ),
+            act: format!("Click {}", cut(&what, ACT)),
+            class: Reach::Unknown.class(),
+            exact: None,
+        };
+        if !(self.ask)(&consent) {
+            return Err(format!(
+                "The user chose not to click {said} in {app}, so Trice did nothing."
+            ));
+        }
+        self.desktop.click_at(x, y)?;
+        Ok(format!("Clicked {said} at ({x}, {y}) in {app}."))
+    }
+
     fn run_command(&mut self, command: String) -> Result<String, String> {
         self.may(Permission::Command)?;
         let shell = self
@@ -1823,6 +1944,8 @@ mod tests {
         /// What the window is after the next click, typing or keys; as it
         /// was if not set.
         after: Mutex<Option<Look>>,
+        /// The latest picture of an app's window.
+        picture: Mutex<Option<Picture>>,
     }
 
     /// Outlook with a mail open, as a look reads it.
@@ -2041,6 +2164,27 @@ mod tests {
             Ok(self.acted(Some(typing())))
         }
 
+        fn see(&self, app: Option<&str>) -> Result<Picture, String> {
+            self.note(format!("see {}", app.unwrap_or("where the user was")));
+            let picture = Picture {
+                app: "Outlook".into(),
+                png: b"\x89PNG stand-in".to_vec(),
+                width: 1280,
+                height: 800,
+            };
+            *self.picture.lock().unwrap() = Some(picture.clone());
+            Ok(picture)
+        }
+
+        fn latest_picture(&self) -> Option<Picture> {
+            self.picture.lock().unwrap().clone()
+        }
+
+        fn click_at(&self, x: u32, y: u32) -> Result<(), String> {
+            self.note(format!("click at {x},{y}"));
+            Ok(())
+        }
+
         fn shell(&self) -> Option<&'static str> {
             Some("PowerShell")
         }
@@ -2107,6 +2251,7 @@ mod tests {
             [
                 "appearance",
                 "click",
+                "click-at",
                 "clock",
                 "compose-mail",
                 "empty-trash",
@@ -2121,6 +2266,7 @@ mod tests {
                 "remind",
                 "repeat",
                 "run-command",
+                "see-app",
                 "stop-repeating",
                 "type-into",
                 "volume",
@@ -2129,8 +2275,14 @@ mod tests {
             ]
         );
         for contract in verbs.contracts() {
-            let irreversible = ["empty-trash", "click", "press-keys", "run-command"]
-                .contains(&contract.name.as_str());
+            let irreversible = [
+                "empty-trash",
+                "click",
+                "click-at",
+                "press-keys",
+                "run-command",
+            ]
+            .contains(&contract.name.as_str());
             assert_eq!(contract.class == ActionClass::Irreversible, irreversible);
             assert_eq!(contract.input["type"], "object");
             assert!(contract.does.contains("Use it "));
@@ -2772,7 +2924,10 @@ mod tests {
             .contracts()
             .map(|c| c.name.clone())
             .collect();
-        assert_eq!(looking, ["clock", "exchange", "look-at-app", "weather"]);
+        assert_eq!(
+            looking,
+            ["clock", "exchange", "look-at-app", "see-app", "weather"]
+        );
     }
 
     #[test]
@@ -2970,6 +3125,96 @@ mod tests {
             desktop.asked(),
             ["look Outlook", "click 2", "click 6", "click 5"]
         );
+    }
+
+    #[test]
+    fn a_picture_is_taken_for_the_model_and_clicked_only_with_a_yes() {
+        let (verbs, desktop) = builtin();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answer = |yes: bool| -> Ask {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |consent: &Consent| {
+                asked.lock().unwrap().push(consent.clone());
+                yes
+            })
+        };
+        let click = r#"{"x":640,"y":400,"what":"the Play button"}"#;
+
+        // Without a picture there is nothing to click in.
+        let none = verbs.run_asking("click-at", click, answer(true));
+        assert!(none.said.unwrap_err().starts_with("See the app first"));
+        assert!(asked.lock().unwrap().is_empty());
+
+        let seen = verbs.run_asking("see-app", r#"{"app":"Outlook"}"#, answer(true));
+        assert_eq!(
+            seen.said.unwrap(),
+            "A picture of Outlook's window, 1280×800 pixels."
+        );
+        assert_eq!(seen.pictures.len(), 1);
+        assert_eq!(seen.pictures[0].png, b"\x89PNG stand-in");
+        assert_eq!(
+            (seen.pictures[0].width, seen.pictures[0].height),
+            (1280, 800)
+        );
+        assert!(seen.undo.is_empty());
+        let plain = verbs.run_asking("look-at-app", "{}", answer(true));
+        assert!(plain.pictures.is_empty(), "only see-app takes pictures");
+
+        let no = verbs.run_asking("click-at", click, answer(false));
+        assert_eq!(
+            no.said.unwrap_err(),
+            "The user chose not to click the Play button in Outlook, so Trice did nothing."
+        );
+        assert!(
+            !desktop
+                .asked()
+                .iter()
+                .any(|done| done.starts_with("click at"))
+        );
+
+        let yes = verbs.run_asking("click-at", click, answer(true));
+        assert_eq!(
+            yes.said.unwrap(),
+            "Clicked the Play button at (640, 400) in Outlook."
+        );
+        assert!(desktop.asked().contains(&"click at 640,400".to_owned()));
+
+        // The point has to lie in the picture, and the words are needed.
+        let outside = verbs.run_asking(
+            "click-at",
+            r#"{"x":1280,"y":0,"what":"the edge"}"#,
+            answer(true),
+        );
+        assert!(
+            outside
+                .said
+                .unwrap_err()
+                .contains("outside the latest picture")
+        );
+        let unsaid = verbs.run_asking("click-at", r#"{"x":1,"y":1,"what":" "}"#, answer(true));
+        assert!(unsaid.said.is_err());
+
+        // It asks as an effect of unknown reach does: under every autonomy.
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(
+            asked[0],
+            Consent {
+                question: "Click “the Play button” in Outlook?".into(),
+                consequence: "Trice clicks a point in a picture of Outlook and cannot tell \
+                              what that does: it may send, share, buy or delete something."
+                    .into(),
+                act: "Click the Play button".into(),
+                class: ActionClass::Irreversible,
+                exact: None,
+            }
+        );
+        for autonomy in trice_core::Autonomy::ALL.map(|(_, autonomy)| autonomy) {
+            assert!(autonomy.asks(asked[0].class), "{autonomy:?}");
+        }
+        let see = verbs.contract("see-app").unwrap();
+        assert!(!see.acts() && see.confirms_itself());
+        assert!(!verbs.contract("click-at").unwrap().confirms_itself());
     }
 
     #[test]

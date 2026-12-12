@@ -3794,6 +3794,7 @@ name = "trice"
 version = "0.0.0"
 dependencies = [
  "arboard",
+ "base64",
  "dirs",
  "enigo",
  "global-hotkey",
@@ -3823,6 +3824,8 @@ dependencies = [
 name = "trice-desktop"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",

@@ -25,10 +25,12 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 use other as platform;
 
+mod picture;
 mod shell;
 mod window;
+pub use picture::Shot;
 pub use shell::{Printed, SHELL, run_command};
-pub use window::{Typed, Window};
+pub use window::{MOVED, Typed, Window};
 
 /// The app that had the keyboard at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
