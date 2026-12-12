@@ -983,8 +983,13 @@ mod tests {
         std::sync::Arc::new(|_| false)
     }
 
+    /// The builtin verbs, compiled once for all tests.
     fn verbs() -> Verbs {
-        Verbs::builtin(std::sync::Arc::new(Nowhere)).unwrap()
+        static VERBS: std::sync::OnceLock<Verbs> = std::sync::OnceLock::new();
+        let nowhere = || std::sync::Arc::new(Nowhere);
+        VERBS
+            .get_or_init(|| Verbs::builtin(nowhere()).unwrap())
+            .on(nowhere())
     }
 
     #[test]

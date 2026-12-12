@@ -472,6 +472,7 @@ pub struct Verbs {
     verbs: Vec<Verb>,
 }
 
+#[derive(Clone)]
 struct Verb {
     contract: Contract,
     ready: bindings::VerbPre<Run>,
@@ -492,6 +493,15 @@ impl Verbs {
     /// Compiles the verbs that ship with Trice.
     pub fn builtin(desktop: Arc<dyn Desktop>) -> Result<Self, String> {
         Self::load(desktop, BUILTIN)
+    }
+
+    /// The same verbs, acting on `desktop`, without compiling them again.
+    pub fn on(&self, desktop: Arc<dyn Desktop>) -> Self {
+        Self {
+            engine: self.engine.clone(),
+            desktop,
+            verbs: self.verbs.clone(),
+        }
     }
 
     /// Compiles verbs from their contracts and components.
@@ -1102,9 +1112,17 @@ mod tests {
         }
     }
 
+    /// The builtin verbs on `desktop`, compiled once for all tests.
+    fn compiled(desktop: Arc<dyn Desktop>) -> Verbs {
+        static VERBS: OnceLock<Verbs> = OnceLock::new();
+        VERBS
+            .get_or_init(|| Verbs::builtin(Arc::new(Recorder::default())).unwrap())
+            .on(desktop)
+    }
+
     fn builtin() -> (Verbs, Arc<Recorder>) {
         let desktop = Arc::new(Recorder::default());
-        (Verbs::builtin(desktop.clone()).unwrap(), desktop)
+        (compiled(desktop.clone()), desktop)
     }
 
     #[test]
@@ -1280,7 +1298,7 @@ mod tests {
             }),
             ..Recorder::default()
         });
-        let verbs = Verbs::builtin(desktop.clone()).unwrap();
+        let verbs = compiled(desktop.clone());
         let run = |input: &str| verbs.run("volume", input);
         for (input, said) in [
             ("{}", "The volume is at 60%, muted."),
@@ -1334,7 +1352,7 @@ mod tests {
             ],
             ..Recorder::default()
         });
-        let verbs = Verbs::builtin(desktop.clone()).unwrap();
+        let verbs = compiled(desktop.clone());
         let run = |input: &str| verbs.run("exchange", input);
         assert_eq!(
             run(r#"{"amount":1250000,"from":"usd","to":"EUR"}"#).unwrap(),
@@ -1381,7 +1399,7 @@ mod tests {
             ],
             ..Recorder::default()
         });
-        let verbs = Verbs::builtin(desktop.clone()).unwrap();
+        let verbs = compiled(desktop.clone());
         let said = verbs
             .run("weather", r#"{"place":"Berlin, Germany","days":2}"#)
             .unwrap();
@@ -1409,7 +1427,7 @@ mod tests {
             )],
             ..Recorder::default()
         });
-        let verbs = Verbs::builtin(desktop).unwrap();
+        let verbs = compiled(desktop);
         let said = verbs.run("weather", r#"{"place":"Atlantis"}"#).unwrap_err();
         assert_eq!(
             said,
@@ -1547,7 +1565,7 @@ mod tests {
                 Err("no".into())
             }
         }
-        let verbs = Verbs::builtin(Arc::new(Web)).unwrap();
+        let verbs = compiled(Arc::new(Web));
         let started = Instant::now();
         let said = verbs.run("weather", r#"{"place":"Berlin"}"#).unwrap();
         println!("{said} ({:?})", started.elapsed());
@@ -1737,7 +1755,7 @@ mod tests {
             emptied_elsewhere: true,
             ..Recorder::default()
         });
-        let verbs = Verbs::builtin(elsewhere).unwrap();
+        let verbs = compiled(elsewhere);
         assert!(
             verbs
                 .run_asking("empty-trash", "{}", answer(true))
