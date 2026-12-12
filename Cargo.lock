@@ -2460,6 +2460,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69282c2b5bc58fba07cb9de2113619532eb551e98efe3d8d695509ef45fbd53b"
 dependencies = [
  "bitflags",
+ "libc",
  "objc2-core-foundation",
 ]
 
@@ -3828,6 +3829,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation",
  "raw-window-handle",
+ "trice-core",
  "windows 0.62.2",
  "windows-sys 0.59.0",
 ]

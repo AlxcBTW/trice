@@ -1,0 +1,312 @@
+//! macOS: apps' windows read and operated through the Accessibility API,
+//! which needs the user's permission under Privacy & Security.
+
+use std::ptr::NonNull;
+
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
+    NSWorkspace,
+};
+use objc2_application_services::{AXError, AXUIElement};
+use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType};
+
+use trice_core::{Control, Found, Kind, State};
+
+use super::{Target, attribute};
+use crate::window::{CHANGED, Operation, Read, Typed};
+
+/// How long an app may take to answer while Trice reads or operates it, in
+/// seconds: a large window of a busy app can take a while.
+const PATIENCE_S: f32 = 5.0;
+/// The most controls read of one window, and how deep.
+const NODES: usize = 4_000;
+const DEPTH: usize = 60;
+
+/// The app whose window Trice reads: macOS addresses windows through the
+/// process that owns them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WindowTarget(i32);
+
+pub(crate) fn window_at(focus: &Target) -> Option<WindowTarget> {
+    NSRunningApplication::runningApplicationWithProcessIdentifier(focus.0)
+        .map(|_| WindowTarget(focus.0))
+}
+
+pub(crate) fn find_window(app: &str) -> Option<WindowTarget> {
+    let running = NSWorkspace::sharedWorkspace().runningApplications();
+    let apps: Vec<(String, String, i32)> = (0..running.count())
+        .map(|i| running.objectAtIndex(i))
+        .filter(|running| running.activationPolicy() == NSApplicationActivationPolicy::Regular)
+        .map(|running| {
+            let name = running
+                .localizedName()
+                .map(|n| n.to_string())
+                .unwrap_or_default();
+            let id = running
+                .bundleIdentifier()
+                .map(|n| n.to_string())
+                .unwrap_or_default();
+            (name, id, running.processIdentifier())
+        })
+        .collect();
+    let pairs = apps
+        .iter()
+        .map(|(name, id, _)| (name.as_str(), id.as_str()));
+    crate::best_app(app, pairs).map(|i| WindowTarget(apps[i].2))
+}
+
+/// The front window of the app `target` names.
+fn front_window(target: &WindowTarget) -> Result<(String, CFRetained<AXUIElement>), String> {
+    let name = NSRunningApplication::runningApplicationWithProcessIdentifier(target.0)
+        .and_then(|running| running.localizedName())
+        .map(|name| name.to_string())
+        .ok_or("That app has quit.")?;
+    if !crate::may_type(false) {
+        return Err(
+            "Trice may not read other apps yet: allow it under Privacy & Security, \
+                    Accessibility."
+                .into(),
+        );
+    }
+    // SAFETY: creates a reference to the app's accessibility object, and
+    // sets how long it may take to answer.
+    let app = unsafe { AXUIElement::new_application(target.0) };
+    // SAFETY: as above.
+    unsafe { app.set_messaging_timeout(PATIENCE_S) };
+    let window = ["AXFocusedWindow", "AXMainWindow"]
+        .into_iter()
+        .find_map(|name| attribute(&app, name)?.downcast::<AXUIElement>().ok())
+        .or_else(|| children_named(&app, "AXWindows").into_iter().next())
+        .ok_or_else(|| format!("{name} has no window open."))?;
+    Ok((name, window))
+}
+
+pub(crate) fn read(target: &WindowTarget) -> Result<Read, String> {
+    let (app, window) = front_window(target)?;
+    let mut read = Read {
+        app,
+        title: text_of(&window, "AXTitle"),
+        found: Vec::new(),
+        paths: Vec::new(),
+    };
+    walk(&window, 0, &mut Vec::new(), &mut read);
+    Ok(read)
+}
+
+/// Adds `element` and what it holds to `read`, in reading order.
+fn walk(element: &AXUIElement, depth: usize, path: &mut Vec<u32>, read: &mut Read) {
+    if read.found.len() >= NODES || depth > DEPTH {
+        return;
+    }
+    let Some(found) = describe(element, depth) else {
+        return;
+    };
+    read.found.push(found);
+    read.paths.push(path.clone());
+    for (i, child) in children_named(element, "AXChildren").iter().enumerate() {
+        path.push(i as u32);
+        walk(child, depth + 1, path, read);
+        path.pop();
+    }
+}
+
+/// The elements an attribute such as `AXChildren` lists.
+fn children_named(element: &AXUIElement, name: &'static str) -> Vec<CFRetained<AXUIElement>> {
+    let Some(list) = attribute(element, name).and_then(|value| value.downcast::<CFArray>().ok())
+    else {
+        return Vec::new();
+    };
+    (0..list.len())
+        // SAFETY: the Accessibility API lists elements under these names.
+        .filter_map(|i| unsafe { list.cast_unchecked::<CFType>() }.get(i))
+        .filter_map(|item| item.downcast::<AXUIElement>().ok())
+        .collect()
+}
+
+/// The text of an attribute, or nothing.
+fn text_of(element: &AXUIElement, name: &'static str) -> String {
+    attribute(element, name)
+        .and_then(|value| value.downcast::<CFString>().ok())
+        .map(|text| text.to_string())
+        .unwrap_or_default()
+}
+
+/// A yes-or-no attribute, where the element has it.
+fn flag(element: &AXUIElement, name: &'static str) -> Option<bool> {
+    let value = attribute(element, name)?;
+    match value.downcast::<CFBoolean>() {
+        Ok(flag) => Some(flag.as_bool()),
+        Err(value) => value
+            .downcast::<CFNumber>()
+            .ok()
+            .and_then(|number| number.as_i64())
+            .map(|n| n != 0),
+    }
+}
+
+/// Whether the element's attribute can be changed, as a field's value can.
+fn settable(element: &AXUIElement, name: &'static str) -> bool {
+    let name = CFString::from_static_str(name);
+    let mut can = 0u8;
+    // SAFETY: `can` is a valid place for the answer.
+    let error = unsafe { element.is_attribute_settable(&name, NonNull::from(&mut can)) };
+    error == AXError::Success && can != 0
+}
+
+/// A control as the element describes itself; `None` for what only
+/// scrolls or separates, and everything in it.
+fn describe(element: &AXUIElement, depth: usize) -> Option<Found> {
+    let role = text_of(element, "AXRole");
+    let subrole = text_of(element, "AXSubrole");
+    let kind = kind(&role, &subrole)?;
+    let secret = subrole == "AXSecureTextField";
+    let value = attribute(element, "AXValue");
+    let words = value
+        .clone()
+        .and_then(|value| value.downcast::<CFString>().ok())
+        .map(|text| text.to_string());
+    let number = value
+        .and_then(|value| value.downcast::<CFNumber>().ok())
+        .and_then(|number| number.as_f64());
+    let mut name = text_of(element, "AXTitle");
+    for other in ["AXDescription", "AXPlaceholderValue"] {
+        if name.trim().is_empty() {
+            name = text_of(element, other);
+        }
+    }
+    // Text shows its words as its value.
+    let value = match kind {
+        Kind::Text if name.trim().is_empty() => {
+            name = words.unwrap_or_default();
+            None
+        }
+        _ if secret => None,
+        Kind::CheckBox | Kind::RadioButton | Kind::Tab => None,
+        _ => words.or_else(|| number.map(|n| n.to_string())),
+    };
+    let checked = matches!(kind, Kind::CheckBox).then(|| number.is_some_and(|n| n != 0.0));
+    let editable =
+        matches!(kind, Kind::Field | Kind::Document | Kind::Choice) && settable(element, "AXValue");
+    Some(Found {
+        depth,
+        offscreen: false,
+        control: Control {
+            depth: 0,
+            kind,
+            role: text_of(element, "AXRoleDescription"),
+            name,
+            value,
+            state: State {
+                enabled: flag(element, "AXEnabled").unwrap_or(true),
+                focused: flag(element, "AXFocused").unwrap_or(false),
+                checked,
+                expanded: flag(element, "AXExpanded"),
+                selected: flag(element, "AXSelected").unwrap_or(false)
+                    || (kind == Kind::Tab && number.is_some_and(|n| n != 0.0)),
+                editable,
+                secret,
+            },
+        },
+    })
+}
+
+/// The kind of an Accessibility role; `None` for scroll bars, splitters
+/// and columns, which a look leaves out with everything in them.
+fn kind(role: &str, subrole: &str) -> Option<Kind> {
+    Some(match role {
+        "AXButton" | "AXMenuButton" | "AXDisclosureTriangle" => Kind::Button,
+        "AXTextField" | "AXTextArea" => Kind::Field,
+        "AXWebArea" => Kind::Document,
+        "AXStaticText" | "AXHeading" => Kind::Text,
+        "AXLink" => Kind::Link,
+        "AXCheckBox" => Kind::CheckBox,
+        "AXRadioButton" if subrole == "AXTabButton" => Kind::Tab,
+        "AXRadioButton" => Kind::RadioButton,
+        "AXList" | "AXOutline" | "AXBrowser" => Kind::List,
+        "AXRow" => Kind::Item,
+        "AXCell" => Kind::Cell,
+        "AXTable" | "AXGrid" => Kind::Table,
+        "AXMenu" | "AXMenuBar" => Kind::Menu,
+        "AXMenuItem" | "AXMenuBarItem" => Kind::MenuItem,
+        "AXPopUpButton" | "AXComboBox" => Kind::Choice,
+        "AXSlider" | "AXIncrementor" | "AXProgressIndicator" | "AXLevelIndicator" => Kind::Slider,
+        "AXToolbar" => Kind::Toolbar,
+        "AXImage" => Kind::Image,
+        "AXWindow" | "AXSheet" | "AXDrawer" => Kind::Window,
+        "AXScrollBar" | "AXSplitter" | "AXValueIndicator" | "AXGrowArea" | "AXColumn"
+        | "AXRuler" => return None,
+        "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXLayoutArea" | "AXTabGroup"
+        | "AXUnknown" | "" => Kind::Group,
+        _ => Kind::Other,
+    })
+}
+
+pub(crate) fn operate(
+    target: &WindowTarget,
+    path: &[u32],
+    expected: &Control,
+    operation: Operation<'_>,
+) -> Result<Typed, String> {
+    let (_, mut element) = front_window(target)?;
+    for &i in path {
+        element = children_named(&element, "AXChildren")
+            .into_iter()
+            .nth(i as usize)
+            .ok_or(CHANGED)?;
+    }
+    let found = describe(&element, path.len()).ok_or(CHANGED)?;
+    if found.control.kind != expected.kind || found.control.name.trim() != expected.name.trim() {
+        return Err(CHANGED.into());
+    }
+    match operation {
+        Operation::Click => press(&element).map(|()| Typed::Set),
+        Operation::Type(text) => {
+            if found.control.state.secret {
+                return Err("Trice does not type passwords; type it yourself.".into());
+            }
+            let value = CFString::from_str(text);
+            let name = CFString::from_static_str("AXValue");
+            // SAFETY: sets an attribute of an element this process holds.
+            if settable(&element, "AXValue")
+                && unsafe { element.set_attribute_value(&name, &value) } == AXError::Success
+            {
+                return Ok(Typed::Set);
+            }
+            let focused = CFString::from_static_str("AXFocused");
+            // SAFETY: as above.
+            match unsafe { element.set_attribute_value(&focused, CFBoolean::new(true)) } {
+                AXError::Success => Ok(Typed::Focused),
+                _ => Err("The field did not take the keyboard.".into()),
+            }
+        }
+    }
+}
+
+/// Presses `element` with the first action it offers of those that do
+/// what a click does.
+fn press(element: &AXUIElement) -> Result<(), String> {
+    for action in ["AXPress", "AXPick", "AXConfirm", "AXOpen", "AXShowMenu"] {
+        let action = CFString::from_static_str(action);
+        // SAFETY: asks an element this process holds to perform an action.
+        match unsafe { element.perform_action(&action) } {
+            AXError::Success => return Ok(()),
+            AXError::ActionUnsupported => continue,
+            error => return Err(format!("The app refused the click ({}).", error.0)),
+        }
+    }
+    Err("That control cannot be clicked.".into())
+}
+
+pub(crate) fn bring_forward(target: &WindowTarget) -> bool {
+    let Some(running) = NSRunningApplication::runningApplicationWithProcessIdentifier(target.0)
+    else {
+        return false;
+    };
+    let active = running.activateWithOptions(NSApplicationActivationOptions::empty());
+    if let Ok((_, window)) = front_window(target) {
+        let raise = CFString::from_static_str("AXRaise");
+        // SAFETY: asks a window this process holds to come forward.
+        let _ = unsafe { window.perform_action(&raise) };
+    }
+    active
+}

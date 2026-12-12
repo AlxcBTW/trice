@@ -1,0 +1,148 @@
+//! An app's window as Trice reads and operates it through the system's
+//! accessibility interface: UI Automation on Windows, the Accessibility API
+//! on macOS (ADR 0016).
+
+use std::thread;
+use std::time::{Duration, Instant};
+
+use trice_core::{Control, Look};
+
+use crate::{Focus, platform};
+
+/// What a control's window found when Trice read it: the app, the window's
+/// title, every control with the path to it, the window itself first.
+pub(crate) struct Read {
+    pub(crate) app: String,
+    pub(crate) title: String,
+    pub(crate) found: Vec<trice_core::Found>,
+    /// For each found control, the child indices that lead to it from the
+    /// window.
+    pub(crate) paths: Vec<Vec<u32>>,
+}
+
+/// What to do to a control.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Operation<'a> {
+    Click,
+    Type(&'a str),
+}
+
+/// How text reached a field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typed {
+    /// The field took the text as its new value.
+    Set,
+    /// The field has the keyboard now; the caller types the text.
+    Focused,
+}
+
+/// How often Trice looks for a window that is still opening.
+const GLANCE: Duration = Duration::from_millis(200);
+
+/// One window of an app, as Trice read it at one moment. A window belongs
+/// to no thread: each call reads the app afresh, so a `Window` can cross
+/// threads and outlive the app it was read from.
+pub struct Window {
+    look: Look,
+    /// For each control in the look, where it sits in the window.
+    paths: Vec<Vec<u32>>,
+    target: platform::WindowTarget,
+}
+
+impl Window {
+    /// The front window of the app the user knows as `app`, such as
+    /// "Spotify", waiting up to `patience` for one to appear, as right
+    /// after the app was opened.
+    pub fn of_app(app: &str, patience: Duration) -> Result<Self, String> {
+        let until = Instant::now() + patience;
+        loop {
+            if let Some(target) = platform::find_window(app) {
+                return Self::read(target);
+            }
+            if Instant::now() >= until {
+                return Err(format!(
+                    "{app} has no window open. Open it first, then look again."
+                ));
+            }
+            thread::sleep(GLANCE);
+        }
+    }
+
+    /// The window of the app the user was working in at `focus`.
+    pub fn of_focus(focus: &Focus) -> Result<Self, String> {
+        let target = platform::window_at(&focus.target)
+            .ok_or_else(|| format!("{} has no window open any more.", focus.app))?;
+        Self::read(target)
+    }
+
+    /// The same window, read again as it is now.
+    pub fn again(&self) -> Result<Self, String> {
+        Self::read(self.target.clone())
+    }
+
+    fn read(target: platform::WindowTarget) -> Result<Self, String> {
+        let read = platform::read(&target)?;
+        let (shown, more) = trice_core::shown(&read.found);
+        let mut paths = Vec::with_capacity(shown.len());
+        let mut controls = Vec::with_capacity(shown.len());
+        for (i, control) in shown {
+            paths.push(read.paths[i].clone());
+            controls.push(control);
+        }
+        Ok(Self {
+            look: Look {
+                app: read.app,
+                title: read.title,
+                controls,
+                more,
+            },
+            paths,
+            target,
+        })
+    }
+
+    /// What Trice read of the window.
+    pub fn look(&self) -> &Look {
+        &self.look
+    }
+
+    /// Clicks the control the look numbers `number`, as a user would: it
+    /// presses a button, follows a link, toggles a checkbox, chooses an
+    /// entry or opens a menu. Fails, doing nothing, when that place in the
+    /// window now holds another control.
+    pub fn click(&self, number: u32) -> Result<(), String> {
+        let (path, control) = self.at(number)?;
+        platform::operate(&self.target, path, control, Operation::Click).map(|_| ())
+    }
+
+    /// Puts `text` into the field the look numbers `number`. A field that
+    /// takes a whole value gets exactly `text`; any other gets the keyboard,
+    /// and the caller types `text` where its cursor is.
+    pub fn type_into(&self, number: u32, text: &str) -> Result<Typed, String> {
+        let (path, control) = self.at(number)?;
+        if control.state.secret {
+            return Err("Trice does not type passwords; type it yourself.".into());
+        }
+        platform::operate(&self.target, path, control, Operation::Type(text))
+    }
+
+    /// Brings the window in front of the others and gives it the keyboard,
+    /// as keys need. Returns false when the system refused.
+    pub fn bring_forward(&self) -> bool {
+        platform::bring_forward(&self.target)
+    }
+
+    fn at(&self, number: u32) -> Result<(&[u32], &Control), String> {
+        let control = self.look.control(number).ok_or_else(|| {
+            format!(
+                "There is no control [{number}] in the latest look at {}.",
+                self.look.app
+            )
+        })?;
+        let i = number as usize - 1;
+        Ok((&self.paths[i], control))
+    }
+}
+
+/// What Trice says when a control is no longer where the look saw it.
+pub(crate) const CHANGED: &str = "That control changed since the last look, so Trice did nothing.";

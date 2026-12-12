@@ -1,0 +1,644 @@
+//! Windows: apps' windows read and operated through UI Automation, in its
+//! control view, which leaves out what only lays controls out.
+
+use windows::Win32::Foundation::{HWND as Handle, POINT};
+use windows::Win32::UI::Accessibility::{
+    ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
+    ExpandCollapseState_PartiallyExpanded, IUIAutomation, IUIAutomationCacheRequest,
+    IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
+    IUIAutomationTogglePattern, IUIAutomationValuePattern, ToggleState_On, TreeScope,
+    TreeScope_Children, TreeScope_Element, TreeScope_Subtree, UIA_CONTROLTYPE_ID,
+    UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId,
+    UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_LegacyIAccessiblePatternId, UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
+    UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
+    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
+    UIA_ValueValuePropertyId,
+};
+use windows::core::BSTR;
+use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
+    IsIconic, IsWindow, IsWindowVisible, SW_RESTORE, SetCursorPos, SetForegroundWindow, ShowWindow,
+    WS_EX_TOOLWINDOW,
+};
+
+use trice_core::{Control, Found, Kind, State};
+
+use super::{Target, automation, process_path, window_title};
+use crate::app_name_from_path;
+use crate::window::{CHANGED, Operation, Read, Typed};
+
+/// How long reading or operating an app may wait for it, in ms: a large
+/// window of a busy app can take seconds to describe itself.
+const PATIENCE_MS: u32 = 5_000;
+/// The most controls read of one window, and how deep.
+const NODES: usize = 4_000;
+const DEPTH: usize = 60;
+
+thread_local! {
+    /// UI Automation for reading apps on this thread, made on first use.
+    static LOOKING: Option<IUIAutomation> = automation(PATIENCE_MS);
+}
+
+/// A top-level window, kept as a number so a `Window` can cross threads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WindowTarget(isize);
+
+pub(crate) fn window_at(focus: &Target) -> Option<WindowTarget> {
+    let window = focus.0 as HWND;
+    // SAFETY: IsWindow accepts any value and rejects stale handles.
+    (unsafe { IsWindow(window) } != 0).then_some(WindowTarget(focus.0))
+}
+
+pub(crate) fn find_window(app: &str) -> Option<WindowTarget> {
+    let windows = app_windows();
+    let named: Vec<(String, String)> = windows
+        .iter()
+        .map(|&window| {
+            let name = process_path(window)
+                .map(|path| app_name_from_path(&path))
+                .unwrap_or_default();
+            (name, window_title(window))
+        })
+        .collect();
+    let pairs = named
+        .iter()
+        .map(|(name, title)| (name.as_str(), title.as_str()));
+    crate::best_app(app, pairs).map(|i| WindowTarget(windows[i] as isize))
+}
+
+/// The windows a user can switch to, front first, without Trice's own.
+fn app_windows() -> Vec<HWND> {
+    unsafe extern "system" fn each(window: HWND, list: LPARAM) -> i32 {
+        // SAFETY: `list` is the vector passed to EnumWindows below, alive
+        // for the whole enumeration.
+        let list = unsafe { &mut *(list as *mut Vec<HWND>) };
+        list.push(window);
+        1
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only pushes to the vector it is given.
+    unsafe { EnumWindows(Some(each), &mut all as *mut Vec<HWND> as LPARAM) };
+    // SAFETY: no arguments.
+    let own = unsafe { GetCurrentProcessId() };
+    all.into_iter()
+        .filter(|&window| {
+            // SAFETY: every call accepts any window handle.
+            unsafe {
+                let mut pid = 0;
+                GetWindowThreadProcessId(window, &mut pid);
+                let mut cloaked = 0u32;
+                DwmGetWindowAttribute(
+                    window,
+                    DWMWA_CLOAKED as u32,
+                    (&mut cloaked as *mut u32).cast(),
+                    size_of::<u32>() as u32,
+                );
+                let tool = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
+                pid != own
+                    && IsWindowVisible(window) != 0
+                    && GetWindow(window, GW_OWNER).is_null()
+                    && !tool
+                    && cloaked == 0
+                    && !window_title(window).is_empty()
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn read(window: &WindowTarget) -> Result<Read, String> {
+    let handle = window.0 as HWND;
+    // SAFETY: IsWindow accepts any value.
+    if unsafe { IsWindow(handle) } == 0 {
+        return Err("That window is closed.".into());
+    }
+    let app = process_path(handle)
+        .map(|path| app_name_from_path(&path))
+        .unwrap_or_default();
+    let title = window_title(handle);
+    LOOKING.with(|automation| {
+        let automation = automation
+            .as_ref()
+            .ok_or("UI Automation is not available.")?;
+        // SAFETY: calls on COM objects made on this thread.
+        unsafe {
+            let request = request(automation, TreeScope_Subtree)?;
+            let root = automation
+                .ElementFromHandleBuildCache(Handle(handle), &request)
+                .map_err(|e| format!("{app} did not describe its window: {e}"))?;
+            let mut read = Read {
+                app,
+                title,
+                found: Vec::new(),
+                paths: Vec::new(),
+            };
+            walk(&root, 0, &mut Vec::new(), &mut read);
+            Ok(read)
+        }
+    })
+}
+
+/// A request for everything a look needs of a control, over `scope`, in
+/// the control view.
+unsafe fn request(
+    automation: &IUIAutomation,
+    scope: TreeScope,
+) -> Result<IUIAutomationCacheRequest, String> {
+    let failed = |e: windows::core::Error| format!("UI Automation failed: {e}");
+    // SAFETY: calls on COM objects made on this thread.
+    unsafe {
+        let request = automation.CreateCacheRequest().map_err(failed)?;
+        for property in [
+            UIA_ControlTypePropertyId,
+            UIA_NamePropertyId,
+            UIA_LocalizedControlTypePropertyId,
+            UIA_IsOffscreenPropertyId,
+            UIA_IsEnabledPropertyId,
+            UIA_HasKeyboardFocusPropertyId,
+            UIA_IsPasswordPropertyId,
+            UIA_ValueValuePropertyId,
+            UIA_ValueIsReadOnlyPropertyId,
+            UIA_ToggleToggleStatePropertyId,
+            UIA_ExpandCollapseExpandCollapseStatePropertyId,
+            UIA_SelectionItemIsSelectedPropertyId,
+        ] {
+            request.AddProperty(property).map_err(failed)?;
+        }
+        for pattern in [
+            UIA_ValuePatternId,
+            UIA_TogglePatternId,
+            UIA_ExpandCollapsePatternId,
+            UIA_SelectionItemPatternId,
+        ] {
+            request.AddPattern(pattern).map_err(failed)?;
+        }
+        request.SetTreeScope(scope).map_err(failed)?;
+        let view = automation.ControlViewCondition().map_err(failed)?;
+        request.SetTreeFilter(&view).map_err(failed)?;
+        Ok(request)
+    }
+}
+
+/// Adds `element` and what it holds to `read`, in reading order.
+unsafe fn walk(element: &IUIAutomationElement, depth: usize, path: &mut Vec<u32>, read: &mut Read) {
+    if read.found.len() >= NODES || depth > DEPTH {
+        return;
+    }
+    // SAFETY: calls on COM objects made on this thread.
+    let Some(found) = (unsafe { describe(element, depth) }) else {
+        return;
+    };
+    read.found.push(found);
+    read.paths.push(path.clone());
+    // SAFETY: as above; an element without children has no array.
+    let Ok(children) = (unsafe { element.GetCachedChildren() }) else {
+        return;
+    };
+    // SAFETY: as above.
+    let count = unsafe { children.Length() }.unwrap_or(0);
+    for i in 0..count {
+        // SAFETY: as above, with an index below the array's length.
+        if let Ok(child) = unsafe { children.GetElement(i) } {
+            path.push(i as u32);
+            // SAFETY: as above.
+            unsafe { walk(&child, depth + 1, path, read) };
+            path.pop();
+        }
+    }
+}
+
+/// A control as its cached properties describe it; `None` for what only
+/// scrolls or separates, and everything in it.
+unsafe fn describe(element: &IUIAutomationElement, depth: usize) -> Option<Found> {
+    // SAFETY: calls on a COM object made on this thread, reading what the
+    // request cached.
+    unsafe {
+        let kind = kind(element.CachedControlType().ok()?)?;
+        let text =
+            |value: windows::core::Result<BSTR>| value.map(|s| s.to_string()).unwrap_or_default();
+        let yes =
+            |value: windows::core::Result<windows::core::BOOL>| value.is_ok_and(|b| b.as_bool());
+        let secret = yes(element.CachedIsPassword());
+        let value = element
+            .GetCachedPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            .ok();
+        let editable = match &value {
+            Some(value) => !yes(value.CachedIsReadOnly()),
+            None => kind == Kind::Field,
+        };
+        let value = value
+            .filter(|_| !secret)
+            .and_then(|value| value.CachedValue().ok())
+            .map(|value| value.to_string());
+        let checked = element
+            .GetCachedPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+            .ok()
+            .and_then(|toggle| toggle.CachedToggleState().ok())
+            .map(|state| state == ToggleState_On);
+        let expanded = element
+            .GetCachedPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+            .ok()
+            .and_then(|pattern| pattern.CachedExpandCollapseState().ok())
+            .and_then(|state| match state {
+                s if s == ExpandCollapseState_Expanded
+                    || s == ExpandCollapseState_PartiallyExpanded =>
+                {
+                    Some(true)
+                }
+                s if s == ExpandCollapseState_Collapsed => Some(false),
+                _ => None,
+            });
+        let selected = element
+            .GetCachedPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+            .ok()
+            .is_some_and(|item| yes(item.CachedIsSelected()));
+        Some(Found {
+            depth,
+            offscreen: yes(element.CachedIsOffscreen()),
+            control: Control {
+                depth: 0,
+                kind,
+                role: text(element.CachedLocalizedControlType()),
+                name: text(element.CachedName()),
+                value,
+                state: State {
+                    enabled: yes(element.CachedIsEnabled()),
+                    focused: yes(element.CachedHasKeyboardFocus()),
+                    checked,
+                    expanded,
+                    selected,
+                    editable: editable
+                        && matches!(kind, Kind::Field | Kind::Document | Kind::Choice),
+                    secret,
+                },
+            },
+        })
+    }
+}
+
+/// The kind of a UI Automation control type; `None` for scroll bars,
+/// their thumbs, separators and tooltips, which a look leaves out with
+/// everything in them.
+fn kind(control_type: UIA_CONTROLTYPE_ID) -> Option<Kind> {
+    Some(match control_type.0 {
+        50000 | 50031 => Kind::Button,                // button, split button
+        50004 => Kind::Field,                         // edit
+        50030 => Kind::Document,                      // document
+        50020 => Kind::Text,                          // text
+        50005 => Kind::Link,                          // hyperlink
+        50002 => Kind::CheckBox,                      // check box
+        50013 => Kind::RadioButton,                   // radio button
+        50019 => Kind::Tab,                           // tab item
+        50008 | 50023 => Kind::List,                  // list, tree
+        50007 | 50024 | 50029 | 50035 => Kind::Item, // list item, tree item, data item, header item
+        50009 | 50010 => Kind::Menu,                 // menu, menu bar
+        50011 => Kind::MenuItem,                     // menu item
+        50003 => Kind::Choice,                       // combo box
+        50028 | 50036 => Kind::Table,                // data grid, table
+        50015 | 50016 | 50012 => Kind::Slider,       // slider, spinner, progress bar
+        50021 => Kind::Toolbar,                      // tool bar
+        50006 => Kind::Image,                        // image
+        50032 => Kind::Window,                       // window
+        50014 | 50027 | 50038 | 50022 => return None, // scroll bar, thumb, separator, tooltip
+        50025 => Kind::Other,                        // custom
+        _ => Kind::Group,                            // group, pane, tab, title bar, status bar, ...
+    })
+}
+
+pub(crate) fn operate(
+    window: &WindowTarget,
+    path: &[u32],
+    expected: &Control,
+    operation: Operation<'_>,
+) -> Result<Typed, String> {
+    let handle = window.0 as HWND;
+    // SAFETY: IsWindow accepts any value.
+    if unsafe { IsWindow(handle) } == 0 {
+        return Err("That window is closed.".into());
+    }
+    LOOKING.with(|automation| {
+        let automation = automation
+            .as_ref()
+            .ok_or("UI Automation is not available.")?;
+        let failed = |e: windows::core::Error| format!("UI Automation failed: {e}");
+        // SAFETY: calls on COM objects made on this thread.
+        unsafe {
+            let request = request(automation, TreeScope_Element)?;
+            let view = automation.ControlViewCondition().map_err(failed)?;
+            let mut element = automation
+                .ElementFromHandleBuildCache(Handle(handle), &request)
+                .map_err(failed)?;
+            for &i in path {
+                let children = element
+                    .FindAllBuildCache(TreeScope_Children, &view, &request)
+                    .map_err(|_| CHANGED.to_owned())?;
+                element = children
+                    .GetElement(i as i32)
+                    .map_err(|_| CHANGED.to_owned())?;
+            }
+            let found = describe(&element, path.len()).ok_or(CHANGED)?;
+            if found.control.kind != expected.kind
+                || found.control.name.trim() != expected.name.trim()
+            {
+                return Err(CHANGED.into());
+            }
+            match operation {
+                Operation::Click => click(&element, handle).map(|()| Typed::Set),
+                Operation::Type(text) => type_into(&element, text),
+            }
+        }
+    })
+}
+
+/// Clicks `element` the way it offers: invoked, toggled, chosen or opened;
+/// failing those, its default action, and failing that, a click of the
+/// mouse at its place, with its window in front.
+unsafe fn click(element: &IUIAutomationElement, window: HWND) -> Result<(), String> {
+    let failed = |e: windows::core::Error| format!("The app refused the click: {e}");
+    // SAFETY: calls on a COM object made on this thread.
+    unsafe {
+        if let Ok(pattern) =
+            element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+        {
+            return pattern.Invoke().map_err(failed);
+        }
+        if let Ok(pattern) =
+            element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+        {
+            return pattern.Toggle().map_err(failed);
+        }
+        if let Ok(pattern) = element
+            .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+        {
+            return pattern.Select().map_err(failed);
+        }
+        if let Ok(pattern) = element
+            .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+        {
+            let open = pattern
+                .CurrentExpandCollapseState()
+                .is_ok_and(|state| state == ExpandCollapseState_Expanded);
+            return match open {
+                true => pattern.Collapse(),
+                false => pattern.Expand(),
+            }
+            .map_err(failed);
+        }
+        if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+            UIA_LegacyIAccessiblePatternId,
+        ) && pattern.DoDefaultAction().is_ok()
+        {
+            return Ok(());
+        }
+        let mut point = POINT::default();
+        if !element
+            .GetClickablePoint(&mut point)
+            .is_ok_and(|got| got.as_bool())
+        {
+            let place = element.CurrentBoundingRectangle().map_err(failed)?;
+            point = POINT {
+                x: (place.left + place.right) / 2,
+                y: (place.top + place.bottom) / 2,
+            };
+        }
+        if !bring_to_front(window) {
+            return Err("The app did not come to the front for the click.".into());
+        }
+        mouse_click(point.x, point.y)
+    }
+}
+
+/// Puts `text` into `element`: as its value where it takes one, or by
+/// giving it the keyboard for the caller to type.
+unsafe fn type_into(element: &IUIAutomationElement, text: &str) -> Result<Typed, String> {
+    // SAFETY: calls on a COM object made on this thread.
+    unsafe {
+        if element
+            .CurrentIsPassword()
+            .is_ok_and(|secret| secret.as_bool())
+        {
+            return Err("Trice does not type passwords; type it yourself.".into());
+        }
+        if let Ok(value) =
+            element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            && !value
+                .CurrentIsReadOnly()
+                .is_ok_and(|read_only| read_only.as_bool())
+            && value.SetValue(&BSTR::from(text)).is_ok()
+        {
+            return Ok(Typed::Set);
+        }
+        element
+            .SetFocus()
+            .map_err(|e| format!("The field did not take the keyboard: {e}"))?;
+        Ok(Typed::Focused)
+    }
+}
+
+pub(crate) fn bring_forward(window: &WindowTarget) -> bool {
+    bring_to_front(window.0 as HWND)
+}
+
+fn bring_to_front(window: HWND) -> bool {
+    // SAFETY: every call accepts any window handle.
+    unsafe {
+        if IsWindow(window) == 0 {
+            return false;
+        }
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window) != 0
+    }
+}
+
+/// A left click at `x`, `y` on the screen.
+fn mouse_click(x: i32, y: i32) -> Result<(), String> {
+    let button = |flags| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [button(MOUSEEVENTF_LEFTDOWN), button(MOUSEEVENTF_LEFTUP)];
+    // SAFETY: the array holds as many inputs as we say, each of its size.
+    let sent = unsafe {
+        if SetCursorPos(x, y) == 0 {
+            return Err("The mouse could not be moved there.".into());
+        }
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        )
+    };
+    match sent as usize == inputs.len() {
+        true => Ok(()),
+        false => Err("Windows refused the click.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::thread;
+
+    use windows_sys::Win32::Foundation::{LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+        ES_AUTOHSCROLL, GetMessageW, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+        SW_SHOWNOACTIVATE, SetWindowTextW, TranslateMessage, WM_CLOSE, WM_DESTROY, WNDCLASSW,
+        WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED, WS_VISIBLE,
+    };
+
+    use super::*;
+    use crate::{Focus, Typed, Window};
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    unsafe extern "system" fn procedure(
+        window: HWND,
+        message: u32,
+        w: WPARAM,
+        l: LPARAM,
+    ) -> LRESULT {
+        if message == WM_DESTROY {
+            // SAFETY: ends this thread's message loop.
+            unsafe { PostQuitMessage(0) };
+            return 0;
+        }
+        // SAFETY: the default handling of a message for this window.
+        unsafe { DefWindowProcW(window, message, w, l) }
+    }
+
+    /// A window of the test's own, far off the screen and never active, with
+    /// a button, a checkbox and a field, on a thread that answers for it.
+    /// Returns the window and its checkbox.
+    fn own_window() -> (HWND, HWND) {
+        let (sent, made) = mpsc::channel();
+        thread::spawn(move || {
+            // SAFETY: plain Win32 window set-up, with strings that outlive
+            // the calls, and a message loop that ends when it is destroyed.
+            unsafe {
+                let instance = GetModuleHandleW(std::ptr::null());
+                let class = wide("TriceLookTest");
+                let mut description: WNDCLASSW = std::mem::zeroed();
+                description.lpfnWndProc = Some(procedure);
+                description.hInstance = instance;
+                description.lpszClassName = class.as_ptr();
+                RegisterClassW(&description);
+                let child = |kind: &str, text: &str, style: u32, y: i32, parent: HWND| {
+                    CreateWindowExW(
+                        0,
+                        wide(kind).as_ptr(),
+                        wide(text).as_ptr(),
+                        WS_CHILD | WS_VISIBLE | style,
+                        10,
+                        y,
+                        200,
+                        24,
+                        parent,
+                        std::ptr::null_mut(),
+                        instance,
+                        std::ptr::null(),
+                    )
+                };
+                let window = CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    class.as_ptr(),
+                    wide("Trice look test").as_ptr(),
+                    WS_OVERLAPPED,
+                    -32000,
+                    -32000,
+                    300,
+                    200,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    instance,
+                    std::ptr::null(),
+                );
+                child("BUTTON", "Send", BS_PUSHBUTTON as u32, 10, window);
+                let keep = child("BUTTON", "Keep", BS_AUTOCHECKBOX as u32, 40, window);
+                child("EDIT", "draft one", ES_AUTOHSCROLL as u32, 70, window);
+                ShowWindow(window, SW_SHOWNOACTIVATE);
+                sent.send((window as isize, keep as isize)).unwrap();
+                let mut message: MSG = std::mem::zeroed();
+                while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+        });
+        let (window, keep) = made.recv().unwrap();
+        (window as HWND, keep as HWND)
+    }
+
+    /// Reads and types into a window of the test's own. Nothing takes the
+    /// keyboard or moves the mouse: the window is never active, and the
+    /// field takes its text as a value.
+    #[test]
+    fn a_window_is_read_typed_into_and_guarded_against_change() {
+        let (window, keep) = own_window();
+        let focus = Focus {
+            app: "Test".into(),
+            title: String::new(),
+            target: Target(window as isize),
+        };
+        let read = Window::of_focus(&focus).unwrap();
+        let look = read.look();
+        println!("{}", look.text());
+        let number = |kind: Kind, name: Option<&str>| {
+            let i = look
+                .controls
+                .iter()
+                .position(|c| c.kind == kind && name.is_none_or(|name| c.name == name))
+                .unwrap_or_else(|| panic!("no {kind:?} {name:?} in\n{}", look.text()));
+            i as u32 + 1
+        };
+        let send = look.control(number(Kind::Button, Some("Send"))).unwrap();
+        assert!(send.state.enabled);
+        let checkbox = look.control(number(Kind::CheckBox, Some("Keep"))).unwrap();
+        assert_eq!(checkbox.state.checked, Some(false));
+        let field = number(Kind::Field, None);
+        assert_eq!(
+            look.control(field).unwrap().value.as_deref(),
+            Some("draft one")
+        );
+        assert!(look.control(field).unwrap().state.editable);
+
+        assert_eq!(read.type_into(field, "hello there").unwrap(), Typed::Set);
+        let after = read.again().unwrap();
+        assert_eq!(
+            after.look().control(field).unwrap().value.as_deref(),
+            Some("hello there")
+        );
+
+        // The checkbox is renamed: the earlier look no longer holds there.
+        // SAFETY: the checkbox lives until the window is closed below.
+        unsafe { SetWindowTextW(keep, wide("Pin").as_ptr()) };
+        let changed = read.type_into(number(Kind::CheckBox, Some("Keep")), "x");
+        assert_eq!(changed, Err(CHANGED.to_owned()));
+        assert!(read.type_into(99, "x").is_err());
+
+        // SAFETY: asks the window's own thread to close it.
+        unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
+    }
+}

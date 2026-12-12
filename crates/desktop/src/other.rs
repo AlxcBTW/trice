@@ -34,6 +34,35 @@ pub(crate) fn focused_field() -> Option<Field> {
     None
 }
 
+/// No window can be read here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WindowTarget;
+
+pub(crate) fn window_at(_: &Target) -> Option<WindowTarget> {
+    None
+}
+
+pub(crate) fn find_window(_: &str) -> Option<WindowTarget> {
+    None
+}
+
+pub(crate) fn read(_: &WindowTarget) -> Result<crate::window::Read, String> {
+    Err("Reading apps is not supported on this system yet.".into())
+}
+
+pub(crate) fn operate(
+    _: &WindowTarget,
+    _: &[u32],
+    _: &trice_core::Control,
+    _: crate::window::Operation<'_>,
+) -> Result<crate::Typed, String> {
+    Err("Operating apps is not supported on this system yet.".into())
+}
+
+pub(crate) fn bring_forward(_: &WindowTarget) -> bool {
+    false
+}
+
 pub(crate) fn open_link(_: &str) -> Result<(), String> {
     Err("Opening links is not supported on this system yet.".into())
 }

@@ -57,6 +57,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::{Focus, app_name_from_path};
 
+mod apps;
+pub(crate) use apps::{WindowTarget, bring_forward, find_window, operate, read, window_at};
+
 /// A window handle kept as a number, so a `Focus` can cross threads. It is
 /// only ever handed back to the system, which checks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -580,10 +583,11 @@ const AUTOMATION_TIMEOUT_MS: u32 = 1_000;
 
 thread_local! {
     /// UI Automation for this thread, made on first use.
-    static AUTOMATION: Option<IUIAutomation> = automation();
+    static AUTOMATION: Option<IUIAutomation> = automation(AUTOMATION_TIMEOUT_MS);
 }
 
-fn automation() -> Option<IUIAutomation> {
+/// UI Automation for this thread, waiting at most `timeout_ms` for an app.
+fn automation(timeout_ms: u32) -> Option<IUIAutomation> {
     // SAFETY: COM set-up for this thread. A thread that already chose its
     // COM model keeps it; UI Automation works in either.
     unsafe {
@@ -592,8 +596,8 @@ fn automation() -> Option<IUIAutomation> {
             CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
         // An app that hangs would otherwise hold a call for 20 seconds.
         if let Ok(timed) = automation.cast::<IUIAutomation2>() {
-            let _ = timed.SetConnectionTimeout(AUTOMATION_TIMEOUT_MS);
-            let _ = timed.SetTransactionTimeout(AUTOMATION_TIMEOUT_MS);
+            let _ = timed.SetConnectionTimeout(timeout_ms);
+            let _ = timed.SetTransactionTimeout(timeout_ms);
         }
         Some(automation)
     }

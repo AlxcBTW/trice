@@ -22,6 +22,9 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 use other as platform;
 
+mod window;
+pub use window::{Typed, Window};
+
 /// The app that had the keyboard at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Focus {
