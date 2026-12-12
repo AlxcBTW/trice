@@ -713,11 +713,13 @@ fn open_notepad(dir: &Path, name: &str, text: &str) -> Result<PathBuf, String> {
 /// What Notepad's page shows.
 fn notepad_text() -> Option<String> {
     let window = Window::of_app("Notepad", Duration::from_secs(2)).ok()?;
-    window
-        .look()
-        .controls
+    // The page itself, not a field of a dialog Notepad left open, such as
+    // the Replace box's "Find what".
+    let controls = &window.look().controls;
+    controls
         .iter()
-        .find(|control| matches!(control.kind, Kind::Document | Kind::Field))
+        .find(|control| control.kind == Kind::Document)
+        .or_else(|| controls.iter().find(|control| control.kind == Kind::Field))
         .map(|control| control.value.clone().unwrap_or_default())
 }
 

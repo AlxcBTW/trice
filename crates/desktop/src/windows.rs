@@ -284,8 +284,32 @@ pub(crate) fn open_path(path: &Path) -> Result<(), String> {
     shell_open(path)
 }
 
-/// Opens `target` as a double click would.
+/// The longest Trice waits for the shell to start something. A link whose
+/// app Windows has not chosen waits for a person to pick one, and a call
+/// that waits like that would hold the whole run for good.
+const SHELL_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Opens `target` as a double click would, waiting at most `SHELL_WAIT`.
 fn shell_open(target: &str) -> Result<(), String> {
+    let (done, answer) = std::sync::mpsc::channel();
+    let asked = target.to_owned();
+    std::thread::spawn(move || {
+        let _ = done.send(shell_execute(&asked));
+    });
+    answer.recv_timeout(SHELL_WAIT).unwrap_or_else(|_| {
+        let what = match target.split_once(':') {
+            Some(("mailto", _)) => "the mail link".to_owned(),
+            _ => target.to_owned(),
+        };
+        Err(format!(
+            "Windows did not finish opening {what} within {} seconds. It may be asking which \
+             app to open it with, or the app it chose does not answer; Trice stopped waiting.",
+            SHELL_WAIT.as_secs()
+        ))
+    })
+}
+
+fn shell_execute(target: &str) -> Result<(), String> {
     shell_thread();
     // SAFETY: the strings live until the call returns, and the result is a
     // number, not a handle to free.
