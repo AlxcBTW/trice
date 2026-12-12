@@ -437,12 +437,31 @@ fn notepad() -> (Running, Field) {
     let notepad = Running(Command::new("notepad.exe").spawn().expect("Notepad starts"));
     // Only Notepad's own field: another app may hold the keyboard until
     // Notepad's window comes up.
-    let field = wait(Duration::from_secs(20), || {
+    let typing = || {
         Focus::current()
             .filter(|focus| focus.app() == "Notepad")
             .and_then(|_| Field::focused())
-    })
-    .expect("Notepad's text field never had the keyboard");
+    };
+    let field = wait(Duration::from_secs(10), typing)
+        .or_else(|| {
+            // Windows may keep a new window behind the one that has the
+            // keyboard; the shell can still bring Notepad forward.
+            let _ = Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "(New-Object -ComObject WScript.Shell).AppActivate('Notepad')",
+                ])
+                .output();
+            wait(Duration::from_secs(10), typing)
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "Notepad's text field never had the keyboard; now: {}",
+                holder()
+            )
+        });
     (notepad, field)
 }
 
