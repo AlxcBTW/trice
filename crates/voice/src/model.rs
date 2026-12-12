@@ -47,7 +47,7 @@ pub fn ensure_model(folder: &Path, mut progress: impl FnMut(&str, u64)) -> Resul
     fs::create_dir_all(folder).map_err(download)?;
     for (name, size) in FILES {
         let path = folder.join(name);
-        if fs::metadata(&path).is_ok_and(|m| m.len() == size) {
+        if complete(&path, size) {
             continue;
         }
         progress(name, size);
@@ -68,6 +68,19 @@ pub fn ensure_model(folder: &Path, mut progress: impl FnMut(&str, u64)) -> Resul
         fs::rename(&partial, &path).map_err(download)?;
     }
     Ok(())
+}
+
+/// The model files that are absent from `folder` or incomplete.
+pub fn missing_model_files(folder: &Path) -> Vec<&'static str> {
+    FILES
+        .iter()
+        .filter(|(name, size)| !complete(&folder.join(name), *size))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
+fn complete(path: &Path, size: u64) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.len() == size)
 }
 
 /// Turns speech into text on the device.

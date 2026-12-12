@@ -5,12 +5,16 @@ Open-source personal AI for Mac and Windows. This is the project's vocabulary; u
 ## Interaction
 
 **Gesture**:
-One interaction: press a key, say or type, release. Tapping to start and stop is an equivalent setting.
+One interaction: hold a key and speak, or tap it and type, then let Trice act.
 _Avoid_: command, prompt, session
 
 **Island**:
-The small surface at the top of the screen that shows a gesture's context, progress and outcome.
-_Avoid_: widget, overlay, popup, notch
+Trice's only surface, at the top of the screen. It shows a gesture's progress and outcome, and opens to take a question and show its answer.
+_Avoid_: widget, overlay, popup, notch, window
+
+**Answer**:
+What Trice says back when the user asks rather than dictates. The user can insert it into the app they asked from.
+_Avoid_: response, reply, completion
 
 **Intent**:
 What the user wants from one gesture.

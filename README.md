@@ -4,11 +4,11 @@
 
 Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
 
-> Pre-alpha: Trice runs from source and only does dictation so far. Trice is a working name.
+> Pre-alpha: Trice runs from source. It dictates, and it answers questions about the app you're in. Trice is a working name.
 
 ## Principles
 
-- **One gesture, no windows.** The interface is a small island at the top of the screen. There is no chat history and there are no modes.
+- **One gesture, no windows.** The interface is a small island at the top of the screen. Speaking, typing, context and answers all happen there. There is no chat history and there are no modes.
 - **Conventions earn their place.** Trice learns shorter ways to ask for what you do often. Each convention is replayed against your past episodes, kept only while it saves effort, and expires.
 - **Small verbs.** Each capability is a sandboxed verb. It carries its own permissions and an inverse that undoes it.
 - **Local first.** Speech recognition runs on the device. You choose the model: a local one, your own API key, or your own subscription where the provider allows it.
@@ -19,7 +19,8 @@ Open-source personal AI for Mac and Windows. Hold a key, say what you want, and 
 | --- | --- |
 | `crates/core` | Domain rules shared by every shell and verb host: episodes, the log, action classes |
 | `crates/voice` | Microphone capture during a gesture and on-device speech recognition |
-| `crates/app` | The desktop app: the gesture loop and the command line |
+| `crates/desktop` | What the operating system must do for Trice: which app has focus, and a surface that never steals it |
+| `crates/app` | The desktop app: the gesture loop, the Island, answers and the command line |
 | `CONTEXT.md` | The project's vocabulary |
 | `docs/adr` | Decisions that are hard to reverse, and why we made them |
 
@@ -31,9 +32,14 @@ Requires Rust 1.92 or newer. On Windows, use the MSVC toolchain, because ONNX Ru
 cargo run --release -p trice
 ```
 
-The first start downloads the speech model (670 MB). Then hold Ctrl+Shift+Space, speak, and let go: the text is typed where your cursor is. Set `TRICE_HOTKEY` to use another key, for example `ctrl+alt+space`. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
+The first start downloads the speech model (670 MB). Then:
 
-Every gesture is written to a local log. `trice report` summarises it, and `trice transcribe <file.wav>` measures recognition speed on a recording.
+- **Dictate:** hold Ctrl+Shift+Space, speak, and let go. The text is typed where your cursor is.
+- **Ask:** tap Ctrl+Shift+Space. Type a question, or hold the key and say it. Press Enter to insert the answer into the app you came from, or Esc to close.
+
+Answers need a model. Set `ANTHROPIC_API_KEY` to use Claude (Opus 5.5 unless `TRICE_MODEL` names another). For OpenAI or any service with the same API, such as Ollama or LM Studio, set `OPENAI_API_KEY` and/or `OPENAI_BASE_URL` (for example `http://localhost:11434/v1`), and `TRICE_MODEL`. Set `TRICE_HOTKEY` to use another key, for example `ctrl+alt+space`. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
+
+`trice doctor` checks the model, the microphone, the hotkey and the answer service, and says how to fix what fails; `trice doctor --fix` downloads a missing model. Every gesture is written to a local log. `trice report` summarises it, and `trice transcribe <file.wav>` measures recognition speed on a recording.
 
 ## Speed
 

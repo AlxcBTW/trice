@@ -1,0 +1,27 @@
+//! Platforms Trice does not support yet: nothing is focused, surfaces stay
+//! as the windowing library made them.
+
+use raw_window_handle::HasWindowHandle;
+
+use crate::Focus;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Target;
+
+pub(crate) fn focus() -> Option<Focus> {
+    None
+}
+
+pub(crate) fn restore(_: &Target) -> bool {
+    false
+}
+
+pub(crate) fn prepare(_: &impl HasWindowHandle) {}
+
+pub(crate) fn set_shown(_: &impl HasWindowHandle, _: bool) {}
+
+pub(crate) fn set_interactive(_: &impl HasWindowHandle, _: bool) {}
+
+pub(crate) fn take_focus(_: &impl HasWindowHandle) -> bool {
+    false
+}

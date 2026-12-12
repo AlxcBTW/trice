@@ -59,6 +59,11 @@ impl Audio {
         self.samples.iter().all(|s| s.abs() < SILENCE)
     }
 
+    /// Root mean square loudness, from 0 (silence) to 1 (full scale).
+    pub fn rms(&self) -> f32 {
+        rms(&self.samples)
+    }
+
     pub(crate) fn samples(&self) -> &[f32] {
         &self.samples
     }
@@ -69,6 +74,15 @@ impl Audio {
 /// Downsampling averages the input samples that fall into each output
 /// sample, which also damps frequencies the lower rate cannot hold.
 /// Upsampling interpolates linearly.
+/// Root mean square: how loud samples are, from 0 to 1.
+pub(crate) fn rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
+    power.sqrt()
+}
+
 fn resample(input: &[f32], rate: u32) -> Vec<f32> {
     if rate == RATE || rate == 0 || input.is_empty() {
         return input.to_vec();

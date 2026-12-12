@@ -1,44 +1,72 @@
-//! The gesture loop: the hotkey goes down, the microphone opens; it comes
-//! up, the microphone closes, speech becomes text, and the text is typed
-//! where the user is working. Every gesture ends up in the log.
+//! The gesture loop.
+//!
+//! Hold the key and speak: the Island listens, and on release the words land
+//! where the user is working. Tap the key: the Island opens a panel to ask
+//! or instruct by typing or by holding the key again; the answer can then be
+//! sent to the app the user came from. Every finished gesture is logged.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+use enigo::Key;
 use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use tao::event::{Event as LoopEvent, StartCause};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::{Episode, Log, Outcome};
+use trice_desktop::Focus;
 use trice_voice::{Audio, Microphone, default_microphone};
-use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
-use winit::window::WindowId;
 
+use crate::answer::{Provider, Question, Unset};
+use crate::insert::Inserter;
+use crate::island::{Island, Mark, Message, View, escape};
 use crate::{Paths, Result, download_model, load_model};
 
 /// The gesture key unless `TRICE_HOTKEY` names another, such as "ctrl+alt+space".
 const DEFAULT_HOTKEY: &str = "ctrl+shift+space";
 
-/// A press shorter than this is a slip, not a gesture.
+/// A press shorter than this is a tap: it opens or closes the panel.
 const MIN_HOLD: Duration = Duration::from_millis(250);
+
+/// How often the bars take in the microphone's loudness.
+const METER: Duration = Duration::from_millis(33);
+
+/// Time for the app the user came from to take the keyboard back before
+/// anything is typed into it.
+const REFOCUS: Duration = Duration::from_millis(120);
 
 /// Names a WAV file that stands in for the microphone, so the whole gesture
 /// can be driven end to end without anyone speaking.
 const REPLAY_VAR: &str = "TRICE_REPLAY_WAV";
 
+/// The gesture key as written and as parsed.
+pub fn hotkey() -> Result<(String, HotKey)> {
+    let spec = std::env::var("TRICE_HOTKEY").unwrap_or_else(|_| DEFAULT_HOTKEY.into());
+    let hotkey = spec
+        .parse()
+        .map_err(|e| format!("TRICE_HOTKEY {spec:?} is not a hotkey: {e}"))?;
+    Ok((spec, hotkey))
+}
+
 pub fn run(paths: &Paths) -> Result {
     download_model(paths)?;
     let log = Log::open(&paths.log)?;
-    let spec = std::env::var("TRICE_HOTKEY").unwrap_or_else(|_| DEFAULT_HOTKEY.into());
-    let hotkey: HotKey = spec
-        .parse()
-        .map_err(|e| format!("TRICE_HOTKEY {spec:?} is not a hotkey: {e}"))?;
-
+    let (spec, hotkey) = hotkey()?;
     let microphone = default_microphone().ok_or("no microphone is set as the default input")?;
-    let event_loop = EventLoop::<Event>::with_user_event().build()?;
+    let provider = Provider::from_env().map(Arc::new);
+
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut event_loop = EventLoopBuilder::<Event>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    {
+        // An accessory app has no Dock icon and is not activated by showing
+        // its window, so the user's app keeps the keyboard.
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+        event_loop.set_activate_ignoring_other_apps(false);
+    }
     let hotkeys = GlobalHotKeyManager::new()?;
     hotkeys.register(hotkey)?;
     let proxy = event_loop.create_proxy();
@@ -46,25 +74,52 @@ pub fn run(paths: &Paths) -> Result {
     GlobalHotKeyEvent::set_event_handler(Some(move |event| {
         let _ = forward.send_event(Event::Hotkey(event));
     }));
+    let forward = proxy.clone();
+    let island = Island::new(&event_loop, move |message| {
+        let _ = forward.send_event(Event::Island(message));
+    })?;
 
     let mut gesture = Gesture {
         hotkey,
-        _hotkeys: hotkeys,
         microphone: Microphone::new(),
-        keyboard: Enigo::new(&Settings::default())
-            .map_err(|e| format!("cannot simulate the keyboard: {e}"))?,
-        transcriber: spawn_transcriber(paths, proxy),
+        inserter: Inserter::new()?,
+        transcriber: spawn_transcriber(paths, proxy.clone()),
+        proxy,
+        provider,
         log,
+        island,
         press: None,
+        panel: None,
         replay: std::env::var_os(REPLAY_VAR).map(PathBuf::from),
     };
     if let Some(file) = &gesture.replay {
         println!("Replaying {} instead of the microphone.", file.display());
     }
     println!("Microphone: {microphone}");
-    println!("Ready. Hold {spec}, speak, release. Ctrl+C quits.");
-    event_loop.run_app(&mut gesture)?;
-    Ok(())
+    match &gesture.provider {
+        Ok(provider) => println!("Model: {}", provider.model()),
+        Err(unset) => println!("Model: none. {}", unset.text),
+    }
+    println!("Ready. Hold {spec} and speak, or tap it to ask. Ctrl+C quits.");
+
+    event_loop.run(move |event, _, control_flow| {
+        // The manager unregisters the hotkey when dropped; the loop owns it.
+        let _ = &hotkeys;
+        match event {
+            LoopEvent::UserEvent(Event::ModelFailed(why)) => {
+                eprintln!("trice: the speech model could not be loaded: {why}");
+                *control_flow = ControlFlow::ExitWithCode(1);
+                return;
+            }
+            LoopEvent::UserEvent(event) => gesture.handle(event),
+            LoopEvent::NewEvents(StartCause::ResumeTimeReached { .. }) => gesture.meter(),
+            _ => return,
+        }
+        *control_flow = match gesture.press {
+            Some(_) => ControlFlow::WaitUntil(Instant::now() + METER),
+            None => ControlFlow::Wait,
+        };
+    })
 }
 
 enum Event {
@@ -72,12 +127,26 @@ enum Event {
     Transcribed(Job, std::result::Result<String, String>),
     /// The speech model could not be loaded, so no gesture can work.
     ModelFailed(String),
+    Island(Message),
+    /// Part or all of an answer to the panel's question number `generation`.
+    Answered {
+        generation: u64,
+        text: String,
+        done: bool,
+    },
+    AnswerFailed {
+        generation: u64,
+        why: String,
+    },
 }
 
-/// The moment the key went down.
+/// The key is down.
 struct Press {
     at: Instant,
     unix_ms: u64,
+    /// The app the user was in, read at the press; `None` while the panel
+    /// is open, since the panel already knows.
+    focus: Option<Focus>,
 }
 
 /// When a gesture happened, as the episode records it.
@@ -87,53 +156,86 @@ struct Timing {
     released: Instant,
 }
 
-/// Speech waiting for the transcriber.
+/// Speech waiting for the transcriber, and where its text goes.
 struct Job {
     audio: Audio,
     timing: Timing,
+    into_panel: bool,
+}
+
+/// The open panel.
+struct Panel {
+    /// Where an answer goes when the user inserts it.
+    focus: Option<Focus>,
+    started_unix_ms: u64,
+    opened: Instant,
+    /// Counts questions, so a late answer to an earlier one is ignored.
+    generation: u64,
+    answer: Option<String>,
+}
+
+/// How a gesture without text ended, for the log and for the Island.
+struct Ending<'a> {
+    outcome: Outcome,
+    mark: Mark,
+    label: &'a str,
 }
 
 struct Gesture {
     hotkey: HotKey,
-    _hotkeys: GlobalHotKeyManager,
     microphone: Microphone,
-    keyboard: Enigo,
+    inserter: Inserter,
     transcriber: mpsc::Sender<Job>,
+    proxy: EventLoopProxy<Event>,
+    provider: std::result::Result<Arc<Provider>, Unset>,
     log: Log,
+    island: Island,
     press: Option<Press>,
+    panel: Option<Panel>,
     replay: Option<PathBuf>,
 }
 
-impl ApplicationHandler<Event> for Gesture {
-    fn resumed(&mut self, _: &ActiveEventLoop) {}
-
-    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
+impl Gesture {
+    fn handle(&mut self, event: Event) {
         match event {
             Event::Hotkey(event) if event.id == self.hotkey.id() => match event.state {
                 HotKeyState::Pressed => self.down(),
                 HotKeyState::Released => self.up(),
             },
-            Event::Hotkey(_) => {}
-            Event::Transcribed(job, text) => self.finish(job, text),
-            Event::ModelFailed(why) => {
-                eprintln!("trice: the speech model could not be loaded: {why}");
-                event_loop.exit();
-            }
+            Event::Hotkey(_) | Event::ModelFailed(_) => {}
+            Event::Transcribed(job, text) => self.transcribed(job, text),
+            Event::Island(message) => self.message(message),
+            Event::Answered {
+                generation,
+                text,
+                done,
+            } => self.answered(generation, text, done),
+            Event::AnswerFailed { generation, why } => self.answer_failed(generation, why),
         }
     }
-}
 
-impl Gesture {
+    fn meter(&mut self) {
+        if self.press.is_some() {
+            self.island.level(self.microphone.level());
+        }
+    }
+
     fn down(&mut self) {
         if self.press.is_some() {
             return; // the key repeats while held
         }
         self.microphone.start();
+        let focus = if self.panel.is_some() {
+            self.island.show(&View::AskListening);
+            None
+        } else {
+            self.island.show(&View::Listening);
+            Focus::current()
+        };
         self.press = Some(Press {
             at: Instant::now(),
             unix_ms: unix_ms(),
+            focus,
         });
     }
 
@@ -146,62 +248,293 @@ impl Gesture {
             held: press.at.elapsed(),
             released: Instant::now(),
         };
-        let mut audio = self.microphone.stop();
-        if let Some(file) = &self.replay {
-            audio = Audio::from_wav(file);
+        let audio = self.microphone.stop();
+        let into_panel = self.panel.is_some();
+
+        if timing.held < MIN_HOLD {
+            return match into_panel {
+                true => self.close_panel(),
+                false => self.open_panel(press.focus, press.unix_ms),
+            };
         }
-        let failed = |why: &str| Outcome::Failed(why.into());
-        let outcome = match audio {
-            _ if timing.held < MIN_HOLD => Outcome::Aborted,
-            Ok(audio) if audio.is_silent() => {
-                failed("the microphone picked up only silence; check that it is not muted")
-            }
-            Ok(audio) => match self.transcriber.send(Job { audio, timing }) {
-                Ok(()) => return,
-                Err(mpsc::SendError(job)) => {
-                    return self.record(
-                        &job.timing,
-                        String::new(),
-                        failed("the transcriber stopped"),
-                    );
-                }
-            },
-            Err(e) => failed(&e.to_string()),
+        let audio = match &self.replay {
+            Some(file) => Audio::from_wav(file),
+            None => audio,
         };
-        self.record(&timing, String::new(), outcome);
+        let audio = match audio {
+            Ok(audio) if audio.is_silent() => {
+                let why = "the microphone picked up only silence; check that it is not muted";
+                let ending = Ending {
+                    outcome: Outcome::Failed(why.into()),
+                    mark: Mark::Muted,
+                    label: "No sound from the microphone",
+                };
+                return self.conclude(&timing, ending, into_panel);
+            }
+            Ok(audio) => audio,
+            Err(e) => {
+                let ending = Ending {
+                    outcome: Outcome::Failed(e.to_string()),
+                    mark: Mark::Failed,
+                    label: "Microphone unavailable",
+                };
+                return self.conclude(&timing, ending, into_panel);
+            }
+        };
+        self.island.show(match into_panel {
+            true => &View::Thinking,
+            false => &View::Working,
+        });
+        let job = Job {
+            audio,
+            timing,
+            into_panel,
+        };
+        if let Err(mpsc::SendError(job)) = self.transcriber.send(job) {
+            let ending = Ending {
+                outcome: Outcome::Failed("the transcriber stopped".into()),
+                mark: Mark::Failed,
+                label: "Speech model stopped",
+            };
+            self.conclude(&job.timing, ending, into_panel);
+        }
     }
 
-    fn finish(&mut self, job: Job, text: std::result::Result<String, String>) {
-        let (text, outcome) = match text {
-            Ok(text) if text.is_empty() => (text, Outcome::Empty),
-            Ok(text) => match self.type_text(&text) {
-                Ok(()) => (text, Outcome::Inserted),
-                Err(e) => (text, Outcome::Failed(e)),
-            },
-            Err(e) => (String::new(), Outcome::Failed(e)),
+    fn transcribed(&mut self, job: Job, text: std::result::Result<String, String>) {
+        let text = match text {
+            Ok(text) if text.is_empty() => {
+                let ending = Ending {
+                    outcome: Outcome::Empty,
+                    mark: Mark::Nothing,
+                    label: "No speech recognised",
+                };
+                return self.conclude(&job.timing, ending, job.into_panel);
+            }
+            Ok(text) => text,
+            Err(e) => {
+                let ending = Ending {
+                    outcome: Outcome::Failed(e),
+                    mark: Mark::Failed,
+                    label: "Speech model failed",
+                };
+                return self.conclude(&job.timing, ending, job.into_panel);
+            }
         };
+        if job.into_panel {
+            if self.panel.is_some() {
+                self.island.show(&View::AskText { text: &text });
+                self.submit(text);
+            }
+            return;
+        }
+        let held = self.held_keys();
+        let (outcome, view) = match self.inserter.insert(&text, &held) {
+            Ok(()) => (
+                Outcome::Inserted,
+                View::Outcome {
+                    mark: Mark::Inserted,
+                    label: "Inserted",
+                },
+            ),
+            Err(e) => (
+                Outcome::Failed(e),
+                View::Outcome {
+                    mark: Mark::Failed,
+                    label: "Couldn't type into this app",
+                },
+            ),
+        };
+        self.island.show(&view);
         self.record(&job.timing, text, outcome);
     }
 
-    /// Types `text` into the focused app.
-    fn type_text(&mut self, text: &str) -> std::result::Result<(), String> {
-        // The user may still hold the gesture's modifiers, and typing under
-        // them would fire shortcuts. Let go of exactly those.
-        let mods = self.hotkey.mods;
-        let held = [
+    /// Ends a gesture that produced no text: logs it, and shows it in the
+    /// pill or, when the panel is open, in the panel.
+    fn conclude(&mut self, timing: &Timing, ending: Ending, into_panel: bool) {
+        if into_panel && self.panel.is_some() {
+            let fix = match ending.mark {
+                Mark::Muted => {
+                    "Unmute it, or allow apps to use it in the privacy settings. Then hold the \
+                     key and speak again."
+                }
+                _ => "Hold the key and speak again, or type instead.",
+            };
+            self.island.show(&View::Problem {
+                text: ending.label,
+                fix,
+            });
+        } else {
+            self.island.show(&View::Outcome {
+                mark: ending.mark,
+                label: ending.label,
+            });
+        }
+        self.record(timing, String::new(), ending.outcome);
+    }
+
+    fn message(&mut self, message: Message) {
+        match message {
+            Message::Submit { text } => self.submit(text),
+            Message::Insert => self.insert(),
+            Message::Dismiss => self.close_panel(),
+            Message::Faded if self.panel.is_none() && self.press.is_none() => self.island.hide(),
+            Message::Faded => {}
+            Message::Size { height } => self.island.fit(height),
+        }
+    }
+
+    fn open_panel(&mut self, focus: Option<Focus>, started_unix_ms: u64) {
+        let app = focus
+            .as_ref()
+            .map(Focus::app)
+            .unwrap_or_default()
+            .to_owned();
+        self.panel = Some(Panel {
+            focus,
+            started_unix_ms,
+            opened: Instant::now(),
+            generation: 0,
+            answer: None,
+        });
+        self.island.ask(&app);
+    }
+
+    fn close_panel(&mut self) {
+        let Some(panel) = self.panel.take() else {
+            return;
+        };
+        self.island.hide();
+        if let Some(focus) = &panel.focus {
+            focus.restore();
+        }
+    }
+
+    /// Asks the model on a thread of its own; the answer streams back as
+    /// events.
+    fn submit(&mut self, text: String) {
+        let Some(panel) = &mut self.panel else {
+            return;
+        };
+        panel.answer = None;
+        panel.generation += 1;
+        let provider = match &self.provider {
+            Ok(provider) => Arc::clone(provider),
+            Err(unset) => {
+                return self.island.show(&View::Problem {
+                    text: unset.text,
+                    fix: unset.fix,
+                });
+            }
+        };
+        let generation = panel.generation;
+        let (app, title) = panel
+            .focus
+            .as_ref()
+            .map(|f| (f.app().to_owned(), f.title().to_owned()))
+            .unwrap_or_default();
+        let proxy = self.proxy.clone();
+        self.island.show(&View::Thinking);
+        thread::Builder::new()
+            .name("trice-answer".into())
+            .spawn(move || {
+                let question = Question {
+                    text: &text,
+                    app: &app,
+                    title: &title,
+                };
+                let result = provider.answer(&question, |so_far| {
+                    let _ = proxy.send_event(Event::Answered {
+                        generation,
+                        text: so_far.to_owned(),
+                        done: false,
+                    });
+                });
+                let _ = proxy.send_event(match result {
+                    Ok(text) => Event::Answered {
+                        generation,
+                        text,
+                        done: true,
+                    },
+                    Err(why) => Event::AnswerFailed { generation, why },
+                });
+            })
+            .expect("the answer thread could not start");
+    }
+
+    fn current(&mut self, generation: u64) -> Option<&mut Panel> {
+        self.panel
+            .as_mut()
+            .filter(|panel| panel.generation == generation)
+    }
+
+    fn answered(&mut self, generation: u64, text: String, done: bool) {
+        let Some(panel) = self.current(generation) else {
+            return;
+        };
+        if done && text.is_empty() {
+            return self.island.show(&View::Problem {
+                text: "The model sent back nothing.",
+                fix: "Ask again, perhaps in other words.",
+            });
+        }
+        if done {
+            panel.answer = Some(text.clone());
+        }
+        self.island.show(&View::Answer { text: &text, done });
+    }
+
+    fn answer_failed(&mut self, generation: u64, why: String) {
+        if self.current(generation).is_none() {
+            return;
+        }
+        let fix = format!("{}. Ask again in a moment.", capitalise(&escape(&why)));
+        self.island.show(&View::Problem {
+            text: "Couldn't get an answer.",
+            fix: &fix,
+        });
+    }
+
+    /// Sends the answer to the app the user came from.
+    fn insert(&mut self) {
+        let Some(panel) = self.panel.take() else {
+            return;
+        };
+        let Some(answer) = panel.answer else {
+            self.panel = Some(panel);
+            return;
+        };
+        self.island.hide();
+        let returned = panel.focus.as_ref().is_some_and(Focus::restore);
+        let timing = Timing {
+            started_unix_ms: panel.started_unix_ms,
+            held: Duration::ZERO,
+            released: panel.opened,
+        };
+        if !returned {
+            let why = "the app the panel was opened from is gone".into();
+            return self.record(&timing, answer, Outcome::Failed(why));
+        }
+        thread::sleep(REFOCUS);
+        let outcome = match self.inserter.insert(&answer, &[]) {
+            Ok(()) => Outcome::Inserted,
+            Err(e) => Outcome::Failed(e),
+        };
+        self.record(&timing, answer, outcome);
+    }
+
+    /// The keys of the gesture's modifiers, which the user may still hold
+    /// when the key comes up.
+    fn held_keys(&self) -> Vec<Key> {
+        [
             (Modifiers::CONTROL, Key::Control),
             (Modifiers::SHIFT, Key::Shift),
             (Modifiers::ALT, Key::Alt),
             (Modifiers::META, Key::Meta),
-        ];
-        for (modifier, key) in held {
-            if mods.contains(modifier) {
-                self.keyboard
-                    .key(key, Direction::Release)
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-        self.keyboard.text(text).map_err(|e| e.to_string())
+        ]
+        .into_iter()
+        .filter(|(modifier, _)| self.hotkey.mods.contains(*modifier))
+        .map(|(_, key)| key)
+        .collect()
     }
 
     fn record(&mut self, timing: &Timing, text: String, outcome: Outcome) {
@@ -259,6 +592,14 @@ fn describe(episode: &Episode) -> String {
         Outcome::Empty => format!("{timing}: nothing recognised"),
         Outcome::Aborted => "too short, ignored".into(),
         Outcome::Failed(why) => format!("{timing}: failed, {why}"),
+    }
+}
+
+fn capitalise(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }
 

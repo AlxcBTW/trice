@@ -9,7 +9,7 @@ use std::fmt;
 
 pub use audio::Audio;
 pub use capture::{Microphone, default_microphone};
-pub use model::{MODEL_NAME, Transcriber, ensure_model};
+pub use model::{MODEL_NAME, Transcriber, ensure_model, missing_model_files};
 
 /// Everything that can go wrong between the microphone and the text.
 #[derive(Debug)]

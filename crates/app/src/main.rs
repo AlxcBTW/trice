@@ -1,7 +1,8 @@
 //! The Trice desktop app.
 //!
-//! `trice` runs the gesture: hold the key, speak, release, and the text lands
-//! where you are working. `trice report` summarises the local log, and
+//! `trice` runs the gesture: hold the key and speak, and the text lands where
+//! you are working; tap it to ask. `trice doctor` checks that everything
+//! works, `trice report` summarises the local log, and
 //! `trice transcribe <file.wav>` benchmarks speech recognition on a file.
 
 use std::error::Error;
@@ -12,11 +13,15 @@ use std::time::{Duration, Instant};
 use trice_core::{Log, Summary};
 use trice_voice::{Audio, MODEL_NAME, Transcriber, ensure_model};
 
+mod answer;
+mod doctor;
 mod gesture;
+mod insert;
+mod island;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const USAGE: &str = "usage: trice [report | transcribe <file.wav>]";
+const USAGE: &str = "usage: trice [doctor [--fix] | report | transcribe <file.wav>]";
 
 /// Where Trice keeps its files.
 pub struct Paths {
@@ -29,6 +34,8 @@ fn main() -> ExitCode {
     let paths = paths();
     let result = match args.as_slice() {
         [] => gesture::run(&paths),
+        [command] if command == "doctor" => doctor::run(&paths, false),
+        [command, flag] if command == "doctor" && flag == "--fix" => doctor::run(&paths, true),
         [command] if command == "report" => report(&paths),
         [command, file] if command == "transcribe" => transcribe(&paths, Path::new(file)),
         _ => Err(USAGE.into()),

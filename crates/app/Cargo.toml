@@ -11,9 +11,15 @@ publish = false
 unsafe_code = "forbid"
 
 [dependencies]
+arboard = { version = "3", default-features = false }
 dirs = "7"
 enigo = "0.6"
 global-hotkey = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = "0.38"
+ureq = "3"
 trice-core = { path = "../core" }
+trice-desktop = { path = "../desktop" }
 trice-voice = { path = "../voice" }
-winit = "0.30"
+wry = "0.58"
