@@ -90,6 +90,20 @@
   }
   .answer:empty { display: none; }
   .answer .bars { color: var(--ink-2); height: 14px; margin: 4px 0; }
+  /* A run: Trice's words, and the steps it takes between them. Steps are its work, not its
+     words: smaller and in the second ink, grouped tighter than the words around them. */
+  .run { display: flex; flex-direction: column; gap: 4px; }
+  .run p { margin: 0; }
+  .run .said + .step, .run .step + .said { margin-top: 4px; }
+  .step {
+    display: flex; align-items: flex-start; gap: 8px;
+    color: var(--ink-2); font-size: 13px; line-height: 20px; white-space: normal;
+  }
+  .step svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
+  .step.failed svg { color: var(--problem); }
+  .step .bars { width: 14px; height: 14px; gap: 2px; margin: 3px 0 0; justify-content: center; flex: none; }
+  .step .bars .bar, .run .next .bar { width: 2px; height: 12px; }
+  .run .next { height: 14px; gap: 2px; margin: 4px 0 0; }
   /* What the latest action did, offered for undoing: past, so in the second ink. */
   .answer .done { margin: 0; color: var(--ink-2); }
   .answer .bars .bar { height: 14px; }
@@ -324,18 +338,22 @@ const island = {
         this.busy = true;
         this.say("Thinking");
         return;
-      case "answer":
+      case "answer": {
         this.panel();
-        this.setAnswer(document.createTextNode(state.text));
+        this.setAnswer(run(state.lines, state.done));
+        // The work goes on at the bottom, so that is where to look.
+        $("answer").scrollTop = $("answer").scrollHeight;
         $("credit").textContent = state.credit || "";
         $("credit").hidden = !state.credit;
         $("panel").classList.add("answered");
         $("answer").setAttribute("aria-busy", String(!state.done));
         this.busy = !state.done;
-        this.ready = state.done && !!state.text;
+        const words = lastWords(state.lines);
+        this.ready = state.done && state.insert && !!words;
         this.offerInsert();
-        if (state.done) this.say("Answer ready");
+        if (state.done) this.say(words || "Done");
         return;
+      }
       case "consent": {
         this.panel();
         this.meter = null;
@@ -452,6 +470,41 @@ const island = {
   },
 };
 window.island = island;
+
+/** What Trice says and does, in order: its words as text, each step as a row
+ *  marked with how far it came. While Trice works between steps, a row of bars says so. */
+function run(lines, done) {
+  const box = document.createElement("div");
+  box.className = "run";
+  for (const line of lines) {
+    const text = line.text.trim();
+    if (!text) continue;
+    const row = document.createElement("p");
+    if (line.kind === "said") {
+      row.className = "said";
+      row.textContent = text;
+    } else {
+      row.className = `step ${line.state}`;
+      const mark = line.state === "running" ? bars(3, true) : icon(line.state === "done" ? "inserted" : "failed");
+      row.append(mark, text);
+    }
+    box.append(row);
+  }
+  const last = box.lastElementChild;
+  const between = !last || (last.classList.contains("step") && !last.classList.contains("running"));
+  if (!done && between) {
+    const working = bars(5, true);
+    working.classList.add("next");
+    box.append(working);
+  }
+  return box;
+}
+
+/** The last words Trice said, which answer the question. */
+function lastWords(lines) {
+  const said = lines.filter((line) => line.kind === "said" && line.text.trim());
+  return said.length ? said[said.length - 1].text.trim() : "";
+}
 
 function fixText(markup) {
   const scratch = document.createElement("p");

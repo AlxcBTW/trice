@@ -34,9 +34,17 @@ pub struct Reactions {
     notes: mpsc::Sender<Sent>,
 }
 
+/// Who hears whether typed text arrived.
+type Told = Box<dyn FnOnce(bool) + Send>;
+
 enum Note {
-    /// The text of the episode that started at `episode` just landed.
-    Inserted { episode: u64, text: String },
+    /// The text of the episode that started at `episode` just landed;
+    /// `told`, if anyone, hears whether it showed up.
+    Inserted {
+        episode: u64,
+        text: String,
+        told: Option<Told>,
+    },
     /// The key went down.
     Pressed,
 }
@@ -63,10 +71,23 @@ impl Reactions {
     /// Text of the episode that started at `episode` landed in the
     /// focused field.
     pub fn inserted(&self, episode: u64, text: &str) {
+        self.note(episode, text, None);
+    }
+
+    /// Text a verb typed for the episode that started at `episode` landed
+    /// in the focused field; `told` hears whether it showed up there.
+    pub fn written(&self, episode: u64, text: &str, told: impl FnOnce(bool) + Send + 'static) {
+        self.note(episode, text, Some(Box::new(told)));
+    }
+
+    fn note(&self, episode: u64, text: &str, told: Option<Told>) {
         let text = text.to_owned();
-        let _ = self
-            .notes
-            .send(Sent(Note::Inserted { episode, text }, Instant::now()));
+        let note = Note::Inserted {
+            episode,
+            text,
+            told,
+        };
+        let _ = self.notes.send(Sent(note, Instant::now()));
     }
 
     /// The key went down outside the panel.
@@ -82,10 +103,15 @@ fn watch(
 ) {
     let mut waiting: Vec<(Field, u64, String)> = Vec::new();
     for Sent(note, at) in inbox {
-        if at.elapsed() > STALE {
-            continue;
-        }
-        let Some(field) = Field::focused() else {
+        let field = (at.elapsed() <= STALE).then(Field::focused).flatten();
+        let Some(field) = field else {
+            // Nothing can be checked: what was typed may well be there.
+            if let Note::Inserted {
+                told: Some(told), ..
+            } = note
+            {
+                told(true);
+            }
             continue;
         };
         let earlier = waiting.iter().position(|(other, ..)| *other == field);
@@ -97,11 +123,19 @@ fn watch(
                     found(episode, judge(&inserted, &now));
                 }
             }
-            Note::Inserted { episode, text } => {
+            Note::Inserted {
+                episode,
+                text,
+                told,
+            } => {
                 if let Some(earlier) = earlier {
                     waiting.remove(earlier);
                 }
-                if !arrived(&field, &text) {
+                let arrived = arrived(&field, &text);
+                if let Some(told) = told {
+                    told(arrived);
+                }
+                if !arrived {
                     missing(episode, text);
                     continue;
                 }

@@ -72,6 +72,10 @@ interface desktop {
     /// Switches apps and the system to dark or light where `dark` is
     /// given, and returns what changed; without it, says which is on.
     appearance: func(dark: option<bool>) -> result<string, string>;
+
+    /// Types `text` into the field the user was working in when they
+    /// asked, as if they had typed it, and returns the app's name.
+    write: func(text: string) -> result<string, string>;
 }
 
 /// What a verb may ask of the web. Each function needs the permission of

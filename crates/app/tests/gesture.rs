@@ -1,9 +1,11 @@
 //! Whole gestures on a real desktop, with Notepad as the app the user
 //! works in.
 //!
-//! Dictation: hold the key, and a sentence played from a WAV file lands in
-//! Notepad; edit it, press the key again, and the edit comes back as a
-//! reaction in the log. Asking: tap the key, type a question into the
+//! Speech becomes action: hold the key, and a sentence played from a WAV
+//! file reaches a stand-in model service, which says what it will do and
+//! has Trice type text into Notepad, where the user was; edit it, press
+//! the key again, and the edit comes back as a reaction in the log. Asking:
+//! tap the key, type a question into the
 //! panel, and the answer, streamed by a stand-in model service, goes into
 //! Notepad on Enter. Acting: ask for a page, and the stand-in model calls
 //! the verb that opens it, so the browser comes to fetch it; ask to be
@@ -35,6 +37,9 @@ use trice_desktop::{Field, Focus};
 /// Words the sentence in the WAV file contains.
 const HEARD: &str = "weekly report";
 
+/// What the stand-in model has Trice write for the spoken sentence.
+const WRITTEN: &str = "The weekly report is done.";
+
 /// One test at a time has the desktop.
 static DESKTOP: Mutex<()> = Mutex::new(());
 
@@ -48,33 +53,52 @@ const PAGE: &str = "/opened";
 
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
-fn speech_lands_in_notepad_and_an_edit_comes_back() {
+fn speech_becomes_action_and_an_edit_of_what_was_written_comes_back() {
     let Some(wav) = wav() else { return };
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // The model says what it will do, has Trice write, and says it is done.
+    let (address, requests) = model_service(|_, turn| match turn {
+        0 => {
+            let input = json!({ "text": WRITTEN }).to_string();
+            vec![
+                said_piece("Okay, I'll write that down."),
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "write", "arguments": ""}}]}}]}),
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": input}}]}}]}),
+                json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+            ]
+        }
+        _ => vec![said_piece("Done.")],
+    });
     let (notepad, field) = notepad();
-    let (trice, lines) = trice(&wav, &[], &field);
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
 
     let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
     press_hotkey(&mut keys, Duration::from_millis(900));
-    said(&lines, &["after release:"], Duration::from_secs(60));
-    let landed = wait(Duration::from_secs(10), || {
-        field
-            .text()
-            .filter(|text| text.to_lowercase().contains(HEARD))
+    let heard = requests
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the speech never reached the model");
+    assert!(
+        heard.to_lowercase().contains(HEARD),
+        "the speech was lost: {heard}"
+    );
+    assert!(heard.contains("App: Notepad"), "no context: {heard}");
+    let written = wait(Duration::from_secs(20), || {
+        field.text().filter(|text| text.trim() == WRITTEN)
     })
-    .expect("the sentence never showed up in Notepad");
-    eprintln!("Notepad reads: {landed:?}");
+    .unwrap_or_else(|| panic!("the text never showed up in Notepad: {:?}", field.text()));
+    eprintln!("Notepad reads: {written:?}");
+    let told = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the model never heard what came of writing");
+    assert!(told.contains("Wrote it in Notepad."), "{told}");
+    said(&lines, &["Wrote it in Notepad."], Duration::from_secs(10));
 
     // The user changes a word, then presses the key in the same field.
-    let edited = landed
-        .trim()
-        .split(' ')
-        .map(|word| match word.eq_ignore_ascii_case("weekly") {
-            true => "monthly",
-            false => word,
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
+    let edited = WRITTEN.replace("weekly", "monthly");
     keys.key(Key::Control, Direction::Press).unwrap();
     keys.key(Key::A, Direction::Click).unwrap();
     keys.key(Key::Control, Direction::Release).unwrap();
@@ -92,17 +116,16 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
     keys.key(Key::Escape, Direction::Click).unwrap();
 
     let episode =
-        last(|e| matches!(e.outcome, Outcome::Inserted(_))).expect("the gesture was logged");
+        last(|e| e.outcome == Outcome::Acted && e.actions.iter().any(|a| a.verb == "write"))
+            .expect("the gesture was logged");
     assert_eq!(episode.app.as_deref(), Some("Notepad"));
-    assert!(!episode.asked);
+    assert!(episode.text.to_lowercase().contains(HEARD));
+    assert_eq!(episode.actions[0].report, "Wrote it in Notepad.");
     match &episode.reaction {
         Some(Reaction::Edited { to }) => assert_eq!(to.trim(), edited),
         other => panic!("expected the edit as the reaction, got {other:?}"),
     }
-    eprintln!(
-        "held {} ms; release to text {} ms",
-        episode.held_ms, episode.latency_ms
-    );
+    eprintln!("release to done {} ms", episode.latency_ms);
     drop((trice, notepad));
 }
 

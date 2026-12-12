@@ -53,6 +53,9 @@ const MAILTO: usize = 2000;
 /// The longest text a reminder keeps, in characters.
 const REMINDER: usize = 200;
 
+/// The most characters a verb writes at once.
+const WRITE: usize = 20_000;
+
 /// How far ahead a reminder may be set, in milliseconds: a year.
 const AHEAD_MS: i64 = 366 * 24 * 60 * 60 * 1000;
 
@@ -107,6 +110,13 @@ pub trait Desktop: Send + Sync {
 
     /// Switches apps and the system to dark or light.
     fn set_dark(&self, dark: bool) -> Result<(), String>;
+
+    /// Types `text` into the field the user was working in when they
+    /// asked, and returns the name of the app it went to.
+    fn write(&self, text: &str) -> Result<String, String> {
+        let _ = text;
+        Err("Trice has no field to write into here.".into())
+    }
 
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
@@ -472,6 +482,8 @@ pub enum Permission {
     Appearance,
     /// Play, pause and skip media.
     Media,
+    /// Type text where the user was working.
+    Write,
 }
 
 impl Permission {
@@ -489,6 +501,7 @@ impl Permission {
             Self::Volume => "change the volume",
             Self::Appearance => "switch between light and dark mode",
             Self::Media => "control media",
+            Self::Write => "type text where you were working",
         }
     }
 
@@ -513,7 +526,8 @@ impl Permission {
             | Self::EmptyTrash
             | Self::Volume
             | Self::Appearance
-            | Self::Media => true,
+            | Self::Media
+            | Self::Write => true,
             Self::Fetch | Self::Clock => false,
         }
     }
@@ -989,6 +1003,17 @@ impl bindings::trice::verb::desktop::Host for Run {
         self.desktop.open_app(&name)
     }
 
+    fn write(&mut self, text: String) -> Result<String, String> {
+        self.may(Permission::Write)?;
+        if text.is_empty() {
+            return Err("There is no text to write.".into());
+        }
+        if text.chars().count() > WRITE {
+            return Err(format!("Trice writes at most {WRITE} characters at once."));
+        }
+        self.desktop.write(&text)
+    }
+
     fn open_folder(&mut self, folder: Place) -> Result<(), String> {
         self.may(Permission::OpenFolder)?;
         self.desktop.open_folder(folder.into())
@@ -1300,6 +1325,11 @@ mod tests {
             Ok(())
         }
 
+        fn write(&self, text: &str) -> Result<String, String> {
+            self.note(format!("write {text}"));
+            Ok("Notepad".into())
+        }
+
         fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String> {
             self.note(format!("forget {about}"));
             let in_an_hour = Timestamp::now().as_millisecond() + 3_600_000;
@@ -1351,7 +1381,8 @@ mod tests {
                 "open-link",
                 "remind",
                 "volume",
-                "weather"
+                "weather",
+                "write"
             ]
         );
         for contract in verbs.contracts() {
@@ -1907,6 +1938,21 @@ mod tests {
             assert!(refused.contains("not a web address"), "{url}: {refused}");
         }
         assert!(desktop.asked().is_empty());
+    }
+
+    #[test]
+    fn text_is_written_where_the_user_was_and_never_empty() {
+        let (verbs, desktop) = builtin();
+        assert_eq!(
+            verbs.run("write", r#"{"text":"See you at 3."}"#).unwrap(),
+            "Wrote it in Notepad."
+        );
+        assert!(verbs.run("write", r#"{"text":""}"#).is_err());
+        let long = serde_json::json!({ "text": "a".repeat(WRITE + 1) }).to_string();
+        assert!(verbs.run("write", &long).unwrap_err().contains("at most"));
+        assert_eq!(desktop.asked(), ["write See you at 3."]);
+        let write = verbs.contract("write").unwrap();
+        assert!(write.acts() && write.class == ActionClass::Reversible);
     }
 
     #[test]

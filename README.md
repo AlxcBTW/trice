@@ -2,9 +2,9 @@
 
 **The more you use it, the less you say.**
 
-Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
+Open-source personal AI for Mac and Windows. Hold a key and say what you want, or tap it and type: Trice says what it will do, then does it on your computer.
 
-> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, opens websites, apps and your folders, plays, pauses and skips music, sets the volume, switches to dark mode, drafts mail, keeps reminders, looks up the weather, exchange rates and the time elsewhere and, once you say yes, empties the trash. Trice is a working name.
+> Pre-alpha: Trice runs from source. It writes where you are working, answers questions about the app you're in, opens websites, apps and your folders, plays, pauses and skips music, sets the volume, switches to dark mode, drafts mail, keeps reminders, looks up the weather, exchange rates and the time elsewhere and, once you say yes, empties the trash. Trice is a working name.
 
 ## Principles
 
@@ -35,12 +35,13 @@ cargo run --release -p trice
 
 The first start sets Trice up: it downloads the speech model (670 MB), listens to your microphone once, checks the key and starts Trice at login. Then:
 
-- **Dictate:** hold Ctrl+Shift+Space, speak, and let go. The text is typed where your cursor is. If the app drops it, as one running as administrator does, Trice notices and puts the text on the clipboard for you to paste.
-- **Ask:** tap Ctrl+Shift+Space. Type a question, or hold the key and say it. Press Enter to insert the answer into the app you came from, or Esc to close.
-- **Act:** ask for something to happen, such as "open Spotify", "open the Rust docs", "a bit quieter", "next song" or "write Anna that I'm running late". The model runs a verb, and the Island says what was done; a mail opens as a draft in your mail app for you to send. Not what you meant? Tap the key and press Ctrl+Z, or ⌘Z on a Mac: the volume, the mode, the music or the reminder goes back to how it was, unless it changed since. "Remind me at 3 to call Anna" comes back on the Island at 3 and stays until your next gesture. What cannot be undone waits for your yes: "empty my recycle bin" first shows how many items and how much space will be deleted for good. Ask "will it rain in Hamburg tomorrow?" or "what are 80 dollars in euros?" and a verb looks it up, so the answer stays in the panel with its source below.
-- **Teach:** correct what Trice typed, as you would anyway. Once you have corrected the same words the same way in two dictations, Trice writes them your way, in that app or everywhere. And once the model has answered the same ask with the same action in two apps, such as "next song", Trice does it at once the next time, without the model and without a network. Undo it once, and Trice asks the model again. `trice report` lists what it learned.
+- **Say it:** hold Ctrl+Shift+Space, say what you want, and let go. Trice says what it will do, then the Island shows each step as it happens: "open Spotify", "open the Rust docs", "a bit quieter", "next song" or "mail Anna that I'm running late"; a mail opens as a draft in your mail app for you to send.
+- **Type it:** tap Ctrl+Shift+Space, type, and press Enter. An answer in words goes into the app you came from with another Enter; Esc closes.
+- **Write:** say or type what should appear where your cursor was, such as "reply that I'll send it on Friday" or "write: see you at three". Trice goes back to that app and types it. If the app drops the text, as one running as administrator does, Trice notices and puts it on the clipboard for you to paste.
+- **Undo and more:** Not what you meant? Tap the key and press Ctrl+Z, or ⌘Z on a Mac: the volume, the mode, the music or the reminder goes back to how it was, unless it changed since. "Remind me at 3 to call Anna" comes back on the Island at 3 and stays until your next gesture. What cannot be undone waits for your yes: "empty my recycle bin" first shows how many items and how much space will be deleted for good. Ask "will it rain in Hamburg tomorrow?" or "what are 80 dollars in euros?" and a verb looks it up, so the answer stays in the panel with its source below.
+- **Teach:** once the model has answered the same ask with the same action in two apps, such as "next song", Trice does it at once the next time, without the model and without a network. Undo it once, and Trice asks the model again. Trice also notes whether you keep, edit or remove text it typed. `trice report` lists what it learned.
 
-Answers need a model. Onboarding asks for a Claude API key and keeps it in the system keychain; Trice then asks Claude Opus 5.5. `trice config` shows every setting, and `trice config set NAME [VALUE]` changes one:
+Every gesture needs a model. Onboarding asks for a Claude API key and keeps it in the system keychain; Trice then asks Claude Opus 5.5. `trice config` shows every setting, and `trice config set NAME [VALUE]` changes one:
 
 | Setting | What it does |
 | --- | --- |

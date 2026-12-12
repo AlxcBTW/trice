@@ -6,6 +6,7 @@
 //! shown, where, and whether it may take the keyboard. It never takes the
 //! keyboard unless the user opened the panel to type.
 
+use crate::answer::Line;
 use serde::{Deserialize, Serialize};
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
@@ -48,11 +49,14 @@ pub enum View<'a> {
     AskText { text: &'a str },
     /// Waiting for the model's first words.
     Thinking,
-    /// The model's answer so far; `done` once it is complete. `credit`
-    /// names where data in it came from, as its licence asks.
+    /// What Trice says and does for the panel's question, in order, so
+    /// far; `done` once it is over. `insert` says whether its words can
+    /// be sent to the app the user came from. `credit` names where data
+    /// in it came from, as its licence asks.
     Answer {
-        text: &'a str,
+        lines: &'a [Line],
         done: bool,
+        insert: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         credit: Option<&'a str>,
     },
@@ -317,6 +321,7 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::answer::Step;
 
     #[test]
     fn markup_is_escaped() {
@@ -335,6 +340,25 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&view).unwrap(),
             r#"{"kind":"outcome","mark":"inserted","label":"Inserted"}"#
+        );
+        let lines = [
+            Line::Said {
+                text: "Okay.".into(),
+            },
+            Line::Step {
+                text: "Opened Spotify.".into(),
+                state: Step::Done,
+            },
+        ];
+        let view = View::Answer {
+            lines: &lines,
+            done: false,
+            insert: false,
+            credit: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&view).unwrap(),
+            r#"{"kind":"answer","lines":[{"kind":"said","text":"Okay."},{"kind":"step","text":"Opened Spotify.","state":"done"}],"done":false,"insert":false}"#
         );
         let view = View::AskText { text: "hi" };
         assert_eq!(

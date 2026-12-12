@@ -1,0 +1,14 @@
+{
+  "name": "write",
+  "does": "Types text into the field the user was working in when they asked, as if they had typed it themselves. Use it whenever the user wants something written where they are: words they dictate, a reply, a message, a list, a filled-in field. Give exactly the text to appear, with nothing around it.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "text": { "type": "string", "description": "The text to type, exactly as it should appear" }
+    },
+    "required": ["text"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["write"]
+}

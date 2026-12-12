@@ -1,20 +1,20 @@
 //! The gesture loop.
 //!
-//! Hold the key and speak: the Island listens, and on release the words land
-//! where the user is working. Tap the key: the Island opens a panel to ask
-//! or instruct by typing or by holding the key again; the answer can then be
-//! sent to the app the user came from, or the model does what was asked
-//! with verbs, such as opening an app. Every finished gesture is logged, and
-//! so is what the user then did with the text, once Trice sees it. Dictation
-//! is written the way the conventions learned from that log say.
+//! Hold the key and speak, or tap it and type: Trice does what was said.
+//! The Island opens a panel where Trice first says what it will do, then
+//! shows each step as the model runs verbs, such as opening an app or
+//! typing text where the user was working, and ends with what happened.
+//! An answer in words can be sent to the app the user came from. Every
+//! finished gesture is logged, and so is what the user then did with text
+//! Trice typed, once Trice sees it; that text is written the way the
+//! conventions learned from the log say.
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use enigo::Key;
-use global_hotkey::hotkey::{HotKey, Modifiers};
+use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
@@ -23,7 +23,7 @@ use trice_desktop::Focus;
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
-use crate::answer::{Provider, Question, Unset};
+use crate::answer::{Line, Provider, Question, Run, Unset};
 use crate::insert::Inserter;
 use crate::island::{Due, Island, Mark, Message, View, escape};
 use crate::reaction::Reactions;
@@ -129,7 +129,18 @@ pub fn run(paths: &Paths) -> Result {
     let reminders = Reminders::start(paths.reminders.clone(), move |reminder| {
         let _ = forward.send_event(Event::Reminded(reminder));
     });
-    let desktop = Desktop::new(Some(Arc::new(reminders)));
+    let forward = proxy.clone();
+    let writer: Writer = Box::new(move |text: &str| {
+        let (reply, answer) = mpsc::channel();
+        let text = text.to_owned();
+        if forward.send_event(Event::Write { text, reply }).is_err() {
+            return Err("Trice is closing.".into());
+        }
+        answer
+            .recv()
+            .unwrap_or_else(|_| Err("Trice stopped before it could type.".into()))
+    });
+    let desktop = Desktop::new(Some(Arc::new(reminders)), Some(writer));
     let verbs = match Verbs::builtin(Arc::new(desktop)) {
         Ok(verbs) => Some(Arc::new(verbs)),
         Err(why) => {
@@ -173,7 +184,7 @@ pub fn run(paths: &Paths) -> Result {
         Ok(provider) => println!("Model: {}", provider.model()),
         Err(unset) => println!("Model: none. {}", unset.text),
     }
-    println!("Ready. Hold {spec} and speak, or tap it to ask. Ctrl+C quits.");
+    println!("Ready. Hold {spec} and say what to do, or tap it and type. Ctrl+C quits.");
 
     let failure_paths = paths.clone();
     event_loop.run(move |event, _, control_flow| {
@@ -204,10 +215,10 @@ enum Event {
     /// The speech model could not be loaded, so no gesture can work.
     ModelFailed(String),
     Island(Message),
-    /// The answer so far to the panel's question number `generation`.
+    /// What the panel's question number `generation` has come to so far.
     Answering {
         generation: u64,
-        text: String,
+        run: Run,
     },
     /// The whole answer, with what the verbs looked up for it and who the
     /// data they found comes from.
@@ -216,6 +227,7 @@ enum Event {
         text: String,
         actions: Vec<Action>,
         credit: Option<String>,
+        run: Run,
     },
     AnswerFailed {
         generation: u64,
@@ -232,6 +244,16 @@ enum Event {
         by_convention: bool,
         /// What they changed, so it can be undone.
         undo: Undo,
+        /// The model's last words, or why it stopped.
+        ended: std::result::Result<String, String>,
+        /// What the user saw of it.
+        run: Run,
+    },
+    /// A verb wants `text` typed where the user was working; `reply`
+    /// carries the app it went to, or why it did not.
+    Write {
+        text: String,
+        reply: mpsc::Sender<std::result::Result<String, String>>,
     },
     /// Undoing the action that ended episode `episode` came to `said`.
     Undid {
@@ -289,6 +311,8 @@ struct Job {
     audio: Audio,
     timing: Timing,
     into_panel: bool,
+    /// The app the user was in, for speech made outside the panel.
+    focus: Option<Focus>,
 }
 
 /// The open panel.
@@ -305,6 +329,8 @@ struct Panel {
     answer: Option<String>,
     /// What verbs looked up for the answer.
     actions: Vec<Action>,
+    /// What the user has seen of the latest question so far.
+    run: Run,
     /// What Trice asks consent for, if it does. Dropping it, as closing
     /// the panel does, says no.
     consent: Option<Asking>,
@@ -332,6 +358,19 @@ struct Asking {
     said: String,
     /// Where the user's answer goes.
     reply: mpsc::Sender<bool>,
+}
+
+/// What came of a question the model, or a convention, acted on.
+struct Done {
+    actions: Vec<Action>,
+    /// Whether a convention chose them, rather than the model.
+    by_convention: bool,
+    /// What they changed, so it can be undone.
+    undo: Undo,
+    /// The model's last words, or why it stopped.
+    ended: std::result::Result<String, String>,
+    /// What the user saw of it.
+    run: Run,
 }
 
 /// How a gesture without text ended, for the log and for the Island.
@@ -381,13 +420,14 @@ impl Gesture {
             Event::Hotkey(_) | Event::ModelFailed(_) => {}
             Event::Transcribed(job, text) => self.transcribed(job, text),
             Event::Island(message) => self.message(message),
-            Event::Answering { generation, text } => self.answering(generation, &text),
+            Event::Answering { generation, run } => self.answering(generation, run),
             Event::Answered {
                 generation,
                 text,
                 actions,
                 credit,
-            } => self.answered(generation, text, actions, credit.as_deref()),
+                run,
+            } => self.answered(generation, text, actions, credit.as_deref(), run),
             Event::AnswerFailed { generation, why } => self.answer_failed(generation, why),
             Event::Acted {
                 generation,
@@ -396,7 +436,19 @@ impl Gesture {
                 actions,
                 by_convention,
                 undo,
-            } => self.acted(generation, &timing, question, actions, by_convention, undo),
+                ended,
+                run,
+            } => {
+                let done = Done {
+                    actions,
+                    by_convention,
+                    undo,
+                    ended,
+                    run,
+                };
+                self.acted(generation, &timing, question, done);
+            }
+            Event::Write { text, reply } => self.write(&text, reply),
             Event::Undid { episode, said } => self.undid(episode, said),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
             Event::Missing { episode, text } => self.missing(episode, text),
@@ -494,6 +546,7 @@ impl Gesture {
             audio,
             timing,
             into_panel,
+            focus: press.focus,
         };
         if let Err(mpsc::SendError(job)) = self.transcriber.send(job) {
             let ending = Ending {
@@ -525,36 +578,16 @@ impl Gesture {
                 return self.conclude(&job.timing, ending, job.into_panel);
             }
         };
-        if job.into_panel {
-            if self.panel.is_some() {
-                self.island.show(&View::AskText { text: &text });
-                self.submit(text);
-            }
+        if job.into_panel && self.panel.is_none() {
             return;
         }
-        let held = self.held_keys();
-        let written = self.conventions.apply(&text, job.timing.app.as_deref());
-        let (outcome, view) = match self.inserter.insert(&written, &held) {
-            Ok(()) => (
-                Outcome::Inserted(written),
-                View::Outcome {
-                    mark: Mark::Inserted,
-                    label: "Inserted",
-                },
-            ),
-            Err(e) => (
-                Outcome::Failed(e),
-                View::Outcome {
-                    mark: Mark::Failed,
-                    label: match trice_desktop::may_type(false) {
-                        true => "Couldn't type into this app",
-                        false => "Allow Trice under Accessibility",
-                    },
-                },
-            ),
-        };
-        self.island.show(&view);
-        self.record(&job.timing, text, outcome, false);
+        // Speech outside the panel is for Trice to carry out: the panel
+        // opens with what was heard, and Trice gets to work.
+        if self.panel.is_none() {
+            self.open_panel(job.focus, job.timing.started_unix_ms);
+        }
+        self.island.show(&View::AskText { text: &text });
+        self.submit(text);
     }
 
     /// Ends a gesture that produced no text: logs it, and shows it in the
@@ -618,6 +651,7 @@ impl Gesture {
             question: String::new(),
             answer: None,
             actions: Vec::new(),
+            run: Run::default(),
             consent: None,
         });
         let undo = self
@@ -737,7 +771,15 @@ impl Gesture {
         };
         println!("trice: consent {}", if given { "given" } else { "refused" });
         let _ = asking.reply.send(given);
-        self.island.show(&View::Thinking);
+        match &self.panel {
+            Some(panel) if !panel.run.lines.is_empty() => self.island.show(&View::Answer {
+                lines: &panel.run.lines,
+                done: false,
+                insert: false,
+                credit: None,
+            }),
+            _ => self.island.show(&View::Thinking),
+        }
     }
 
     /// A reminder came due. A gesture under way, down to the note of how
@@ -785,6 +827,7 @@ impl Gesture {
         };
         panel.answer = None;
         panel.actions.clear();
+        panel.run = Run::default();
         // A new question says no to what the last one asked consent for.
         panel.consent = None;
         // Counted across panels, so an answer to a question from a panel
@@ -841,10 +884,10 @@ impl Gesture {
                     title: &title,
                 };
                 let verbs = verbs.as_deref();
-                let reply = provider.answer(&question, verbs, &ask, |so_far| {
+                let reply = provider.answer(&question, verbs, &ask, |run| {
                     let _ = proxy.send_event(Event::Answering {
                         generation,
-                        text: so_far.to_owned(),
+                        run: run.clone(),
                     });
                 });
                 // Something done, such as a page opened, stands even if the
@@ -858,19 +901,22 @@ impl Gesture {
                                 .is_some_and(Contract::acts)
                     });
                 let _ = proxy.send_event(match reply.text {
-                    _ if acted => Event::Acted {
+                    ended if acted => Event::Acted {
                         generation,
                         timing,
                         question: text,
                         actions: reply.actions,
                         by_convention: false,
                         undo: reply.undo,
+                        ended,
+                        run: reply.run,
                     },
                     Ok(text) => Event::Answered {
                         generation,
                         text,
                         credit: credit(verbs, &reply.actions),
                         actions: reply.actions,
+                        run: reply.run,
                     },
                     Err(why) => Event::AnswerFailed { generation, why },
                 });
@@ -941,6 +987,8 @@ impl Gesture {
                     actions,
                     by_convention: true,
                     undo,
+                    ended: Ok(String::new()),
+                    run: Run::default(),
                 });
             })
             .expect("the convention thread could not start");
@@ -972,11 +1020,17 @@ impl Gesture {
             .filter(|panel| panel.generation == generation)
     }
 
-    fn answering(&mut self, generation: u64, text: &str) {
-        if self.current(generation).is_some() {
+    fn answering(&mut self, generation: u64, run: Run) {
+        let Some(panel) = self.panel.as_mut().filter(|p| p.generation == generation) else {
+            return;
+        };
+        panel.run = run;
+        // A question for consent stays until it is answered.
+        if panel.consent.is_none() {
             self.island.show(&View::Answer {
-                text,
+                lines: &panel.run.lines,
                 done: false,
+                insert: false,
                 credit: None,
             });
         }
@@ -988,8 +1042,9 @@ impl Gesture {
         text: String,
         actions: Vec<Action>,
         credit: Option<&str>,
+        run: Run,
     ) {
-        let Some(panel) = self.current(generation) else {
+        let Some(panel) = self.panel.as_mut().filter(|p| p.generation == generation) else {
             return;
         };
         if text.is_empty() {
@@ -998,11 +1053,13 @@ impl Gesture {
                 fix: "Ask again, perhaps in other words.",
             });
         }
-        panel.answer = Some(text.clone());
+        panel.answer = Some(text);
         panel.actions = actions;
+        panel.run = run;
         self.island.show(&View::Answer {
-            text: &text,
+            lines: &panel.run.lines,
             done: true,
+            insert: true,
             credit,
         });
     }
@@ -1021,16 +1078,18 @@ impl Gesture {
     /// The model, or a convention, did what was asked. If the question is
     /// still the panel's, the panel's work is done: it closes into a short
     /// note of what happened, and the keyboard stays where the action put
-    /// it, such as in an app it opened. The episode is logged either way.
-    fn acted(
-        &mut self,
-        generation: u64,
-        timing: &Timing,
-        question: String,
-        actions: Vec<Action>,
-        by_convention: bool,
-        undo: Undo,
-    ) {
+    /// it, such as in an app it opened. Last words too long for that note,
+    /// or a model that stopped part way, keep the panel open with all it
+    /// did, while it still has the keyboard to be closed with. The episode
+    /// is logged either way.
+    fn acted(&mut self, generation: u64, timing: &Timing, question: String, done: Done) {
+        let Done {
+            actions,
+            by_convention,
+            undo,
+            ended,
+            mut run,
+        } = done;
         let failed: Vec<&str> = actions
             .iter()
             .filter(|action| !action.done)
@@ -1046,8 +1105,30 @@ impl Gesture {
             .collect::<Vec<_>>()
             .join(" ");
         let current = self.panel.as_ref().map(|panel| panel.generation) == Some(generation);
-        if current && let Some(panel) = self.panel.take() {
-            let kept = self.island.has_keyboard();
+        let kept = self.island.has_keyboard();
+        let words = ended
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned();
+        let stays = !by_convention && (ended.is_err() || words.chars().count() > LABEL);
+        if current
+            && kept
+            && stays
+            && let Some(panel) = &mut self.panel
+        {
+            if let Err(why) = &ended {
+                let text = format!("Trice stopped: {why}.");
+                run.lines.push(Line::Said { text });
+            }
+            panel.run = run;
+            self.island.show(&View::Answer {
+                lines: &panel.run.lines,
+                done: true,
+                insert: false,
+                credit: None,
+            });
+        } else if current && let Some(panel) = self.panel.take() {
             self.island.release();
             if kept && let Some(focus) = &panel.focus {
                 focus.restore();
@@ -1056,6 +1137,7 @@ impl Gesture {
             // model explains it, so its report shows.
             let all: Vec<&str> = actions.iter().map(|a| a.report.as_str()).collect();
             let (mark, said) = match (any_done, failed.is_empty()) {
+                (true, _) if !words.is_empty() => (Mark::Inserted, words.clone()),
                 (true, true) => (Mark::Inserted, done.clone()),
                 (true, false) if !by_convention => (Mark::Inserted, done.clone()),
                 (true, false) => (Mark::Failed, all.join(" ")),
@@ -1114,19 +1196,42 @@ impl Gesture {
         self.log_episode(episode);
     }
 
-    /// The keys of the gesture's modifiers, which the user may still hold
-    /// when the key comes up.
-    fn held_keys(&self) -> Vec<Key> {
-        [
-            (Modifiers::CONTROL, Key::Control),
-            (Modifiers::SHIFT, Key::Shift),
-            (Modifiers::ALT, Key::Alt),
-            (Modifiers::META, Key::Meta),
-        ]
-        .into_iter()
-        .filter(|(modifier, _)| self.hotkey.mods.contains(*modifier))
-        .map(|(_, key)| key)
-        .collect()
+    /// Types `text` for a verb where the user was working when they
+    /// asked: back in that app, written the way the conventions say.
+    /// `reply` gets the app's name once the text shows up in its field, or
+    /// why it did not.
+    fn write(&mut self, text: &str, reply: mpsc::Sender<std::result::Result<String, String>>) {
+        let refuse = |why: String| {
+            let _ = reply.send(Err(why));
+        };
+        let (focus, episode) = match &self.panel {
+            Some(panel) => match &panel.focus {
+                Some(focus) => (focus.clone(), panel.started_unix_ms),
+                None => return refuse("Trice does not know where you were working.".into()),
+            },
+            None => return refuse("The panel was closed, so Trice typed nothing.".into()),
+        };
+        if !focus.restore() {
+            return refuse(format!(
+                "{} could not be brought back to type into.",
+                focus.app()
+            ));
+        }
+        thread::sleep(REFOCUS);
+        let written = self.conventions.apply(text, Some(focus.app()));
+        if let Err(why) = self.inserter.insert(&written, &[]) {
+            return refuse(why);
+        }
+        let app = focus.app().to_owned();
+        self.reactions.written(episode, &written, move |arrived| {
+            let _ = reply.send(match arrived {
+                true => Ok(app),
+                false => Err(format!(
+                    "The text did not arrive in {app}, which may run as administrator. \
+                     It is on the clipboard for the user to paste."
+                )),
+            });
+        });
     }
 
     /// Logs a finished gesture: `text` is what the user said or typed,
@@ -1173,10 +1278,19 @@ impl Gesture {
     /// the clipboard and the Island are left to it.
     fn missing(&mut self, episode: u64, text: String) {
         println!("  the text of {episode} never showed up in its field");
-        if self.panel.is_some() || self.press.is_some() {
+        // Text a verb typed for the panel's own question is still copied;
+        // the panel says so itself.
+        let ours = self
+            .panel
+            .as_ref()
+            .is_some_and(|panel| panel.started_unix_ms == episode);
+        if self.press.is_some() || (self.panel.is_some() && !ours) {
             return;
         }
         let copied = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text));
+        if ours {
+            return;
+        }
         let label = match copied {
             Ok(()) if cfg!(target_os = "macos") => "The text didn't arrive. Press ⌘V to paste it.",
             Ok(()) => "The text didn't arrive. Press Ctrl+V to paste it.",
@@ -1352,12 +1466,17 @@ fn credit(verbs: Option<&Verbs>, actions: &[Action]) -> Option<String> {
 /// and the reminders Trice keeps while it runs.
 pub(crate) struct Desktop {
     reminders: Option<Arc<Reminders>>,
+    writer: Option<Writer>,
 }
 
+/// Types text where the user was working, and says in which app.
+pub(crate) type Writer = Box<dyn Fn(&str) -> std::result::Result<String, String> + Send + Sync>;
+
 impl Desktop {
-    /// The desktop, with `reminders` if Trice runs to deliver them.
-    pub(crate) fn new(reminders: Option<Arc<Reminders>>) -> Self {
-        Self { reminders }
+    /// The desktop, with `reminders` if Trice runs to deliver them, and a
+    /// `writer` if it runs to type for the user.
+    pub(crate) fn new(reminders: Option<Arc<Reminders>>, writer: Option<Writer>) -> Self {
+        Self { reminders, writer }
     }
 
     fn reminders(&self) -> std::result::Result<&Reminders, String> {
@@ -1374,6 +1493,13 @@ impl trice_verbs::Desktop for Desktop {
 
     fn open_app(&self, name: &str) -> std::result::Result<String, String> {
         trice_desktop::open_app(name)
+    }
+
+    fn write(&self, text: &str) -> std::result::Result<String, String> {
+        match &self.writer {
+            Some(write) => write(text),
+            None => Err("Trice has to be running to type for you.".into()),
+        }
     }
 
     fn compose_mail(&self, mailto: &str) -> std::result::Result<(), String> {
@@ -1496,7 +1622,7 @@ mod tests {
 
     #[test]
     fn an_answer_credits_each_source_it_used_once() {
-        let verbs = Verbs::builtin(Arc::new(Desktop::new(None))).unwrap();
+        let verbs = Verbs::builtin(Arc::new(Desktop::new(None, None))).unwrap();
         let action = |verb: &str, done| Action {
             verb: verb.into(),
             input: "{}".into(),
