@@ -43,8 +43,14 @@ pub enum View<'a> {
     AskText { text: &'a str },
     /// Waiting for the model's first words.
     Thinking,
-    /// The model's answer so far; `done` once it is complete.
-    Answer { text: &'a str, done: bool },
+    /// The model's answer so far; `done` once it is complete. `credit`
+    /// names where data in it came from, as its licence asks.
+    Answer {
+        text: &'a str,
+        done: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        credit: Option<&'a str>,
+    },
     /// Something the user has to act on, with how to fix it. `fix` is
     /// trusted markup written by Trice, never by a model.
     Problem { text: &'a str, fix: &'a str },

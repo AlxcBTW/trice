@@ -51,12 +51,16 @@ The verb that undoes another verb's effect. A verb that only shows the user some
 _Avoid_: undo handler, rollback
 
 **Permission**:
-One thing a verb may ask of the desktop, such as opening a link. A verb has only the permissions its contract declares.
+One thing a verb may ask of Trice, such as opening a link or fetching from a host its contract names. A verb has only the permissions its contract declares.
 _Avoid_: capability, scope, grant
 
 **Action**:
 One run of a verb during an episode: which verb, with what input, and what it reported.
 _Avoid_: call, invocation, tool call
+
+**Credit**:
+The line that names where the data a verb found comes from, shown with every answer that used it, as the data's licence asks.
+_Avoid_: attribution, citation, source
 
 **Action class**:
 How far a verb's effect reaches: Reversible (only the user, with an inverse), Shared (visible to other people) or Irreversible.

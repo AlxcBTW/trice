@@ -11,10 +11,19 @@ interface desktop {
     open-app: func(name: string) -> result<string, string>;
 }
 
+/// What a verb may ask of the web. Each function needs the permission of
+/// the same name, and reaches only the hosts the verb's contract names.
+interface web {
+    /// Gets an https address and returns its body as text. Redirects are
+    /// not followed, and a body larger than 1 MiB is refused.
+    fetch: func(url: string) -> result<string, string>;
+}
+
 world verb {
     import desktop;
+    import web;
 
     /// Does what the verb does. The input is JSON as the contract describes
-    /// it; the answer is a short sentence that says what was done.
+    /// it; the answer is a short sentence that says what was done or found.
     export run: func(input: string) -> result<string, string>;
 }

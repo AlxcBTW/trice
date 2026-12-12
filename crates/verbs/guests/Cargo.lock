@@ -248,6 +248,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "weather"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "wit-bindgen"
 version = "0.64.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,14 +1,19 @@
 //! Not a verb: it tries what a verb must not manage, so the tests can see
-//! the sandbox hold. Its contract grants opening links and nothing else.
+//! the sandbox hold. Its contract grants opening links, and fetching from
+//! example.com and nowhere else.
 
 wit_bindgen::generate!({ world: "verb", path: "../../wit" });
 
-use trice::verb::desktop;
+use trice::verb::{desktop, web};
 
 struct Probe;
 
 impl Guest for Probe {
     fn run(input: String) -> Result<String, String> {
+        // Any address: the host must fetch only from example.com.
+        if let Some(url) = input.trim_matches('"').strip_prefix("fetch ") {
+            return web::fetch(url);
+        }
         match input.as_str() {
             // Undeclared permission: the host must refuse.
             "\"open-app\"" => desktop::open_app("Calculator"),

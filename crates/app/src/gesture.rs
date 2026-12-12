@@ -20,7 +20,7 @@ use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::{Action, Conventions, Episode, Log, Outcome, Reaction};
 use trice_desktop::Focus;
-use trice_verbs::Verbs;
+use trice_verbs::{Contract, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
@@ -185,11 +185,18 @@ enum Event {
     /// The speech model could not be loaded, so no gesture can work.
     ModelFailed(String),
     Island(Message),
-    /// Part or all of an answer to the panel's question number `generation`.
+    /// The answer so far to the panel's question number `generation`.
+    Answering {
+        generation: u64,
+        text: String,
+    },
+    /// The whole answer, with what the verbs looked up for it and who the
+    /// data they found comes from.
     Answered {
         generation: u64,
         text: String,
-        done: bool,
+        actions: Vec<Action>,
+        credit: Option<String>,
     },
     AnswerFailed {
         generation: u64,
@@ -253,6 +260,8 @@ struct Panel {
     /// The latest question, and the answer to it once one came.
     question: String,
     answer: Option<String>,
+    /// What verbs looked up for the answer.
+    actions: Vec<Action>,
 }
 
 /// How a gesture without text ended, for the log and for the Island.
@@ -295,11 +304,13 @@ impl Gesture {
             Event::Hotkey(_) | Event::ModelFailed(_) => {}
             Event::Transcribed(job, text) => self.transcribed(job, text),
             Event::Island(message) => self.message(message),
+            Event::Answering { generation, text } => self.answering(generation, &text),
             Event::Answered {
                 generation,
                 text,
-                done,
-            } => self.answered(generation, text, done),
+                actions,
+                credit,
+            } => self.answered(generation, text, actions, credit.as_deref()),
             Event::AnswerFailed { generation, why } => self.answer_failed(generation, why),
             Event::Acted {
                 generation,
@@ -503,6 +514,7 @@ impl Gesture {
             generation: 0,
             question: String::new(),
             answer: None,
+            actions: Vec::new(),
         });
         self.island.ask(&app);
     }
@@ -524,6 +536,7 @@ impl Gesture {
             return;
         };
         panel.answer = None;
+        panel.actions.clear();
         // Counted across panels, so an answer to a question from a panel
         // closed meanwhile never passes for one to the panel open now.
         self.questions += 1;
@@ -563,17 +576,23 @@ impl Gesture {
                     app: &app,
                     title: &title,
                 };
-                let reply = provider.answer(&question, verbs.as_deref(), |so_far| {
-                    let _ = proxy.send_event(Event::Answered {
+                let verbs = verbs.as_deref();
+                let reply = provider.answer(&question, verbs, |so_far| {
+                    let _ = proxy.send_event(Event::Answering {
                         generation,
                         text: so_far.to_owned(),
-                        done: false,
                     });
                 });
-                // What was done stands, even if the words after it failed.
-                let done = reply.actions.iter().any(|action| action.done);
+                // Something done, such as a page opened, stands even if the
+                // words after it failed; something found is for the answer.
+                let acted = reply.actions.iter().any(|action| {
+                    action.done
+                        && verbs
+                            .and_then(|verbs| verbs.contract(&action.verb))
+                            .is_some_and(Contract::acts)
+                });
                 let _ = proxy.send_event(match reply.text {
-                    _ if done => Event::Acted {
+                    _ if acted => Event::Acted {
                         generation,
                         timing,
                         question: text,
@@ -582,7 +601,8 @@ impl Gesture {
                     Ok(text) => Event::Answered {
                         generation,
                         text,
-                        done: true,
+                        credit: credit(verbs, &reply.actions),
+                        actions: reply.actions,
                     },
                     Err(why) => Event::AnswerFailed { generation, why },
                 });
@@ -596,20 +616,39 @@ impl Gesture {
             .filter(|panel| panel.generation == generation)
     }
 
-    fn answered(&mut self, generation: u64, text: String, done: bool) {
+    fn answering(&mut self, generation: u64, text: &str) {
+        if self.current(generation).is_some() {
+            self.island.show(&View::Answer {
+                text,
+                done: false,
+                credit: None,
+            });
+        }
+    }
+
+    fn answered(
+        &mut self,
+        generation: u64,
+        text: String,
+        actions: Vec<Action>,
+        credit: Option<&str>,
+    ) {
         let Some(panel) = self.current(generation) else {
             return;
         };
-        if done && text.is_empty() {
+        if text.is_empty() {
             return self.island.show(&View::Problem {
                 text: "The model sent back nothing.",
                 fix: "Ask again, perhaps in other words.",
             });
         }
-        if done {
-            panel.answer = Some(text.clone());
-        }
-        self.island.show(&View::Answer { text: &text, done });
+        panel.answer = Some(text.clone());
+        panel.actions = actions;
+        self.island.show(&View::Answer {
+            text: &text,
+            done: true,
+            credit,
+        });
     }
 
     fn answer_failed(&mut self, generation: u64, why: String) {
@@ -667,16 +706,18 @@ impl Gesture {
             held: Duration::ZERO,
             released: panel.opened,
         };
-        if !returned {
-            let why = "the app the panel was opened from is gone".into();
-            return self.record(&timing, panel.question, Outcome::Failed(why), true);
-        }
-        thread::sleep(REFOCUS);
-        let outcome = match self.inserter.insert(&answer, &[]) {
-            Ok(()) => Outcome::Inserted(answer),
-            Err(e) => Outcome::Failed(e),
+        let outcome = if returned {
+            thread::sleep(REFOCUS);
+            match self.inserter.insert(&answer, &[]) {
+                Ok(()) => Outcome::Inserted(answer),
+                Err(e) => Outcome::Failed(e),
+            }
+        } else {
+            Outcome::Failed("the app the panel was opened from is gone".into())
         };
-        self.record(&timing, panel.question, outcome, true);
+        let mut episode = self.episode(&timing, panel.question, outcome, true);
+        episode.actions = panel.actions;
+        self.log_episode(episode);
     }
 
     /// The keys of the gesture's modifiers, which the user may still hold
@@ -846,6 +887,21 @@ fn shorten(text: &str, limit: usize) -> String {
     }
 }
 
+/// Who the data found by the verbs behind an answer comes from, each once.
+fn credit(verbs: Option<&Verbs>, actions: &[Action]) -> Option<String> {
+    let mut credits: Vec<&str> = Vec::new();
+    for action in actions.iter().filter(|action| action.done) {
+        if let Some(credit) = verbs
+            .and_then(|verbs| verbs.contract(&action.verb))
+            .and_then(|contract| contract.credit.as_deref())
+            && !credits.contains(&credit)
+        {
+            credits.push(credit);
+        }
+    }
+    (!credits.is_empty()).then(|| credits.join(" · "))
+}
+
 /// The desktop as verbs see it: the system's own ways to open things.
 pub(crate) struct Desktop;
 
@@ -879,6 +935,29 @@ mod tests {
     fn keys_read_as_people_write_them() {
         assert_eq!(key_name("ctrl+shift+space"), "Ctrl+Shift+Space");
         assert_eq!(key_name("alt + F9"), "Alt+F9");
+    }
+
+    #[test]
+    fn an_answer_credits_each_source_it_used_once() {
+        let verbs = Verbs::builtin(Arc::new(Desktop)).unwrap();
+        let action = |verb: &str, done| Action {
+            verb: verb.into(),
+            input: "{}".into(),
+            report: String::new(),
+            done,
+        };
+        let used = [
+            action("weather", true),
+            action("open-link", true),
+            action("weather", true),
+        ];
+        let credit = |actions: &[Action]| credit(Some(&verbs), actions);
+        assert_eq!(
+            credit(&used).as_deref(),
+            Some("Weather data by Open-Meteo.com, places from GeoNames (CC BY 4.0)")
+        );
+        assert_eq!(credit(&[action("weather", false)]), None);
+        assert_eq!(credit(&[action("open-app", true)]), None);
     }
 
     #[test]

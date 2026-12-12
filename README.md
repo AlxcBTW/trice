@@ -4,7 +4,7 @@
 
 Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
 
-> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, and opens websites and apps. Trice is a working name.
+> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, opens websites and apps, and looks up the weather. Trice is a working name.
 
 ## Principles
 
@@ -20,7 +20,7 @@ Open-source personal AI for Mac and Windows. Hold a key, say what you want, and 
 | `crates/core` | Domain rules shared by every shell and verb host: episodes, the log, action classes |
 | `crates/voice` | Microphone capture during a gesture and on-device speech recognition |
 | `crates/desktop` | What the operating system must do for Trice: which app has focus, a surface that never steals it, opening links and apps |
-| `crates/verbs` | Runs verbs, WebAssembly components that reach the desktop only through the permissions they declare, and the verbs Trice ships with |
+| `crates/verbs` | Runs verbs, WebAssembly components that reach the desktop and the web only through the permissions they declare, and the verbs Trice ships with |
 | `crates/app` | The desktop app: the gesture loop, the Island, answers and the command line |
 | `CONTEXT.md` | The project's vocabulary |
 | `docs/adr` | Decisions that are hard to reverse, and why we made them |
@@ -37,7 +37,7 @@ The first start sets Trice up: it downloads the speech model (670 MB), listens t
 
 - **Dictate:** hold Ctrl+Shift+Space, speak, and let go. The text is typed where your cursor is.
 - **Ask:** tap Ctrl+Shift+Space. Type a question, or hold the key and say it. Press Enter to insert the answer into the app you came from, or Esc to close.
-- **Act:** ask for something to happen, such as "open Spotify" or "open the Rust docs". The model runs a verb, and the Island says what was done.
+- **Act:** ask for something to happen, such as "open Spotify" or "open the Rust docs". The model runs a verb, and the Island says what was done. Ask "will it rain in Hamburg tomorrow?" and a verb looks it up, so the answer stays in the panel with its source below.
 - **Teach:** correct what Trice typed, as you would anyway. Once you have corrected the same words the same way in two dictations, Trice writes them your way, in that app or everywhere. `trice report` lists what it learned.
 
 Answers need a model. Onboarding asks for a Claude API key and keeps it in the system keychain; Trice then asks Claude Opus 5.5. `trice config` shows every setting, and `trice config set NAME [VALUE]` changes one:
@@ -86,3 +86,5 @@ CI also runs the gestures on a Windows desktop: dictation into Notepad with an e
 ## License
 
 Apache-2.0. The license choice is still a proposal; see [ADR 0004](docs/adr/0004-apache-2-license.md).
+
+The `weather` verb uses [Open-Meteo](https://open-meteo.com/) weather data and [GeoNames](https://www.geonames.org/) places under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Open-Meteo's free API is for non-commercial use.

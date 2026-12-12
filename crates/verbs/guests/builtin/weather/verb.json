@@ -1,0 +1,17 @@
+{
+  "name": "weather",
+  "does": "Looks up the weather now and the forecast for the coming days at a place. Use it when the user asks about the weather, temperature, rain, snow or wind somewhere. If they name no place and the context does not say which, ask them.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "place": { "type": "string", "description": "A city or place, in English where it has an English name, with its country if the name is ambiguous: \"Paris, France\"" },
+      "days": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Days of forecast, today included; 3 if left out" }
+    },
+    "required": ["place"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["fetch"],
+  "hosts": ["geocoding-api.open-meteo.com", "api.open-meteo.com"],
+  "credit": "Weather data by Open-Meteo.com, places from GeoNames (CC BY 4.0)"
+}

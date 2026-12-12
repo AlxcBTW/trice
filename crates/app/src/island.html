@@ -78,6 +78,8 @@
   .answer:empty { display: none; }
   .answer .bars { color: var(--ink-2); height: 14px; margin: 4px 0; }
   .answer .bars .bar { height: 14px; }
+  /* Where the data in an answer came from: part of the answer, so on its edge and close under it. */
+  .credit { margin: 2px 0 0; padding: 0 12px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
   .problem-text { display: flex; gap: 10px; align-items: flex-start; }
   .problem-text svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--problem); }
   .problem-text p { margin: 0; }
@@ -118,6 +120,7 @@
       <span class="bars" id="ask-bars" hidden></span>
     </div>
     <div class="answer" id="answer"></div>
+    <p class="credit" id="credit" hidden></p>
     <footer class="actions">
       <span class="hint"><kbd>Esc</kbd> to close</span>
       <button id="insert" hidden>Insert <kbd>↵</kbd></button>
@@ -255,6 +258,8 @@ const island = {
       case "answer":
         this.panel();
         this.setAnswer(document.createTextNode(state.text));
+        $("credit").textContent = state.credit || "";
+        $("credit").hidden = !state.credit;
         $("panel").classList.add("answered");
         $("answer").setAttribute("aria-busy", String(!state.done));
         this.busy = !state.done;
@@ -314,6 +319,7 @@ const island = {
   setAnswer(node) {
     $("answer").replaceChildren(...(node ? [node] : []));
     $("answer").removeAttribute("aria-busy");
+    $("credit").hidden = true;
     $("panel").classList.remove("answered");
     this.ready = false;
     this.busy = false;

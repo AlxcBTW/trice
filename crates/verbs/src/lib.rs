@@ -1,10 +1,12 @@
 //! Runs verbs: WebAssembly components that reach the desktop only through
-//! the functions their contract permits (ADR 0010).
+//! the functions their contract permits (ADR 0010), and the web only on
+//! the hosts it names (ADR 0011).
 //!
 //! Each run gets a fresh instance with a budget of work and memory, so a
 //! verb keeps nothing between runs and cannot hang or exhaust the machine.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use serde::Deserialize;
 use trice_core::ActionClass;
@@ -31,8 +33,14 @@ const TABLE: usize = 10_000;
 /// runaway one must not open a hundred tabs.
 const REQUESTS: u32 = 5;
 
-/// What verbs may ask of the desktop. Trice passes the real desktop and
-/// tests a recording one.
+/// The most a fetched body may hold.
+const BODY: u64 = 1 << 20;
+
+/// How long one fetch may take, reading the body included.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// What verbs may ask of the machine they run on. Trice passes the real
+/// desktop and web, tests a recording stand-in.
 pub trait Desktop: Send + Sync {
     /// Opens `url`, already checked to be an http or https address, in the
     /// user's browser.
@@ -41,9 +49,54 @@ pub trait Desktop: Send + Sync {
     /// Opens the installed app the user knows as `name`, and returns the
     /// name it goes by.
     fn open_app(&self, name: &str) -> Result<String, String>;
+
+    /// Gets `url`, already checked to be https on a host the verb names,
+    /// and returns its body.
+    fn fetch(&self, url: &str) -> Result<String, String> {
+        fetch(url)
+    }
 }
 
-/// One thing a verb may ask of the desktop.
+/// Gets `url` from the web as verbs may: https only, no redirects, at
+/// most 1 MiB within 10 seconds. The error says what went wrong in words
+/// the model can pass on.
+pub fn fetch(url: &str) -> Result<String, String> {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    let agent = AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .https_only(true)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(Some(PATIENCE))
+            .build()
+            .into()
+    });
+    let host = https_host(url).unwrap_or_default();
+    let mut response = agent
+        .get(url)
+        .call()
+        .map_err(|e| format!("{host} could not be reached: {e}"))?;
+    let status = response.status();
+    if status.is_redirection() {
+        return Err(format!(
+            "{host} sent the request elsewhere ({status}); redirects are not followed."
+        ));
+    }
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(BODY)
+        .read_to_string()
+        .map_err(|e| format!("{host} sent something unreadable: {e}"))?;
+    if status.is_success() {
+        Ok(body)
+    } else {
+        let said: String = body.chars().take(200).collect();
+        Err(format!("{host} answered {status}: {said}"))
+    }
+}
+
+/// One thing a verb may ask of Trice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
@@ -51,6 +104,8 @@ pub enum Permission {
     OpenLink,
     /// Open an installed app.
     OpenApp,
+    /// Get a page from one of the hosts the contract names.
+    Fetch,
 }
 
 impl Permission {
@@ -58,6 +113,16 @@ impl Permission {
         match self {
             Self::OpenLink => "open links",
             Self::OpenApp => "open apps",
+            Self::Fetch => "fetch from the web",
+        }
+    }
+
+    /// Whether using it changes what the user sees, rather than only
+    /// finding something out.
+    fn acts(self) -> bool {
+        match self {
+            Self::OpenLink | Self::OpenApp => true,
+            Self::Fetch => false,
         }
     }
 }
@@ -74,8 +139,41 @@ pub struct Contract {
     pub input: serde_json::Value,
     /// How far its effect reaches.
     pub class: ActionClass,
-    /// What it may ask of the desktop.
+    /// What it may ask of Trice.
     pub permissions: Vec<Permission>,
+    /// The only hosts it may fetch from, with the `fetch` permission.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// Who the data it finds comes from, shown wherever it is shown, as
+    /// the data's licence asks.
+    #[serde(default)]
+    pub credit: Option<String>,
+}
+
+impl Contract {
+    /// Whether running it changes what the user sees, such as opening a
+    /// page, rather than only finding something out for the answer.
+    pub fn acts(&self) -> bool {
+        self.permissions.iter().any(|p| p.acts())
+    }
+
+    /// Why the contract cannot be run as written, if it cannot.
+    fn fault(&self) -> Option<String> {
+        let name = &self.name;
+        if !valid_name(name) {
+            return Some(format!("{name:?} is not a verb name"));
+        }
+        let fetches = self.permissions.contains(&Permission::Fetch);
+        if fetches == self.hosts.is_empty() {
+            return Some(format!(
+                "verb {name} must name hosts exactly when it may fetch"
+            ));
+        }
+        self.hosts
+            .iter()
+            .find(|host| !valid_host(host) || host.to_ascii_lowercase() != **host)
+            .map(|host| format!("verb {name} names {host:?}, which is not a host"))
+    }
 }
 
 /// The verbs Trice can run.
@@ -94,6 +192,7 @@ struct Verb {
 struct Run {
     desktop: Arc<dyn Desktop>,
     permissions: Vec<Permission>,
+    hosts: Vec<String>,
     limits: StoreLimits,
     /// Requests made of the desktop so far.
     requests: u32,
@@ -115,10 +214,10 @@ impl Verbs {
         for (contract, wasm) in sources {
             let contract: Contract =
                 serde_json::from_str(contract).map_err(|e| format!("a verb contract: {e}"))?;
-            let name = &contract.name;
-            if !valid_name(name) {
-                return Err(format!("{name:?} is not a verb name"));
+            if let Some(fault) = contract.fault() {
+                return Err(fault);
             }
+            let name = &contract.name;
             if verbs.iter().any(|v| v.contract.name == *name) {
                 return Err(format!("two verbs are called {name}"));
             }
@@ -157,6 +256,7 @@ impl Verbs {
         let run = Run {
             desktop: Arc::clone(&self.desktop),
             permissions: verb.contract.permissions.clone(),
+            hosts: verb.contract.hosts.clone(),
             limits: StoreLimitsBuilder::new()
                 .memory_size(MEMORY)
                 .table_elements(TABLE)
@@ -204,6 +304,31 @@ fn web_address(url: &str) -> bool {
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// The host of `url` if it is an https address Trice lets verbs fetch:
+/// no user, password or port, which could make it mean another host.
+fn https_host(url: &str) -> Option<String> {
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let rest = url
+        .get(..8)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("https://"))
+        .map(|_| &url[8..])?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    valid_host(host).then(|| host.to_ascii_lowercase())
+}
+
+/// Whether `host` is a host name: dot-separated labels of letters, digits
+/// and hyphens.
+fn valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
+
 impl Run {
     fn may(&mut self, permission: Permission) -> Result<(), String> {
         if !self.permissions.contains(&permission) {
@@ -237,6 +362,18 @@ impl bindings::trice::verb::desktop::Host for Run {
     }
 }
 
+impl bindings::trice::verb::web::Host for Run {
+    fn fetch(&mut self, url: String) -> Result<String, String> {
+        self.may(Permission::Fetch)?;
+        let host = https_host(&url)
+            .ok_or_else(|| format!("{url} is not an https address that verbs may fetch."))?;
+        if !self.hosts.contains(&host) {
+            return Err(format!("This verb may not fetch from {host}."));
+        }
+        self.desktop.fetch(&url)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -244,29 +381,46 @@ mod tests {
 
     use super::*;
 
-    /// A desktop that writes down what it is asked and knows one app.
+    /// A desktop that writes down what it is asked, knows one app, and
+    /// serves `pages` from addresses starting with their first part.
     #[derive(Default)]
-    struct Recorder(Mutex<Vec<String>>);
+    struct Recorder {
+        asked: Mutex<Vec<String>>,
+        pages: Vec<(&'static str, &'static str)>,
+    }
 
     impl Recorder {
         fn asked(&self) -> Vec<String> {
-            self.0.lock().unwrap().clone()
+            self.asked.lock().unwrap().clone()
+        }
+
+        fn note(&self, what: String) {
+            self.asked.lock().unwrap().push(what);
         }
     }
 
     impl Desktop for Recorder {
         fn open_link(&self, url: &str) -> Result<(), String> {
-            self.0.lock().unwrap().push(format!("link {url}"));
+            self.note(format!("link {url}"));
             Ok(())
         }
 
         fn open_app(&self, name: &str) -> Result<String, String> {
-            self.0.lock().unwrap().push(format!("app {name}"));
+            self.note(format!("app {name}"));
             if name.eq_ignore_ascii_case("calculator") {
                 Ok("Calculator".into())
             } else {
                 Err(format!("No app called {name} is installed."))
             }
+        }
+
+        fn fetch(&self, url: &str) -> Result<String, String> {
+            self.note(format!("fetch {url}"));
+            self.pages
+                .iter()
+                .find(|(start, _)| url.starts_with(start))
+                .map(|(_, page)| (*page).to_owned())
+                .ok_or_else(|| format!("nothing at {url}"))
         }
     }
 
@@ -279,16 +433,159 @@ mod tests {
     fn the_builtin_verbs_load_with_their_contracts() {
         let (verbs, _) = builtin();
         let names: Vec<&str> = verbs.contracts().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["open-app", "open-link"]);
+        assert_eq!(names, ["open-app", "open-link", "weather"]);
         for contract in verbs.contracts() {
             assert_eq!(contract.class, ActionClass::Reversible);
             assert_eq!(contract.input["type"], "object");
             assert!(contract.does.contains("Use it when"));
         }
-        assert_eq!(
-            verbs.contract("open-link").unwrap().permissions,
-            [Permission::OpenLink]
+        let open_link = verbs.contract("open-link").unwrap();
+        assert_eq!(open_link.permissions, [Permission::OpenLink]);
+        assert!(open_link.acts() && open_link.credit.is_none());
+        let weather = verbs.contract("weather").unwrap();
+        assert!(!weather.acts());
+        assert!(
+            weather
+                .credit
+                .as_deref()
+                .unwrap()
+                .contains("Open-Meteo.com")
         );
+    }
+
+    const BERLIN: &str = r#"{"results":[{"id":2950159,"name":"Berlin","latitude":52.52437,"longitude":13.41053,"country_code":"DE","admin1":"Berlin","country":"Germany"}],"generationtime_ms":0.5}"#;
+
+    const FORECAST: &str = r#"{"latitude":52.52,"longitude":13.419998,"timezone":"Europe/Berlin",
+        "current_units":{"temperature_2m":"°C"},
+        "current":{"time":"2026-12-12T15:00","interval":900,"temperature_2m":4.3,"weather_code":3,"wind_speed_10m":12.4},
+        "daily":{"time":["2026-12-12","2026-12-13"],"weather_code":[61,71],
+            "temperature_2m_min":[1.6,-0.4],"temperature_2m_max":[6.2,2.0],
+            "precipitation_probability_max":[60,null]}}"#;
+
+    #[test]
+    fn the_weather_is_looked_up_where_the_place_is() {
+        let desktop = Arc::new(Recorder {
+            pages: vec![
+                (
+                    "https://geocoding-api.open-meteo.com/v1/search?name=Berlin%2C%20Germany&",
+                    BERLIN,
+                ),
+                (
+                    "https://api.open-meteo.com/v1/forecast?latitude=52.52437&longitude=13.41053&",
+                    FORECAST,
+                ),
+            ],
+            ..Recorder::default()
+        });
+        let verbs = Verbs::builtin(desktop.clone()).unwrap();
+        let said = verbs
+            .run("weather", r#"{"place":"Berlin, Germany","days":2}"#)
+            .unwrap();
+        assert_eq!(
+            said,
+            "Berlin, Germany at 2026-12-12 15:00: 4 °C, overcast, wind 12 km/h. \
+             2026-12-12: 2 to 6 °C, slight rain, 60% chance of precipitation. \
+             2026-12-13: 0 to 2 °C, slight snowfall."
+        );
+        assert!(desktop.asked()[1].ends_with("&timezone=auto&forecast_days=2"));
+
+        let nowhere = verbs.run("weather", r#"{"place":"Atlantis"}"#).unwrap_err();
+        assert!(
+            nowhere.starts_with("nothing at https://geocoding-api"),
+            "{nowhere}"
+        );
+    }
+
+    #[test]
+    fn a_place_that_is_not_found_is_said_so() {
+        let desktop = Arc::new(Recorder {
+            pages: vec![(
+                "https://geocoding-api.open-meteo.com/",
+                r#"{"generationtime_ms":0.3}"#,
+            )],
+            ..Recorder::default()
+        });
+        let verbs = Verbs::builtin(desktop).unwrap();
+        let said = verbs.run("weather", r#"{"place":"Atlantis"}"#).unwrap_err();
+        assert_eq!(
+            said,
+            "No place called Atlantis was found. Ask the user which place they mean."
+        );
+    }
+
+    #[test]
+    fn verbs_fetch_only_from_the_hosts_they_name() {
+        let desktop = Arc::new(Recorder {
+            pages: vec![("", "a page")],
+            ..Recorder::default()
+        });
+        let verbs = Verbs::load(desktop.clone(), &[PROBE]).unwrap();
+        let fetch = |url: &str| verbs.run("probe", &format!("{:?}", format!("fetch {url}")));
+
+        assert_eq!(fetch("https://example.com/a?b=c").unwrap(), "a page");
+        assert_eq!(fetch("HTTPS://Example.COM").unwrap(), "a page");
+        for url in [
+            "http://example.com/",
+            "https://example.com:8443/",
+            "https://user@example.com/",
+            "https://example.com@evil.example/",
+            "https://example.com.evil.example/",
+            "https://evil.example/?example.com",
+            "https://example.com\\@evil.example/",
+            "https://exa mple.com/",
+            "file:///C:/Windows/win.ini",
+        ] {
+            let refused = fetch(url).unwrap_err();
+            assert!(
+                refused.contains("not an https address") || refused.contains("may not fetch"),
+                "{url}: {refused}"
+            );
+        }
+        assert_eq!(
+            desktop.asked(),
+            [
+                "fetch https://example.com/a?b=c",
+                "fetch HTTPS://Example.COM"
+            ]
+        );
+    }
+
+    #[test]
+    fn contracts_name_hosts_exactly_when_they_fetch() {
+        let contract = |permissions: &str, hosts: &str| {
+            serde_json::from_str::<Contract>(&format!(
+                r#"{{"name":"v","does":"","input":{{}},"class":"reversible","permissions":{permissions},"hosts":{hosts}}}"#
+            ))
+            .unwrap()
+            .fault()
+        };
+        assert_eq!(contract(r#"["fetch"]"#, r#"["api.example.com"]"#), None);
+        assert!(contract(r#"["fetch"]"#, "[]").is_some());
+        assert!(contract(r#"["open-link"]"#, r#"["api.example.com"]"#).is_some());
+        assert!(contract(r#"["fetch"]"#, r#"["API.example.com"]"#).is_some());
+        assert!(contract(r#"["fetch"]"#, r#"["example.com:443"]"#).is_some());
+        assert!(contract(r#"["fetch"]"#, r#"["*.example.com"]"#).is_some());
+    }
+
+    /// Fetches the real weather once:
+    /// `cargo test -p trice-verbs -- --ignored --nocapture weather_from`.
+    #[test]
+    #[ignore = "reaches open-meteo.com"]
+    fn the_weather_from_open_meteo() {
+        struct Web;
+        impl Desktop for Web {
+            fn open_link(&self, _: &str) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn open_app(&self, _: &str) -> Result<String, String> {
+                Err("no".into())
+            }
+        }
+        let verbs = Verbs::builtin(Arc::new(Web)).unwrap();
+        let started = Instant::now();
+        let said = verbs.run("weather", r#"{"place":"Berlin"}"#).unwrap();
+        println!("{said} ({:?})", started.elapsed());
+        assert!(said.starts_with("Berlin, "), "{said}");
     }
 
     #[test]
