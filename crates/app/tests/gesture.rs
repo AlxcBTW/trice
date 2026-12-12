@@ -36,7 +36,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use serde_json::{Value, json};
 use trice_core::{Action, Episode, Log, Outcome, Reaction, Verdict};
-use trice_desktop::{Field, Focus};
+use trice_desktop::{Field, Focus, Selected};
 
 /// Words the sentence in the WAV file contains.
 const HEARD: &str = "weekly report";
@@ -223,6 +223,19 @@ fn the_selected_text_goes_along_with_the_question() {
         ("TRICE_MODEL", "stand-in"),
     ];
     let (trice, _lines) = trice(&wav, &model, &field);
+    // Notepad must offer the selection before the key, or a miss below
+    // would say nothing about Trice.
+    wait(Duration::from_secs(5), || {
+        (trice_desktop::selected() == Some(Selected::Text(SELECTED.into()))).then_some(())
+    })
+    .unwrap_or_else(|| {
+        panic!(
+            "Notepad never offered the selection; it offers {:?}, holds {:?}, and {} has the keyboard",
+            trice_desktop::selected(),
+            field.text(),
+            holder()
+        )
+    });
 
     // A tap opens the panel; the question is typed into it.
     press_hotkey(&mut keys, Duration::from_millis(60));
@@ -241,7 +254,11 @@ fn the_selected_text_goes_along_with_the_question() {
         request.contains(&format!(
             "<selected>\\n{SELECTED}\\n</selected>\\n\\n{ASKED}"
         )),
-        "the selection did not go along: {request}"
+        "the selection did not go along; Notepad now holds {:?}; the question went as: {}",
+        field.text(),
+        request
+            .rfind("\"content\":\"<context>")
+            .map_or(request.as_str(), |at| &request[at..])
     );
     keys.key(Key::Escape, Direction::Click).unwrap();
     drop((trice, notepad));
