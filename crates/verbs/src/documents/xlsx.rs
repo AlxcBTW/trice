@@ -84,6 +84,17 @@ pub(crate) fn empty(sheet: &str) -> Result<Vec<u8>, String> {
     Ok(out.finish().map_err(zipped)?.into_inner())
 }
 
+/// A zip of these parts, in this order, compressed.
+pub(crate) fn pack(parts: &[(&str, String)]) -> Result<Vec<u8>, String> {
+    let mut out = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, text) in parts {
+        out.start_file(*name, options).map_err(zipped)?;
+        out.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    Ok(out.finish().map_err(zipped)?.into_inner())
+}
+
 fn zipped(e: zip::result::ZipError) -> String {
     format!("the workbook could not be packed: {e}")
 }

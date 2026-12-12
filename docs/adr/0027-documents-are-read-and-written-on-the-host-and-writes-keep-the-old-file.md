@@ -30,6 +30,10 @@ Text is always written as text, never as a formula, and a formula cell is never 
 - **encoding_rs**, already in the tree, for CSV files saved as Windows-1252.
 - Not used: **umya-spreadsheet** and **rust_xlsxwriter**. The first rebuilds the workbook from its own model and loses what it does not model; the second cannot edit. Instead the sheet's XML is changed where the edit is, with a small XML reader of our own (no entity expansion), and every other part of the zip is copied without being opened. That is how "the rest of the workbook survives" is true for charts, macros and tables too. What it cannot do: tables do not grow with appended rows, and a sheet with prefixed element names is refused.
 
+## Writing documents
+
+`write-document` writes a `.txt`, `.md` or `.docx` file in the user's own folders, under the same path policy, the same permission (`edit-document`), the same class and the same taint rule as `edit-spreadsheet`, and with the same undo: the host keeps the old bytes, or removes a file it made, only while the file is as the write left it. A file that is there is written over only with `replace`, and only where the old bytes are kept; where they are too large the user is asked (ADR 0013), through the same function as for spreadsheets. Text and Markdown go in as they are. A Word file is made from simple Markdown, one paragraph a line: headings to level 3, bullets, numbered lists that each restart at 1, and tables with a bold header row. It is written by hand (zip and XML, no new crate) and read back with the reader of `read-document` before anything is written, so a file that does not read back as asked is never written. No inline formatting, images or page layout: a brief, a summary or a report, not a typeset document.
+
 ## Considered options
 
 - **One verb for reading and writing.** The reads need no undo and run under look-only autonomy; the writes do not. Two contracts say that exactly.

@@ -1,0 +1,16 @@
+{
+  "name": "write-document",
+  "does": "Writes a document file in the user's own folders: plain text (.txt), Markdown (.md) or a Word document (.docx). For .txt and .md the text is written as it is. For .docx the text is read as simple Markdown, one paragraph per line: # Heading, ## Subheading, ### Third level; - bullet or * bullet; 1. numbered item; and lines that start with | are a table, the first row its header, as in | Name | Date |. Everything else is a paragraph. Say where the file goes, such as Documents/Brief Anna.docx; the folder must exist. A file that is there is not touched unless replace is true; then what it held is kept so the user can undo it right after. The file is read back before it is written. Use it to put a brief, a summary or a report in front of the user; to change a spreadsheet use edit-spreadsheet.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "path": { "type": "string", "description": "The file, such as Documents/Brief Anna.docx" },
+      "text": { "type": "string", "description": "The content: plain text, or Markdown as described for a .docx" },
+      "replace": { "type": "boolean", "description": "Write over a file that is there; its old content is kept for undo" }
+    },
+    "required": ["path", "text"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["edit-document"]
+}

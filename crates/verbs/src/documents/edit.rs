@@ -490,6 +490,43 @@ fn said(name: &str, sheet: Option<&str>, created: bool, replaced: bool, done: &D
     format!("{verb} {name}{sheet}: {}.", parts.join(", "))
 }
 
+/// What the file at `path` holds, to put it back: nothing if it is not
+/// there. Where `starting_over` and the old file is too large to keep or
+/// cannot be read, starting over cannot be undone, so the user decides
+/// (ADR 0013); a no leaves everything as it was.
+pub(crate) fn keep_old(
+    path: &std::path::Path,
+    name: &str,
+    starting_over: bool,
+    ask: &Ask,
+    keep: u64,
+) -> Result<Option<Vec<u8>>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    match files::read(path, keep.min(MOST_BYTES)) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(why) if starting_over => {
+            let consent = Consent {
+                question: format!("Replace {name}?"),
+                consequence: format!(
+                    "Trice cannot keep a copy of what is in it ({why}), so this cannot be undone."
+                ),
+                act: "Replace file".into(),
+                class: ActionClass::Irreversible,
+                exact: None,
+            };
+            match ask(&consent) {
+                true => Ok(None),
+                false => Err(format!(
+                    "The user chose not to replace {name}, so nothing was changed."
+                )),
+            }
+        }
+        Err(why) => Err(why),
+    }
+}
+
 /// Does what `input`, JSON, asks of a spreadsheet, with `ask` for the one
 /// case that cannot be undone, and returns what was said and the means to
 /// put the file back.
@@ -522,33 +559,7 @@ pub(crate) fn run(
     if !request.new && request.replace {
         return Err("replace goes with new: it starts the file over.".into());
     }
-    // What the file held, to put it back.
-    let before = match exists {
-        false => None,
-        true => match files::read(&path, keep.min(MOST_BYTES)) {
-            Ok(bytes) => Some(bytes),
-            Err(why) if request.new => {
-                // Starting a file over that Trice cannot keep a copy of
-                // cannot be undone, so the user decides (ADR 0013).
-                let consent = Consent {
-                    question: format!("Replace {name}?"),
-                    consequence: format!(
-                        "Trice cannot keep a copy of what is in it ({why}), so this cannot be undone."
-                    ),
-                    act: "Replace file".into(),
-                    class: ActionClass::Irreversible,
-                    exact: None,
-                };
-                if !ask(&consent) {
-                    return Err(format!(
-                        "The user chose not to replace {name}, so nothing was changed."
-                    ));
-                }
-                None
-            }
-            Err(why) => return Err(why),
-        },
-    };
+    let before = keep_old(&path, &name, request.new, ask, keep)?;
     let replaced = request.new && exists;
     let (bytes, done, sheet) = match extension.as_str() {
         "csv" => {

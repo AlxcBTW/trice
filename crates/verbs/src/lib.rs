@@ -697,7 +697,8 @@ pub enum Permission {
     /// Read documents and spreadsheets in the user's files. What they say
     /// is from outside Trice.
     ReadDocument,
-    /// Make and change spreadsheets, keeping what they held to put back.
+    /// Make and change spreadsheets and write documents, keeping what
+    /// they held to put back.
     EditDocument,
 }
 
@@ -729,7 +730,7 @@ impl Permission {
             Self::See => "take pictures of the windows of your apps",
             Self::ClickAt => "click in pictures of your apps",
             Self::ReadDocument => "read documents and spreadsheets in your files",
-            Self::EditDocument => "make and change spreadsheets in your files",
+            Self::EditDocument => "make and change spreadsheets and documents in your files",
         }
     }
 
@@ -1703,6 +1704,17 @@ impl bindings::trice::verb::desktop::Host for Run {
         Ok(said)
     }
 
+    fn write_document(&mut self, request: String) -> Result<String, String> {
+        self.may(Permission::EditDocument)?;
+        let folders = documents::files::Folders::of(&*self.desktop)?;
+        let (said, kept) =
+            documents::write::run(&folders, &request, &self.ask, documents::files::MOST_BYTES)?;
+        if let Some(kept) = kept {
+            self.changes.push(Change::File(kept));
+        }
+        Ok(said)
+    }
+
     fn run_command(&mut self, command: String) -> Result<String, String> {
         self.may(Permission::Command)?;
         let shell = self
@@ -2332,7 +2344,8 @@ mod tests {
                 "type-into",
                 "volume",
                 "weather",
-                "write"
+                "write",
+                "write-document"
             ]
         );
         for contract in verbs.contracts() {
@@ -3079,7 +3092,10 @@ mod tests {
         let edit = verbs.contract("edit-spreadsheet").unwrap();
         assert!(edit.acts() && edit.reads_outside() && edit.confirms_itself());
         assert_eq!(edit.class, ActionClass::Reversible);
-        for verb in [read, edit] {
+        let write = verbs.contract("write-document").unwrap();
+        assert!(write.acts() && write.reads_outside() && write.confirms_itself());
+        assert_eq!(write.class, ActionClass::Reversible);
+        for verb in [read, edit, write] {
             assert!(verb.does.contains("Use it "));
         }
 
