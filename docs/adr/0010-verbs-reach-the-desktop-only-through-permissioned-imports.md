@@ -6,7 +6,7 @@ A verb is built against one WIT world, `trice:verb/verb` (`crates/verbs/wit/verb
 
 The contract sits beside the component as JSON. It holds the verb's name, when to use it (the text the model sees), its input as JSON Schema, its action class and its permissions. Inverses and replay cases join the contract with the first verb that needs them.
 
-Trice decides whether a verb may run, not the model: a call passes the gate of its action class (`trice_core::gate`) before it runs. Opening a link or an app only shows something to the user, so it counts as Reversible without an inverse verb: the user closes what was opened.
+Trice decides whether a verb may run, not the model: a call passes the gate of its action class (`trice_core::gate`) before it runs. Opening a link or an app only shows something to the user, so it counts as Reversible without an inverse verb: the user closes what was opened. Writing a mail opens a draft that the user sends or discards, so it is Reversible too. Trice builds the `mailto:` address itself from plain addresses, a subject and a text it encodes, so a verb cannot add a recipient, a copy or an attachment the user does not see.
 
 The verbs that ship with Trice live in `crates/verbs/guests/builtin`; `crates/verbs/build.rs` compiles them from source for the `wasm32-wasip2` target whenever they change. We chose this over checking in built components, which nobody could check against their source.
 

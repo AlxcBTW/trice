@@ -39,6 +39,9 @@ const BODY: u64 = 1 << 20;
 /// How long one fetch may take, reading the body included.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The longest `mailto:` address mail apps reliably take in full.
+const MAILTO: usize = 2000;
+
 /// What verbs may ask of the machine they run on. Trice passes the real
 /// desktop and web, tests a recording stand-in.
 pub trait Desktop: Send + Sync {
@@ -49,6 +52,10 @@ pub trait Desktop: Send + Sync {
     /// Opens the installed app the user knows as `name`, and returns the
     /// name it goes by.
     fn open_app(&self, name: &str) -> Result<String, String>;
+
+    /// Opens a draft in the user's mail app from `mailto`, a `mailto:`
+    /// address Trice built from checked parts.
+    fn compose_mail(&self, mailto: &str) -> Result<(), String>;
 
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
@@ -104,6 +111,8 @@ pub enum Permission {
     OpenLink,
     /// Open an installed app.
     OpenApp,
+    /// Open a mail draft in the mail app.
+    ComposeMail,
     /// Get a page from one of the hosts the contract names.
     Fetch,
 }
@@ -113,6 +122,7 @@ impl Permission {
         match self {
             Self::OpenLink => "open links",
             Self::OpenApp => "open apps",
+            Self::ComposeMail => "write mail",
             Self::Fetch => "fetch from the web",
         }
     }
@@ -121,7 +131,7 @@ impl Permission {
     /// finding something out.
     fn acts(self) -> bool {
         match self {
-            Self::OpenLink | Self::OpenApp => true,
+            Self::OpenLink | Self::OpenApp | Self::ComposeMail => true,
             Self::Fetch => false,
         }
     }
@@ -304,6 +314,58 @@ fn web_address(url: &str) -> bool {
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// The `mailto:` address of a draft to `to`, or why there is none. The
+/// parts are percent-encoded, so none can add a field of its own.
+fn mailto(to: &[String], subject: &str, body: &str) -> Result<String, String> {
+    if let Some(wrong) = to.iter().find(|address| !mail_address(address)) {
+        return Err(format!("{wrong} is not a mail address."));
+    }
+    let body = body.replace("\r\n", "\n").replace('\n', "\r\n");
+    let fields: Vec<String> = [("subject", subject), ("body", body.as_str())]
+        .into_iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(name, value)| format!("{name}={}", percent_encode(value)))
+        .collect();
+    let mut mailto = format!("mailto:{}", to.join(","));
+    if !fields.is_empty() {
+        mailto = format!("{mailto}?{}", fields.join("&"));
+    }
+    if mailto.len() > MAILTO {
+        return Err(format!(
+            "The mail is too long to hand to the mail app: shorten it by about {} \
+             characters, or write the rest in the mail app.",
+            (mailto.len() - MAILTO).div_ceil(3)
+        ));
+    }
+    Ok(mailto)
+}
+
+/// Whether `address` is a plain mail address: a local part of letters,
+/// digits and `._+-`, then a host with at least one dot.
+fn mail_address(address: &str) -> bool {
+    address.split_once('@').is_some_and(|(local, host)| {
+        (1..=64).contains(&local.len())
+            && local
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+            && host.contains('.')
+            && valid_host(host)
+    })
+}
+
+/// `text` with everything but letters, digits and `-._~` percent-encoded,
+/// byte by byte.
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 /// The host of `url` if it is an https address Trice lets verbs fetch:
 /// no user, password or port, which could make it mean another host.
 fn https_host(url: &str) -> Option<String> {
@@ -360,6 +422,17 @@ impl bindings::trice::verb::desktop::Host for Run {
         self.may(Permission::OpenApp)?;
         self.desktop.open_app(&name)
     }
+
+    fn compose_mail(
+        &mut self,
+        to: Vec<String>,
+        subject: String,
+        body: String,
+    ) -> Result<(), String> {
+        self.may(Permission::ComposeMail)?;
+        let mailto = mailto(&to, &subject, &body)?;
+        self.desktop.compose_mail(&mailto)
+    }
 }
 
 impl bindings::trice::verb::web::Host for Run {
@@ -414,6 +487,11 @@ mod tests {
             }
         }
 
+        fn compose_mail(&self, mailto: &str) -> Result<(), String> {
+            self.note(format!("mail {mailto}"));
+            Ok(())
+        }
+
         fn fetch(&self, url: &str) -> Result<String, String> {
             self.note(format!("fetch {url}"));
             self.pages
@@ -433,7 +511,7 @@ mod tests {
     fn the_builtin_verbs_load_with_their_contracts() {
         let (verbs, _) = builtin();
         let names: Vec<&str> = verbs.contracts().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["open-app", "open-link", "weather"]);
+        assert_eq!(names, ["compose-mail", "open-app", "open-link", "weather"]);
         for contract in verbs.contracts() {
             assert_eq!(contract.class, ActionClass::Reversible);
             assert_eq!(contract.input["type"], "object");
@@ -580,6 +658,9 @@ mod tests {
             fn open_app(&self, _: &str) -> Result<String, String> {
                 Err("no".into())
             }
+            fn compose_mail(&self, _: &str) -> Result<(), String> {
+                Err("no".into())
+            }
         }
         let verbs = Verbs::builtin(Arc::new(Web)).unwrap();
         let started = Instant::now();
@@ -626,6 +707,52 @@ mod tests {
             "No app called Nope is installed."
         );
         assert_eq!(desktop.asked(), ["app calculator", "app Nope"]);
+    }
+
+    #[test]
+    fn a_mail_opens_as_a_draft_for_the_user_to_send() {
+        let (verbs, desktop) = builtin();
+        let input = serde_json::json!({
+            "to": ["anna@example.com", "bo.lin+work@mail.example.org"],
+            "subject": "Lunch?",
+            "body": "Hi Anna,\nsee you at 1 & bring Bo?\n– Kai",
+        });
+        let said = verbs.run("compose-mail", &input.to_string()).unwrap();
+        assert_eq!(
+            said,
+            "Opened a draft to anna@example.com and bo.lin+work@mail.example.org in the mail \
+             app, for the user to check and send."
+        );
+        assert_eq!(
+            desktop.asked(),
+            [
+                "mail mailto:anna@example.com,bo.lin+work@mail.example.org?subject=Lunch%3F\
+              &body=Hi%20Anna%2C%0D%0Asee%20you%20at%201%20%26%20bring%20Bo%3F%0D%0A%E2%80%93%20Kai"
+            ]
+        );
+        let said = verbs.run("compose-mail", r#"{"body":"Notes"}"#).unwrap();
+        assert!(said.starts_with("Opened a draft in the mail app"), "{said}");
+    }
+
+    #[test]
+    fn a_mail_cannot_smuggle_in_fields_or_run_too_long() {
+        let (verbs, desktop) = builtin();
+        for to in [
+            "anna@example.com?cc=eve@example.com",
+            "anna@example.com&body=x",
+            "Anna <anna@example.com>",
+            "anna@localhost",
+            "anna",
+            "",
+        ] {
+            let input = serde_json::json!({ "to": [to], "body": "Hi" }).to_string();
+            let refused = verbs.run("compose-mail", &input).unwrap_err();
+            assert_eq!(refused, format!("{to} is not a mail address."));
+        }
+        let long = serde_json::json!({ "body": "word ".repeat(500) }).to_string();
+        let refused = verbs.run("compose-mail", &long).unwrap_err();
+        assert!(refused.starts_with("The mail is too long"), "{refused}");
+        assert!(desktop.asked().is_empty());
     }
 
     #[test]

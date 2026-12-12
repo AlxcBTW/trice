@@ -9,6 +9,10 @@ interface desktop {
     /// Opens an installed app by the name the user knows it by, and returns
     /// the name the app goes by, which can be longer.
     open-app: func(name: string) -> result<string, string>;
+
+    /// Opens a draft in the user's mail app, for the user to check and
+    /// send. Recipients are plain addresses; any of the parts may be empty.
+    compose-mail: func(to: list<string>, subject: string, body: string) -> result<_, string>;
 }
 
 /// What a verb may ask of the web. Each function needs the permission of

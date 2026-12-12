@@ -146,6 +146,15 @@ pub fn open_link(url: &str) -> Result<(), String> {
     platform::open_link(url)
 }
 
+/// Opens a draft in the user's mail app from `mailto`, a `mailto:` address
+/// whose parts the caller has encoded.
+pub fn compose_mail(mailto: &str) -> Result<(), String> {
+    if !mailto.starts_with("mailto:") {
+        return Err(format!("{mailto} is not a mailto: address."));
+    }
+    platform::open_link(mailto).map_err(|e| format!("No mail app took the draft: {e}"))
+}
+
 /// Opens the installed app the user means by `name` and returns the name
 /// it goes by, which can be longer: "chrome" opens "Google Chrome".
 pub fn open_app(name: &str) -> Result<String, String> {

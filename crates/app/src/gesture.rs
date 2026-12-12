@@ -913,6 +913,10 @@ impl trice_verbs::Desktop for Desktop {
     fn open_app(&self, name: &str) -> std::result::Result<String, String> {
         trice_desktop::open_app(name)
     }
+
+    fn compose_mail(&self, mailto: &str) -> std::result::Result<(), String> {
+        trice_desktop::compose_mail(mailto)
+    }
 }
 
 fn millis(d: Duration) -> u64 {

@@ -923,6 +923,10 @@ mod tests {
         fn open_app(&self, name: &str) -> Result<String, String> {
             Err(format!("No app called {name} is installed."))
         }
+
+        fn compose_mail(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
     }
 
     fn verbs() -> Verbs {
@@ -933,8 +937,9 @@ mod tests {
     fn verbs_become_tools_in_each_format() {
         let verbs = verbs();
         let claude = Provider::from_vars(vars(&[("ANTHROPIC_API_KEY", "k")])).unwrap();
-        let tool = &claude.tools(&verbs)[1];
-        assert_eq!(tool["name"], "open-link");
+        let tools = claude.tools(&verbs);
+        let tool = tools.iter().find(|t| t["name"] == "open-link").unwrap();
+        assert_eq!(tools.len(), verbs.contracts().count());
         assert_eq!(tool["input_schema"]["required"], json!(["url"]));
         assert_eq!(tool["eager_input_streaming"], true);
         let local = Provider::from_vars(vars(&[
@@ -942,8 +947,11 @@ mod tests {
             ("TRICE_MODEL", "m"),
         ]))
         .unwrap();
-        let tool = &local.tools(&verbs)[1];
-        assert_eq!(tool["function"]["name"], "open-link");
+        let tools = local.tools(&verbs);
+        let tool = tools
+            .iter()
+            .find(|t| t["function"]["name"] == "open-link")
+            .unwrap();
         assert_eq!(tool["function"]["parameters"]["required"], json!(["url"]));
     }
 
@@ -1047,7 +1055,7 @@ mod tests {
         assert!(reply.actions[0].done);
 
         let first: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
-        assert_eq!(first["tools"].as_array().unwrap().len(), 3);
+        assert_eq!(first["tools"].as_array().unwrap().len(), 4);
         let second: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
         let messages = second["messages"].as_array().unwrap();
         assert_eq!(messages[2]["tool_calls"][0]["id"], "call_1");

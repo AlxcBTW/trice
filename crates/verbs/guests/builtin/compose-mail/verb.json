@@ -1,0 +1,15 @@
+{
+  "name": "compose-mail",
+  "does": "Writes a mail as a draft in the user's mail app, with recipients, subject and text filled in, for the user to check and send. Use it when the user asks to write, draft or send an email. Put in only addresses the user gave or the context shows; otherwise leave the recipients out, and the user adds them.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "to": { "type": "array", "items": { "type": "string" }, "description": "Plain mail addresses, such as anna@example.com" },
+      "subject": { "type": "string" },
+      "body": { "type": "string", "description": "The text of the mail, in plain text, with line breaks as \\n" }
+    },
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["compose-mail"]
+}
