@@ -64,7 +64,7 @@ Transcription time on an AMD Ryzen AI 9 365 laptop CPU, with the model loaded:
 
 End to end, the 4.6 s recording was typed into a text field 231 ms after the key came up.
 
-In the background, once the model has loaded (about 3 s after start), Trice uses no measurable CPU and its webview 0.4 % of one core. They hold about 840 MB of their own memory: 700 MB is the speech model, which stays loaded so the first word is never late, and 140 MB the webview. A dictation needs working memory on top that grows with its length, about 2.4 GB for two minutes of speech, and gives it back when it is done. Learning conventions from 5 000 episodes takes 16 ms, and judging what the user did with inserted text in a 40 000-word document takes at most 71 ms, off the gesture's path.
+In the background, once the model has loaded (about 3 s after start), Trice uses no measurable CPU and its webview 0.4 % of one core. They hold about 840 MB of their own memory: 700 MB is the speech model, which stays loaded so the first word is never late, and 140 MB the webview. A dictation needs at most about 600 MB of working memory on top, however long it runs, and gives it back when it is done: speech over 30 s is recognised in pieces, so five minutes take 8 s. Learning conventions from 5 000 episodes takes 16 ms, and judging what the user did with inserted text in a 40 000-word document takes at most 71 ms, off the gesture's path.
 
 ## Develop
 

@@ -16,6 +16,7 @@ use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{RunOptions, Session, SessionOutputs};
 use ort::value::{PrimitiveTensorElementType, TensorRef};
 
+use crate::audio::rms;
 use crate::{Audio, VoiceError};
 
 /// The speech model: Parakeet TDT 0.6B v3, int8, which covers 25 European
@@ -39,6 +40,18 @@ const LEAD_IN: usize = 4_000;
 
 /// The most word pieces the decoder may name for one frame before moving on.
 const MAX_PIECES_PER_FRAME: usize = 10;
+
+/// The longest speech the encoder takes at once, 30 s. Its working memory
+/// grows with the square of the length (2.4 GB for two minutes), so longer
+/// speech is recognised in pieces.
+const LONGEST_PIECE: usize = 30 * 16_000;
+
+/// Where a piece may end: within its last 5 s, at the quietest moment, so
+/// a cut falls between words.
+const CUT_WINDOW: usize = 5 * 16_000;
+
+/// The span whose loudness places a cut, 100 ms.
+const QUIET_SPAN: usize = 1_600;
 
 /// Makes sure the complete model is in `folder`, downloading what is missing.
 ///
@@ -140,12 +153,27 @@ impl Transcriber {
     }
 
     /// Returns what was said in `audio`, or an empty string if nothing was.
+    /// Speech longer than 30 s is recognised piece by piece, which also
+    /// keeps the time it takes growing in step with its length.
     pub fn transcribe(&mut self, audio: &Audio) -> Result<String, VoiceError> {
-        if audio.samples().is_empty() {
+        let mut text = String::new();
+        for piece in pieces(audio.samples()) {
+            let words = self.recognise(piece)?;
+            if !text.is_empty() && !words.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&words);
+        }
+        Ok(text)
+    }
+
+    /// What was said in `samples`, at most 30 s of them.
+    fn recognise(&mut self, samples: &[f32]) -> Result<String, VoiceError> {
+        if samples.is_empty() {
             return Ok(String::new());
         }
         let mut wave = vec![0.0; LEAD_IN];
-        wave.extend_from_slice(audio.samples());
+        wave.extend_from_slice(samples);
         let frames = self.encode(&wave)?;
         let ids = self.decode(&frames)?;
         Ok(detokenize(
@@ -261,7 +289,9 @@ impl Frames {
 ///
 /// `joint(frame, last_piece)` names the next piece and how many frames to
 /// move ahead. A blank always moves at least one frame, and a frame never
-/// yields more than `MAX_PIECES_PER_FRAME` pieces, so decoding ends.
+/// yields more than `MAX_PIECES_PER_FRAME` pieces, so decoding ends. A
+/// frame that reaches that many is caught in a loop, as on speech cut off
+/// mid-word ("the F the F the"), and its pieces are dropped.
 fn greedy_decode(
     frames: usize,
     blank: i32,
@@ -275,6 +305,9 @@ fn greedy_decode(
         if piece != blank {
             pieces.push(piece);
             emitted += 1;
+        }
+        if emitted == MAX_PIECES_PER_FRAME {
+            pieces.truncate(pieces.len() - emitted);
         }
         if skip > 0 {
             t += skip;
@@ -381,9 +414,49 @@ fn download(e: impl std::fmt::Display) -> VoiceError {
     VoiceError::Download(e.to_string())
 }
 
+/// Splits `samples` into pieces of at most 30 s, each cut at the quietest
+/// moment of the 5 s before the limit.
+fn pieces(samples: &[f32]) -> Vec<&[f32]> {
+    let mut pieces = Vec::new();
+    let mut rest = samples;
+    while rest.len() > LONGEST_PIECE {
+        let window = LONGEST_PIECE - CUT_WINDOW..LONGEST_PIECE;
+        let quietest = rest[window.clone()]
+            .chunks(QUIET_SPAN)
+            .enumerate()
+            .min_by(|(_, a), (_, b)| rms(a).total_cmp(&rms(b)))
+            .map_or(0, |(span, _)| span * QUIET_SPAN + QUIET_SPAN / 2);
+        let (piece, after) = rest.split_at(window.start + quietest);
+        pieces.push(piece);
+        rest = after;
+    }
+    pieces.push(rest);
+    pieces
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_speech_is_one_piece() {
+        let speech = vec![0.1; LONGEST_PIECE];
+        assert_eq!(pieces(&speech), [&speech[..]]);
+        assert_eq!(pieces(&[]), [&[] as &[f32]]);
+    }
+
+    #[test]
+    fn long_speech_is_cut_where_it_is_quiet() {
+        // 70 s of sound with a pause at 27 s.
+        let pause = 27 * 16_000;
+        let mut speech = vec![0.1; 70 * 16_000];
+        speech[pause..pause + 4_000].fill(0.0);
+        let cut = pieces(&speech);
+        assert_eq!(cut.len(), 3);
+        assert!((pause..pause + 4_000).contains(&cut[0].len()));
+        assert!(cut.iter().all(|piece| piece.len() <= LONGEST_PIECE));
+        assert_eq!(cut.concat(), speech);
+    }
 
     const BLANK: i32 = 99;
 
@@ -423,7 +496,16 @@ mod tests {
     #[test]
     fn a_stuck_model_still_finishes() {
         let pieces = greedy_decode(3, BLANK, |_, _| Ok((7, 0))).unwrap();
-        assert_eq!(pieces.len(), 3 * MAX_PIECES_PER_FRAME);
+        assert!(pieces.is_empty());
+    }
+
+    #[test]
+    fn a_looping_frame_loses_its_pieces_and_earlier_frames_keep_theirs() {
+        let mut script = vec![(1, 1)];
+        script.extend([(2, 0), (3, 0)].repeat(MAX_PIECES_PER_FRAME / 2));
+        let (pieces, visited) = run(3, &script);
+        assert_eq!(pieces, vec![1]);
+        assert_eq!(visited.last(), Some(&2));
     }
 
     #[test]
