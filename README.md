@@ -64,6 +64,8 @@ Transcription time on an AMD Ryzen AI 9 365 laptop CPU, with the model loaded:
 
 End to end, the 4.6 s recording was typed into a text field 231 ms after the key came up.
 
+In the background, once the model has loaded (about 3 s after start), Trice uses no measurable CPU and its webview 0.4 % of one core. Together they hold about 1 GB of memory, 700 MB of it the speech model, which stays loaded so the first word is never late. Learning conventions from 5 000 episodes takes 16 ms, and judging what the user did with inserted text in a 40 000-word document takes at most 71 ms, off the gesture's path.
+
 ## Develop
 
 ```sh
