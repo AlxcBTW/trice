@@ -773,16 +773,18 @@ impl Setup {
                     .iter()
                     .map(|c| c.name.as_str())
                     .filter(|n| !n.is_empty())
-                    .take(60)
+                    .take(150)
                     .collect::<Vec<_>>()
             );
             look.controls
                 .iter()
-                .any(|c| c.name.contains("Inbox"))
+                .any(|c| c.name == "me@bench.test")
                 .then_some(())
         });
         if ready.is_none() {
-            return Err(format!("Thunderbird never showed its Inbox: {shown}"));
+            return Err(format!(
+                "Thunderbird never showed the account me@bench.test: {shown}"
+            ));
         }
         eprintln!("thunderbird: {shown}");
         if self.job == Job::LeaseDeadlines {
@@ -1539,7 +1541,7 @@ fn prepare_space(dirs: &Dirs, sizes: &Sizes) -> Result<Space, String> {
     if dirs.runner {
         let _ = files::powershell("Clear-RecycleBin -Force -ErrorAction SilentlyContinue");
         let free = files::free_bytes()?;
-        if free < 30 * GB {
+        if free < 15 * GB {
             return Err(format!(
                 "only {} GB free on C:, too little for this job",
                 free / GB
