@@ -836,15 +836,23 @@ fn a_routine_that_came_due_while_trice_was_off_runs_once_at_start() {
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
     // A routine every 15 minutes, last run 16 minutes ago: it was due one
     // minute ago, within the hour, so it runs once as Trice starts. A
-    // second, 3 hours late, is skipped.
+    // second, daily at a time 3 hours ago, is too late and is skipped. (One
+    // every 15 minutes is never that late: its latest run is always within
+    // 15 minutes.)
     let file = dirs::data_dir()
         .unwrap()
         .join("Trice")
         .join("routines.json");
     let now = jiff::Timestamp::now().as_millisecond();
+    let three_hours_ago = jiff::ZonedDateTime::now()
+        .checked_sub(jiff::SignedDuration::from_hours(3))
+        .unwrap()
+        .strftime("%H:%M")
+        .to_string();
+    let every_day = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
     let routines = json!([
         {"request": "Say hello to the routine", "schedule": {"kind": "every", "minutes": 15}, "since_ms": now - 16 * 60_000},
-        {"request": "Say hello too late", "schedule": {"kind": "every", "minutes": 15}, "since_ms": now - 180 * 60_000 - 14 * 60_000}
+        {"request": "Say hello too late", "schedule": {"kind": "at", "time": three_hours_ago, "days": every_day}, "since_ms": now - 4 * 3_600_000}
     ]);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, routines.to_string()).unwrap();
