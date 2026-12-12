@@ -1,11 +1,16 @@
 //! macOS: the frontmost app, a surface that floats on every Space, and text
-//! fields read through the Accessibility API.
+//! fields read through the Accessibility API. Links and apps open through
+//! `open`, which asks Launch Services.
 //!
 //! Trice runs as an accessory app, so ordering its window to the front does
 //! not activate it; the user's app keeps the keyboard until Trice asks.
 #![allow(unsafe_code)]
 
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::ptr::NonNull;
+use std::{env, fs};
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -22,6 +27,62 @@ use crate::Focus;
 /// The frontmost app's process id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Target(i32);
+
+pub(crate) fn open_link(url: &str) -> Result<(), String> {
+    open([OsStr::new(url)])
+}
+
+pub(crate) fn open_app(name: &str) -> Result<String, String> {
+    let apps = installed_apps();
+    // A bundle's file name is the same in every language.
+    let meant = crate::best_app(
+        name,
+        apps.iter().map(|(name, _)| (name.as_str(), name.as_str())),
+    )
+    .ok_or_else(|| format!("No app called {name} is installed."))?;
+    let (found, path) = &apps[meant];
+    open([OsStr::new("-a"), path.as_os_str()])?;
+    Ok(found.clone())
+}
+
+/// The name and bundle of every app in the folders apps are installed to.
+fn installed_apps() -> Vec<(String, PathBuf)> {
+    let mut folders: Vec<PathBuf> = [
+        "/Applications",
+        "/Applications/Utilities",
+        "/System/Applications",
+        "/System/Applications/Utilities",
+    ]
+    .map(PathBuf::from)
+    .into();
+    if let Some(home) = env::var_os("HOME") {
+        folders.push(Path::new(&home).join("Applications"));
+    }
+    folders
+        .iter()
+        .filter_map(|folder| fs::read_dir(folder).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = path.file_stem()?.to_str()?.to_owned();
+            (path.extension()? == "app").then_some((name, path))
+        })
+        .collect()
+}
+
+/// Runs `open` directly, with no shell to read the arguments.
+fn open<'a>(arguments: impl IntoIterator<Item = &'a OsStr>) -> Result<(), String> {
+    let done = Command::new("/usr/bin/open")
+        .args(arguments)
+        .output()
+        .map_err(|e| format!("open did not start: {e}"))?;
+    if done.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&done.stderr).trim().to_owned())
+    }
+}
 
 pub(crate) fn may_type(ask: bool) -> bool {
     use objc2_application_services::{AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};

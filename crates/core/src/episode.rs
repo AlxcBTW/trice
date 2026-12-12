@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::Action;
+
 /// What the user did with an outcome.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
@@ -22,6 +24,9 @@ pub enum Outcome {
     /// Text landed where the user was working; the detail is that text,
     /// which conventions or an answer can make differ from what was said.
     Inserted(String),
+    /// Trice did what was asked with verbs; the episode's actions say
+    /// which.
+    Acted,
     /// Nothing was recognised, so nothing happened.
     Empty,
     /// The key was let go too soon to be a gesture.
@@ -50,6 +55,9 @@ pub struct Episode {
     pub text: String,
     /// How the episode ended.
     pub outcome: Outcome,
+    /// The verbs Trice ran, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<Action>,
     /// What the user did with the outcome, once known.
     pub reaction: Option<Reaction>,
 }

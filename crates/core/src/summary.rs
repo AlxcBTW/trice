@@ -9,6 +9,8 @@ pub struct Summary {
     pub episodes: usize,
     /// Episodes whose text landed.
     pub inserted: usize,
+    /// Episodes in which Trice did what was asked with verbs.
+    pub acted: usize,
     /// Episodes in which nothing was recognised.
     pub empty: usize,
     /// Presses too short to be a gesture.
@@ -51,6 +53,7 @@ impl Summary {
         Self {
             episodes: episodes.len(),
             inserted: inserted.len(),
+            acted: count(|o| *o == Outcome::Acted),
             empty: count(|o| *o == Outcome::Empty),
             aborted: count(|o| *o == Outcome::Aborted),
             failed: count(|o| matches!(o, Outcome::Failed(_))),
@@ -77,8 +80,8 @@ impl fmt::Display for Summary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "Episodes: {} (inserted {}, empty {}, aborted {}, failed {})",
-            self.episodes, self.inserted, self.empty, self.aborted, self.failed
+            "Episodes: {} (inserted {}, acted {}, empty {}, aborted {}, failed {})",
+            self.episodes, self.inserted, self.acted, self.empty, self.aborted, self.failed
         )?;
         match (self.latency_median_ms, self.latency_p90_ms) {
             (Some(median), Some(p90)) => writeln!(
@@ -115,6 +118,7 @@ mod tests {
             asked: false,
             text: text.into(),
             outcome,
+            actions: Vec::new(),
             reaction: None,
         }
     }

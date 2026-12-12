@@ -1,5 +1,6 @@
 //! Windows: the foreground window, a surface hidden by DWM cloaking, and
-//! text fields read through UI Automation.
+//! text fields read through UI Automation, and links and apps opened
+//! through the shell.
 //!
 //! Showing a window with `ShowWindow` activates it, which would take the
 //! keyboard from the user. A cloaked window stays shown as far as Windows is
@@ -11,13 +12,19 @@ use std::ffi::c_void;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
     IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
 };
-use windows::core::Interface;
+use windows::Win32::UI::Shell::{
+    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT,
+    SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
+};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, Interface, PCWSTR, w};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -192,6 +199,101 @@ fn process_path(window: HWND) -> Option<String> {
 }
 
 /// How long UI Automation waits for an app before giving up, in ms.
+pub(crate) fn open_link(url: &str) -> Result<(), String> {
+    shell_open(url)
+}
+
+/// Every app in the Start menu, Store apps included, lives in the shell's
+/// Apps folder, and opening its entry there starts it.
+pub(crate) fn open_app(name: &str) -> Result<String, String> {
+    let apps =
+        installed_apps().map_err(|e| format!("The installed apps could not be listed: {e}"))?;
+    let meant = crate::best_app(
+        name,
+        apps.iter().map(|(name, id)| (name.as_str(), id.as_str())),
+    )
+    .ok_or_else(|| format!("No app called {name} is installed."))?;
+    let (found, id) = &apps[meant];
+    shell_open(&format!("shell:AppsFolder\\{id}"))?;
+    Ok(found.clone())
+}
+
+/// Opens `target` as a double click would.
+fn shell_open(target: &str) -> Result<(), String> {
+    shell_thread();
+    // SAFETY: the strings live until the call returns, and the result is a
+    // number, not a handle to free.
+    let done = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(target),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Values above 32 mean success; the rest are error codes.
+    let code = done.0 as isize;
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(format!("Windows could not open {target} (error {code})."))
+    }
+}
+
+/// The shell wants COM in a single-threaded apartment on the calling
+/// thread. A thread that already chose its model keeps it.
+fn shell_thread() {
+    // SAFETY: no pointers; a second call on the same thread is harmless.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+}
+
+/// The settings app, whose id does not say what it is, so outside English
+/// Windows only its own name in that language would find it.
+const SETTINGS: &str =
+    "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+
+/// The name and shell id of every installed app.
+fn installed_apps() -> windows::core::Result<Vec<(String, String)>> {
+    shell_thread();
+    // SAFETY: COM calls on interfaces the shell returned, which free
+    // themselves when dropped.
+    unsafe {
+        let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+        let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
+        let mut apps = Vec::new();
+        loop {
+            let mut next = [None];
+            let mut fetched = 0;
+            items.Next(&mut next, Some(&mut fetched))?;
+            let Some(item) = next[0].take().filter(|_| fetched == 1) else {
+                break;
+            };
+            let name = display_name(&item, SIGDN_NORMALDISPLAY);
+            let id = display_name(&item, SIGDN_PARENTRELATIVEPARSING);
+            if let (Some(name), Some(id)) = (name, id) {
+                if id.eq_ignore_ascii_case(SETTINGS) && name != "Settings" {
+                    apps.push(("Settings".into(), id.clone()));
+                }
+                apps.push((name, id));
+            }
+        }
+        Ok(apps)
+    }
+}
+
+fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
+    // SAFETY: the shell allocates the text with the COM allocator, and it is
+    // copied before it is freed.
+    unsafe {
+        let text = item.GetDisplayName(kind).ok()?;
+        let name = text.to_string().ok();
+        CoTaskMemFree(Some(text.0 as *const c_void));
+        name
+    }
+}
+
 const AUTOMATION_TIMEOUT_MS: u32 = 1_000;
 
 thread_local! {
@@ -271,5 +373,34 @@ impl Field {
     unsafe fn value_pattern(&self) -> Option<IUIAutomationValuePattern> {
         // SAFETY: a call on a COM object made on this thread.
         unsafe { self.element.GetCurrentPatternAs(UIA_ValuePatternId) }.ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    /// Lists the installed apps, which opens nothing.
+    #[test]
+    fn the_installed_apps_can_be_listed() {
+        let started = Instant::now();
+        let apps = installed_apps().unwrap();
+        let took = started.elapsed();
+        println!("{} apps in {took:?}", apps.len());
+        for wanted in [
+            "calculator",
+            "notepad",
+            "settings",
+            "chrome",
+            "word",
+            "spotify",
+        ] {
+            let pairs = apps.iter().map(|(name, id)| (name.as_str(), id.as_str()));
+            let meant = crate::best_app(wanted, pairs).map(|i| &apps[i].0);
+            println!("{wanted} -> {meant:?}");
+        }
+        assert!(!apps.is_empty());
     }
 }

@@ -1,5 +1,8 @@
+use serde::{Deserialize, Serialize};
+
 /// How far a verb's effect reaches, and so how much consent it needs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ActionClass {
     /// Affects only the user and has an inverse.
     Reversible,
@@ -7,6 +10,19 @@ pub enum ActionClass {
     Shared,
     /// Cannot be undone, such as a payment.
     Irreversible,
+}
+
+/// One run of a verb during an episode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Action {
+    /// The verb's name.
+    pub verb: String,
+    /// Its input, JSON as the model wrote it.
+    pub input: String,
+    /// What the verb reported, or why it did not run or failed.
+    pub report: String,
+    /// Whether it did what it was asked.
+    pub done: bool,
 }
 
 /// How an intent reached the verb.

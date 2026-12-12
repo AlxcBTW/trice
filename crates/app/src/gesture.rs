@@ -625,6 +625,7 @@ impl Gesture {
             asked,
             text,
             outcome,
+            actions: Vec::new(),
             reaction: None,
         };
         if let Err(e) = self.log.append(&episode) {
@@ -728,6 +729,10 @@ fn describe(episode: &Episode) -> String {
             format!("{timing}: {} \u{2192} {landed}", episode.text)
         }
         Outcome::Inserted(_) => format!("{timing}: {}", episode.text),
+        Outcome::Acted => {
+            let reports: Vec<&str> = episode.actions.iter().map(|a| a.report.as_str()).collect();
+            format!("{timing}: {} \u{2192} {}", episode.text, reports.join(" "))
+        }
         Outcome::Empty => format!("{timing}: nothing recognised"),
         Outcome::Aborted => "too short, ignored".into(),
         Outcome::Failed(why) => format!("{timing}: failed, {why}"),

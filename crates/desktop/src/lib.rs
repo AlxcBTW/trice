@@ -135,6 +135,79 @@ pub fn focus_surface(window: &impl HasWindowHandle) -> bool {
     platform::take_focus(window)
 }
 
+/// Opens `url` in the user's browser. The caller makes sure it is a web
+/// address, since the system opens any address it has a handler for.
+pub fn open_link(url: &str) -> Result<(), String> {
+    platform::open_link(url)
+}
+
+/// Opens the installed app the user means by `name` and returns the name
+/// it goes by, which can be longer: "chrome" opens "Google Chrome".
+pub fn open_app(name: &str) -> Result<String, String> {
+    platform::open_app(name)
+}
+
+/// Which of the installed `apps`, each a name and the system's id for it,
+/// the user means by `name`: the app called exactly that, else the shortest
+/// name that holds it as whole words, so "chrome" finds "Google Chrome" and
+/// "word" never finds "WordPad", else the shortest whose id does. Ids are
+/// the same in every language, so "calculator" finds "Rechner", whose id is
+/// `Microsoft.WindowsCalculator…`.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+fn best_app<'a>(name: &str, apps: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> {
+    let wanted = name.trim().to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    apps.into_iter()
+        .enumerate()
+        .filter_map(|(i, (app, id))| {
+            let have = app.to_lowercase();
+            let rank = if have == wanted {
+                0
+            } else if have.starts_with("uninstall") {
+                return None;
+            } else if holds_words(&have, &wanted) {
+                1
+            } else if holds_words(&id_words(id), &wanted) {
+                2
+            } else {
+                return None;
+            };
+            Some(((rank, app.chars().count()), i))
+        })
+        .min()
+        .map(|(_, i)| i)
+}
+
+/// An id as lower-case words, split where a capital follows a small letter
+/// and at everything that is neither letter nor digit.
+fn id_words(id: &str) -> String {
+    let mut words = String::with_capacity(id.len() + 8);
+    let mut previous = ' ';
+    for c in id.chars() {
+        if !c.is_alphanumeric() {
+            words.push(' ');
+        } else {
+            if c.is_uppercase() && previous.is_lowercase() {
+                words.push(' ');
+            }
+            words.extend(c.to_lowercase());
+        }
+        previous = c;
+    }
+    words
+}
+
+/// Whether `words` occur in `text` with no letter or digit glued to them.
+fn holds_words(text: &str, words: &str) -> bool {
+    text.match_indices(words).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + words.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
 /// The file name of an executable without folder and extension, with its
 /// first letter capitalised: `C:\…\firefox.exe` becomes "Firefox".
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -154,6 +227,40 @@ fn app_name_from_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_meant_is_the_closest_by_name() {
+        let apps = [
+            (
+                "WordPad",
+                r"{6D809377-6AF0-444B-8957-A3773F02200E}\Windows NT\wordpad.exe",
+            ),
+            ("Uninstall Google Chrome", "Chrome.Uninstall"),
+            ("Google Chrome", "Chrome"),
+            ("Chrome Remote Desktop", "Google.ChromeRemoteDesktop"),
+            ("Rechner", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            ("Editor", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
+            (
+                "Registrierungs-Editor",
+                r"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\regedit.exe",
+            ),
+            ("Visual Studio Code", "Microsoft.VisualStudioCode"),
+            (
+                "Visual Studio Code - Insiders",
+                "Microsoft.VisualStudioCodeInsiders",
+            ),
+        ];
+        let meant = |name| best_app(name, apps).map(|i| apps[i].0);
+        assert_eq!(meant(" Chrome "), Some("Google Chrome"));
+        assert_eq!(meant("visual studio code"), Some("Visual Studio Code"));
+        assert_eq!(meant("code"), Some("Visual Studio Code"));
+        assert_eq!(meant("calculator"), Some("Rechner"));
+        assert_eq!(meant("Notepad"), Some("Editor"));
+        assert_eq!(meant("editor"), Some("Editor"));
+        assert_eq!(meant("word"), None);
+        assert_eq!(meant("calc"), None);
+        assert_eq!(meant(""), None);
+    }
 
     #[test]
     fn app_names_come_from_the_executable() {

@@ -117,6 +117,7 @@ mod tests {
             asked: false,
             text: text.into(),
             outcome,
+            actions: Vec::new(),
             reaction: None,
         }
     }

@@ -1,0 +1,14 @@
+{
+  "name": "open-app",
+  "does": "Opens an app installed on this computer by its name, such as Calculator, Mail or Spotify. Use it when the user asks to open, start or launch an app.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string", "description": "The app's name as it appears in the Start menu or the Applications folder" }
+    },
+    "required": ["name"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["open-app"]
+}

@@ -47,8 +47,16 @@ The declared input and output types, permissions, inverse and replay cases of a 
 _Avoid_: manifest, schema, spec
 
 **Inverse**:
-The verb that undoes another verb's effect.
+The verb that undoes another verb's effect. A verb that only shows the user something, such as opening a link, needs none: the user closes what was opened.
 _Avoid_: undo handler, rollback
+
+**Permission**:
+One thing a verb may ask of the desktop, such as opening a link. A verb has only the permissions its contract declares.
+_Avoid_: capability, scope, grant
+
+**Action**:
+One run of a verb during an episode: which verb, with what input, and what it reported.
+_Avoid_: call, invocation, tool call
 
 **Action class**:
 How far a verb's effect reaches: Reversible (only the user, with an inverse), Shared (visible to other people) or Irreversible.

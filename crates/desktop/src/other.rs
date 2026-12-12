@@ -34,6 +34,14 @@ pub(crate) fn focused_field() -> Option<Field> {
     None
 }
 
+pub(crate) fn open_link(_: &str) -> Result<(), String> {
+    Err("Opening links is not supported on this system yet.".into())
+}
+
+pub(crate) fn open_app(_: &str) -> Result<String, String> {
+    Err("Opening apps is not supported on this system yet.".into())
+}
+
 pub(crate) fn focus() -> Option<Focus> {
     None
 }

@@ -10,7 +10,7 @@ mod reaction;
 mod summary;
 mod words;
 
-pub use action::{ActionClass, Gate, Origin, gate};
+pub use action::{Action, ActionClass, Gate, Origin, gate};
 pub use convention::{Convention, Conventions};
 pub use episode::{Episode, Outcome, Reaction};
 pub use log::Log;

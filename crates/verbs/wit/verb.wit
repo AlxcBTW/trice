@@ -1,0 +1,20 @@
+package trice:verb@0.1.0;
+
+/// What a verb may ask of the desktop. Each function needs the permission
+/// of the same name in the verb's contract.
+interface desktop {
+    /// Opens a web page in the user's browser. Only http and https.
+    open-link: func(url: string) -> result<_, string>;
+
+    /// Opens an installed app by the name the user knows it by, and returns
+    /// the name the app goes by, which can be longer.
+    open-app: func(name: string) -> result<string, string>;
+}
+
+world verb {
+    import desktop;
+
+    /// Does what the verb does. The input is JSON as the contract describes
+    /// it; the answer is a short sentence that says what was done.
+    export run: func(input: string) -> result<string, string>;
+}

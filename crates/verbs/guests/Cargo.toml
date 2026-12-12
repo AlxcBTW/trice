@@ -1,0 +1,21 @@
+# The verbs, built for wasm32-wasip2 by `crates/verbs/build.rs`. A workspace
+# of their own, since they never build for the machine Trice runs on.
+[workspace]
+members = ["builtin/*", "probe"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wit-bindgen = "0.64"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

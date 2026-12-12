@@ -250,6 +250,7 @@ mod tests {
             asked: false,
             text: said.into(),
             outcome: Outcome::Inserted(said.into()),
+            actions: Vec::new(),
             reaction: Some(reaction),
         }
     }

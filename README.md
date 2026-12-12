@@ -68,7 +68,10 @@ In the background, once the model has loaded (about 3 s after start), Trice uses
 
 ## Develop
 
+Verbs are WebAssembly components, so the build needs one more target:
+
 ```sh
+rustup target add wasm32-wasip2
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
