@@ -63,8 +63,16 @@ The verb that undoes another verb's effect. A verb that only shows the user some
 _Avoid_: undo handler, rollback
 
 **Undo**:
-Putting back what an action changed, from Trice's own record of it, one key away right after the action. It puts back only what is still as the action left it.
+Putting back what a job changed, newest step first, from Trice's own record of it, one key away right after the job. It puts back only what is still as each step left it, and names what stays.
 _Avoid_: revert, rollback, inverse (the inverse is a verb the model calls)
+
+**Job**:
+Every action of one request: one panel run or one routine run, including those a convention or path ran. Undo takes it as a whole.
+_Avoid_: batch, transaction, task
+
+**Horizon**:
+What of a job undo cannot put back: steps that reached other people, cannot be undone, were not recorded, or changed since. The panel names it and waits for the user's yes before putting back the rest.
+_Avoid_: limit, boundary
 
 **Permission**:
 One thing a verb may ask of Trice, such as opening a link or fetching from a host its contract names. A verb has only the permissions its contract declares.

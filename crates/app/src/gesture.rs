@@ -296,7 +296,17 @@ enum Event {
     /// A verb needs the event loop: to type, to press keys, or to know
     /// where the user was working.
     Chore(Chore),
-    /// Undoing the action that ended episode `episode` came to `said`.
+    /// The job of episode `episode` is being put back: the user said yes,
+    /// or nothing stays.
+    Undoing {
+        episode: u64,
+    },
+    /// The user did not want the job put back as far as it can be; the
+    /// panel `generation` offers it again.
+    Kept {
+        generation: u64,
+    },
+    /// Undoing the job that ended episode `episode` came to `said`.
     Undid {
         episode: u64,
         said: std::result::Result<String, String>,
@@ -627,6 +637,8 @@ impl Gesture {
                 self.acted(generation, &timing, question, done);
             }
             Event::Chore(chore) => self.chore(chore),
+            Event::Undoing { episode } => self.undoing(episode),
+            Event::Kept { generation } => self.kept(generation),
             Event::Undid { episode, said } => self.undid(episode, said),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
             Event::Missing { episode, text } => self.missing(episode, text),
@@ -870,17 +882,65 @@ impl Gesture {
         self.island.ask(&app, undo.as_deref());
     }
 
-    /// Undoes the latest action, as the panel offered, on a thread of its
-    /// own: the panel closes into the pill, as after an action. That the
-    /// user wanted it undone is their reaction to it, however undoing goes.
+    /// Undoes the latest job, as the panel offered, on a thread of its
+    /// own. If some of it cannot come back, the panel names that first and
+    /// waits for the user's yes (ADR 0033).
     fn undo(&mut self) {
         let Some(verbs) = self.verbs.clone() else {
             return;
         };
-        let Some(undoable) = self.undoable.take() else {
+        let Some(undoable) = self.undoable.as_ref() else {
             return;
         };
-        if let Err(e) = self.log.react(undoable.episode, &Reaction::Undone) {
+        let (episode, undo) = (undoable.episode, undoable.undo.clone());
+        let generation = self.panel.as_ref().map_or(0, |panel| panel.generation);
+        let proxy = self.proxy.clone();
+        thread::Builder::new()
+            .name("trice-undo".into())
+            .spawn(move || {
+                let plan = verbs.plan(&undo);
+                if !plan.is_clear() {
+                    let (reply, answer) = mpsc::channel();
+                    let consent = plan.consent();
+                    if proxy
+                        .send_event(Event::Asked {
+                            generation,
+                            consent,
+                            reply,
+                        })
+                        .is_err()
+                        || !answer.recv().unwrap_or(false)
+                    {
+                        let _ = proxy.send_event(Event::Kept { generation });
+                        return;
+                    }
+                }
+                let _ = proxy.send_event(Event::Undoing { episode });
+                let said = verbs.undo(&undo);
+                let _ = proxy.send_event(Event::Undid { episode, said });
+            })
+            .expect("the undo thread could not start");
+    }
+
+    /// Nothing was undone: the panel offers it again, if it is still there.
+    fn kept(&mut self, generation: u64) {
+        let (Some(panel), Some(undoable)) = (&self.panel, &self.undoable) else {
+            return;
+        };
+        if panel.generation == generation {
+            let app = panel.focus.as_ref().map(Focus::app).unwrap_or_default();
+            self.island.ask(app, Some(&undoable.said));
+        }
+    }
+
+    /// Undoing begins: the panel closes into the pill, as after an action.
+    /// That the user wanted the job undone is their reaction to it, however
+    /// undoing goes.
+    fn undoing(&mut self, episode: u64) {
+        if self.undoable.take_if(|u| u.episode == episode).is_none() {
+            return;
+        }
+        if let Err(e) = self.log.react(episode, &Reaction::Undone) {
             eprintln!("trice: the log could not be written: {e}");
         }
         self.relearn();
@@ -892,17 +952,6 @@ impl Gesture {
             }
         }
         self.island.show(&View::Working);
-        let proxy = self.proxy.clone();
-        thread::Builder::new()
-            .name("trice-undo".into())
-            .spawn(move || {
-                let said = verbs.undo(&undoable.undo);
-                let _ = proxy.send_event(Event::Undid {
-                    episode: undoable.episode,
-                    said,
-                });
-            })
-            .expect("the undo thread could not start");
     }
 
     /// Undoing is done: the pill says what came of it, unless a new
@@ -1305,6 +1354,21 @@ impl Gesture {
             pace,
             ..
         } = done;
+        // What it did can be put back from the panel, unless the user's own
+        // latest gesture is still offered (ADR 0033).
+        if !undo.is_empty()
+            && self
+                .undoable
+                .as_ref()
+                .is_none_or(|u| u.at.elapsed() >= UNDO_FOR)
+        {
+            self.undoable = Some(Undoable {
+                episode: running.started_ms,
+                said: undo.said(),
+                undo: undo.clone(),
+                at: Instant::now(),
+            });
+        }
         let acted = !undo.is_empty()
             || actions.iter().any(|action| {
                 action.done
