@@ -36,7 +36,7 @@ permissions:
   contents: read
 
 env:
-  WAA_COMMIT: 6d39ed88
+  WAA_COMMIT: 6d39ed88c545a0d40a7a02e39b928e278df7332b
   TASKS: ${{ inputs.tasks || 'smoke' }}
   MODEL: ${{ inputs.model || 'claude-opus-5-5' }}
   MAX_MINUTES: ${{ inputs.max_minutes || '10' }}
