@@ -130,7 +130,7 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 | `trice doctor [--fix]` | Checks the model, microphone, hotkey and background instance, and repairs what it can |
 | `trice do "turn on dark mode"` | Does one request from a terminal or script; consent is asked there, and the command fails when the task was not done |
 | `trice routines` | Lists your routines and when each runs next |
-| `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, and how many tokens a request took |
+| `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, how many tokens a request took, and where its time went |
 | `trice add URL [NAME]`, `trice remove NAME` | Adds or removes a remote MCP server and its tools |
 | `trice run` | Runs Trice in the terminal, for development |
 | `trice transcribe <file.wav>` | Measures speech recognition on a recording |

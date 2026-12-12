@@ -48,6 +48,15 @@ pub struct Summary {
     pub output_median: Option<u64>,
     /// The share of all tokens read that came from the service's cache.
     pub cached_share: Option<f64>,
+    /// Median time the model calls of a request took, in milliseconds.
+    pub model_median_ms: Option<u64>,
+    /// Median over requests of the average time to a model call's first
+    /// words or named verb, in milliseconds.
+    pub first_token_median_ms: Option<u64>,
+    /// Median time the verbs of a request took, in milliseconds.
+    pub tools_median_ms: Option<u64>,
+    /// Median time of the check, in requests that had one, in milliseconds.
+    pub check_median_ms: Option<u64>,
 }
 
 impl Summary {
@@ -76,6 +85,17 @@ impl Summary {
         };
         let input: u64 = asked.iter().map(|e| e.tokens.input).sum();
         let cached: u64 = asked.iter().map(|e| e.tokens.cached).sum();
+        let paced: Vec<&Episode> = episodes.iter().filter(|e| !e.pace.is_empty()).collect();
+        let pace_median = |of: &[&Episode], count: fn(&Episode) -> u64| {
+            let mut counts: Vec<u64> = of.iter().map(|e| count(e)).collect();
+            counts.sort_unstable();
+            percentile(&counts, 0.5)
+        };
+        let checking: Vec<&Episode> = paced
+            .iter()
+            .copied()
+            .filter(|e| e.pace.check_ms > 0)
+            .collect();
         let checked = |wanted: Verdict| {
             episodes
                 .iter()
@@ -111,6 +131,12 @@ impl Summary {
             input_median: median(|e| e.tokens.input),
             output_median: median(|e| e.tokens.output),
             cached_share: (input > 0).then(|| cached as f64 / input as f64),
+            model_median_ms: pace_median(&paced, |e| e.pace.model_ms),
+            first_token_median_ms: pace_median(&paced, |e| {
+                e.pace.first_token_ms / u64::from(e.pace.turns.max(1))
+            }),
+            tools_median_ms: pace_median(&paced, |e| e.pace.tools_ms),
+            check_median_ms: pace_median(&checking, |e| e.pace.check_ms),
         }
     }
 }
@@ -169,6 +195,24 @@ impl fmt::Display for Summary {
                 100.0 * cached
             )?;
         }
+        if let (Some(model), Some(first), Some(tools)) = (
+            self.model_median_ms,
+            self.first_token_median_ms,
+            self.tools_median_ms,
+        ) {
+            let seconds = |ms: u64| format!("{:.1} s", ms as f64 / 1000.0);
+            write!(
+                f,
+                "Time per request: model {} (first token {}), tools {}",
+                seconds(model),
+                seconds(first),
+                seconds(tools)
+            )?;
+            if let Some(check) = self.check_median_ms {
+                write!(f, ", check {}", seconds(check))?;
+            }
+            writeln!(f)?;
+        }
         if let Some(words) = self.words_per_insert {
             writeln!(f, "Words per inserted episode: {words:.1}")?;
         }
@@ -203,6 +247,7 @@ mod tests {
             reaction: None,
             check: None,
             tokens: crate::Tokens::default(),
+            pace: crate::Pace::default(),
         }
     }
 
@@ -272,6 +317,34 @@ mod tests {
             shown
                 .contains("Tokens per request: median 5000 read (50% from the cache), 100 written")
         );
+    }
+
+    #[test]
+    fn the_time_of_a_request_is_split_into_model_tools_and_check() {
+        let paced = |model_ms, check_ms| Episode {
+            pace: crate::Pace {
+                turns: 2,
+                first_token_ms: 4_000,
+                model_ms,
+                tools_ms: 3_400,
+                check_ms,
+                ..crate::Pace::default()
+            },
+            ..episode(1, "do it", Outcome::Acted)
+        };
+        let summary = Summary::of(&[
+            paced(10_000, 0),
+            paced(14_200, 6_000),
+            paced(20_000, 8_000),
+            episode(100, "a", Outcome::Inserted("a".into())),
+        ]);
+        assert_eq!(summary.model_median_ms, Some(14_200));
+        assert_eq!(summary.first_token_median_ms, Some(2_000));
+        assert_eq!(summary.check_median_ms, Some(6_000));
+        assert!(summary.to_string().contains(
+            "Time per request: model 14.2 s (first token 2.0 s), tools 3.4 s, check 6.0 s"
+        ));
+        assert_eq!(Summary::of(&[]).model_median_ms, None);
     }
 
     #[test]

@@ -15,7 +15,7 @@ mod words;
 pub use action::{Action, ActionClass, Autonomy, Gate, Origin, gate};
 pub use convention::{ActionConvention, Convention, Conventions};
 pub use effect::effect;
-pub use episode::{Check, Episode, Outcome, Reaction, Tokens, Verdict};
+pub use episode::{Check, Episode, Outcome, Pace, Reaction, Tokens, Verdict};
 pub use log::Log;
 pub use look::{Control, Found, Kind, Look, Operation, Reach, State, reach, shown};
 pub use reaction::judge;

@@ -390,6 +390,7 @@ mod tests {
             reaction: Some(reaction),
             check: None,
             tokens: crate::Tokens::default(),
+            pace: Default::default(),
         }
     }
 
