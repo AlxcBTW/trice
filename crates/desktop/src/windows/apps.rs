@@ -617,6 +617,7 @@ mod tests {
         let focus = Focus {
             app: "Test".into(),
             title: String::new(),
+            build: String::new(),
             target: Target(window as isize),
         };
         let read = Window::of_focus(&focus).unwrap();

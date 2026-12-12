@@ -4,19 +4,27 @@
 
 mod action;
 mod convention;
+mod curve;
 mod effect;
 mod episode;
+mod ledger;
 mod log;
 mod look;
+mod path;
 mod reaction;
 mod summary;
+mod trail;
 mod words;
 
 pub use action::{Action, ActionClass, Autonomy, Gate, Origin, gate};
 pub use convention::{ActionConvention, Convention, Conventions};
+pub use curve::Curve;
 pub use effect::effect;
 pub use episode::{Check, Episode, Outcome, Pace, Reaction, Tokens, Verdict};
+pub use ledger::{Entry, Ledger, What, Why};
 pub use log::Log;
 pub use look::{Control, Found, Kind, Look, Operation, Reach, State, reach, shown};
+pub use path::{Evidence, LearnedPath, LearnedPaths, PROMOTE_AFTER, Plan, Rules, Status, excluded};
 pub use reaction::judge;
 pub use summary::Summary;
+pub use trail::{Taint, Trail, fingerprint};

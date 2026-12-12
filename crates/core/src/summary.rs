@@ -248,6 +248,7 @@ mod tests {
             check: None,
             tokens: crate::Tokens::default(),
             pace: crate::Pace::default(),
+            trail: crate::Trail::default(),
         }
     }
 

@@ -283,12 +283,19 @@ fn done(episode: &Episode) -> Option<Vec<(&str, Value)>> {
 /// the punctuation that ends a sentence or quotes a word. Signs such as
 /// the minus in "volume -10" are part of what was asked.
 fn ask_words(text: &str) -> String {
+    let words: Vec<String> = ask_tokens(text).into_iter().map(|(_, key)| key).collect();
+    words.join(" ")
+}
+
+/// The words of an ask, each as the user said it and as conventions
+/// compare it, in order.
+pub(crate) fn ask_tokens(text: &str) -> Vec<(String, String)> {
     let around = |c: char| ".,;:!?¿¡…\"'“”‘’«»()[]".contains(c);
     text.split_whitespace()
-        .map(|w| w.trim_matches(around).to_lowercase())
+        .map(|w| w.trim_matches(around))
         .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+        .map(|w| (w.to_owned(), w.to_lowercase()))
+        .collect()
 }
 
 /// A dictation that landed, with what the user kept of it.
@@ -391,6 +398,7 @@ mod tests {
             check: None,
             tokens: crate::Tokens::default(),
             pace: Default::default(),
+            trail: crate::Trail::default(),
         }
     }
 

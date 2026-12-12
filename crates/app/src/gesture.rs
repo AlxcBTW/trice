@@ -20,8 +20,8 @@ use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::Look;
 use trice_core::{
-    Action, Autonomy, Check, Conventions, Episode, Gate, Log, Origin, Outcome, Pace, Reaction,
-    Tokens, Verdict, gate,
+    Action, Autonomy, Check, Conventions, Episode, Gate, LearnedPath, LearnedPaths, Log, Origin,
+    Outcome, Pace, Reaction, Status, Tokens, Trail, Verdict, gate,
 };
 use trice_desktop::{Focus, Selected, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
@@ -30,6 +30,7 @@ use trice_voice::{Audio, Microphone, default_microphone};
 use crate::answer::{Line, Provider, Question, Run, Unset};
 use crate::insert::Inserter;
 use crate::island::{Due, Island, Mark, Message, View, escape};
+use crate::learned;
 use crate::reaction::Reactions;
 use crate::reminders::{Reminder, Reminders};
 use crate::routines::{Clock, Due as RoutineDue, Queue, Routines};
@@ -91,7 +92,6 @@ pub fn run(paths: &Paths) -> Result {
     background::claim(paths)?;
     download_model(paths)?;
     let log = Log::open(&paths.log)?;
-    let conventions = Conventions::learn(&Log::read(&paths.log)?, unix_ms());
     let (spec, hotkey) = hotkey(paths)?;
     let replay = std::env::var_os(REPLAY_VAR).map(PathBuf::from);
     // A replayed file stands in for the microphone, so a machine without
@@ -170,12 +170,13 @@ pub fn run(paths: &Paths) -> Result {
         Arc::new(verbs.on(Arc::new(desktop)).without_routines())
     });
 
+    let (conventions, learned) = learned::learn(paths, verbs.as_deref(), true)?;
     let mut gesture = Gesture {
         hotkey,
         reactions,
         conventions,
+        learned,
         learning: 0,
-        log_path: paths.log.clone(),
         paths: paths.clone(),
         microphone: Microphone::new(),
         inserter: Inserter::new()?,
@@ -275,6 +276,8 @@ enum Event {
         actions: Vec<Action>,
         /// Whether a convention chose them, rather than the model.
         by_convention: bool,
+        /// The learned path that chose them, rather than the model.
+        path: Option<u64>,
         /// What they changed, so it can be undone.
         undo: Undo,
         /// The model's last words, or why it stopped.
@@ -344,6 +347,7 @@ enum Event {
     Learned {
         generation: u64,
         conventions: Conventions,
+        paths: LearnedPaths,
     },
 }
 
@@ -496,6 +500,8 @@ struct Done {
     actions: Vec<Action>,
     /// Whether a convention chose them, rather than the model.
     by_convention: bool,
+    /// The learned path that chose them, rather than the model.
+    path: Option<u64>,
     /// What they changed, so it can be undone.
     undo: Undo,
     /// The model's last words, or why it stopped.
@@ -523,9 +529,10 @@ struct Gesture {
     inserter: Inserter,
     reactions: Reactions,
     conventions: Conventions,
+    /// The paths learned from the model's checked work (ADR 0026).
+    learned: LearnedPaths,
     /// How many times the conventions were learned again since start.
     learning: u64,
-    log_path: PathBuf,
     /// Where Trice keeps its settings, read again for every question.
     paths: Paths,
     transcriber: mpsc::Sender<Job>,
@@ -589,6 +596,7 @@ impl Gesture {
                 question,
                 actions,
                 by_convention,
+                path,
                 undo,
                 ended,
                 check,
@@ -599,6 +607,7 @@ impl Gesture {
                 let done = Done {
                     actions,
                     by_convention,
+                    path,
                     undo,
                     ended,
                     check,
@@ -630,7 +639,8 @@ impl Gesture {
             Event::Learned {
                 generation,
                 conventions,
-            } => self.learned(generation, conventions),
+                paths,
+            } => self.learned(generation, conventions, paths),
         }
     }
 
@@ -1076,6 +1086,7 @@ impl Gesture {
                 let done = Done {
                     actions: Vec::new(),
                     by_convention: false,
+                    path: None,
                     undo: Undo::default(),
                     ended: Err(unset.text.into()),
                     check: None,
@@ -1134,6 +1145,7 @@ impl Gesture {
                 let done = Done {
                     actions: reply.actions,
                     by_convention: false,
+                    path: None,
                     undo: reply.undo,
                     ended: reply.text,
                     check: reply.check,
@@ -1297,6 +1309,7 @@ impl Gesture {
             by_convention: false,
             by_routine: true,
             reaction: None,
+            trail: Trail::default(),
             check,
             tokens,
             pace,
@@ -1348,6 +1361,7 @@ impl Gesture {
             .as_ref()
             .map(|f| (f.app().to_owned(), f.title().to_owned()))
             .unwrap_or_default();
+        let build = panel.focus.as_ref().and_then(|f| learned::build(f.build()));
         // Actions happen even if the panel closes before the answer is
         // done, so the thread carries what their episode needs.
         let timing = Timing {
@@ -1376,7 +1390,13 @@ impl Gesture {
             && selected.is_none()
             && let Some(runs) = self.conventional(&text)
         {
-            return self.run_convention(generation, timing, text, runs, ask);
+            return self.run_convention(generation, timing, text, runs, None, ask);
+        }
+        // So do the steps it learned from its own checked work (ADR 0026).
+        if autonomy.acts()
+            && let Some((runs, path)) = self.walked(&text, timing.app.as_deref(), build.as_deref())
+        {
+            return self.run_convention(generation, timing, text, runs, Some(path), ask);
         }
         let provider = match &self.provider {
             Ok(provider) => Arc::clone(provider),
@@ -1430,6 +1450,7 @@ impl Gesture {
                         question: text,
                         actions: reply.actions,
                         by_convention: false,
+                        path: None,
                         undo: reply.undo,
                         ended,
                         check: reply.check,
@@ -1470,15 +1491,35 @@ impl Gesture {
             .then(|| convention.runs.clone())
     }
 
-    /// Runs, on a thread of its own, the actions an action convention
-    /// chose for the panel's question `generation`, and ends the question
-    /// as the model's actions would. The first that fails ends the run.
+    /// The verbs and inputs the active learned path for `asked` runs, and
+    /// the path's id, if one matches, the user has not forgotten it since,
+    /// and every verb in it may still run without a word from the user.
+    fn walked(
+        &self,
+        asked: &str,
+        app: Option<&str>,
+        build: Option<&str>,
+    ) -> Option<(Vec<(String, String)>, u64)> {
+        let verbs = self.verbs.as_deref()?;
+        let plan = self.learned.matching(asked, app, build)?;
+        let may = plan
+            .runs
+            .iter()
+            .all(|(verb, _)| learned::alone(verbs, verb));
+        (may && !learned::forgotten(&self.paths, plan.path)).then_some((plan.runs, plan.path))
+    }
+
+    /// Runs, on a thread of its own, the actions an action convention or a
+    /// learned `path` chose for the panel's question `generation`, and ends
+    /// the question as the model's actions would. The first that fails ends
+    /// the run.
     fn run_convention(
         &mut self,
         generation: u64,
         timing: Timing,
         question: String,
         runs: Vec<(String, String)>,
+        path: Option<u64>,
         ask: Ask,
     ) {
         let Some(verbs) = self.verbs.clone() else {
@@ -1514,6 +1555,7 @@ impl Gesture {
                     question,
                     actions,
                     by_convention: true,
+                    path,
                     undo,
                     ended: Ok(String::new()),
                     check: None,
@@ -1620,6 +1662,7 @@ impl Gesture {
         let Done {
             actions,
             by_convention,
+            path,
             undo,
             ended,
             check,
@@ -1627,6 +1670,22 @@ impl Gesture {
             pace,
             mut run,
         } = done;
+        // What the model read, for learning to keep out what could carry
+        // instructions (ADR 0026). Where the window is gone, nothing is known.
+        let trail = self
+            .panel
+            .as_ref()
+            .filter(|panel| panel.generation == generation)
+            .and_then(|panel| panel.focus.as_ref())
+            .map(|focus| Trail {
+                build: learned::build(focus.build()),
+                path,
+                ..learned::trail(self.verbs.as_deref(), &question, focus.title(), &actions)
+            })
+            .unwrap_or(Trail {
+                path,
+                ..Trail::default()
+            });
         let failed: Vec<&str> = actions
             .iter()
             .filter(|action| !action.done)
@@ -1708,6 +1767,7 @@ impl Gesture {
         episode.check = check;
         episode.tokens = tokens;
         episode.pace = pace;
+        episode.trail = trail;
         let undoable = (!undo.is_empty()).then(|| Undoable {
             episode: episode.started_at_ms,
             said: undo.said(),
@@ -1838,6 +1898,7 @@ impl Gesture {
             check: None,
             tokens: Tokens::default(),
             pace: Pace::default(),
+            trail: Trail::default(),
         }
     }
 
@@ -1900,32 +1961,50 @@ impl Gesture {
         self.relearn();
     }
 
-    /// Learns the conventions again from the log, which just gained a
-    /// reaction. The log grows for months, so this runs off the event loop
-    /// and never holds up a gesture.
+    /// Learns the conventions and paths again from the log, which just
+    /// gained a reaction. The log grows for months, so this runs off the
+    /// event loop and never holds up a gesture.
     fn relearn(&mut self) {
         self.learning += 1;
         let generation = self.learning;
-        let path = self.log_path.clone();
+        let paths = self.paths.clone();
+        let verbs = self.verbs.clone();
         let proxy = self.proxy.clone();
-        thread::spawn(move || match Log::read(&path) {
-            Ok(episodes) => {
-                let conventions = Conventions::learn(&episodes, unix_ms());
-                let _ = proxy.send_event(Event::Learned {
-                    generation,
-                    conventions,
-                });
-            }
-            Err(e) => eprintln!("trice: the log could not be read: {e}"),
-        });
+        thread::spawn(
+            move || match learned::learn(&paths, verbs.as_deref(), true) {
+                Ok((conventions, paths)) => {
+                    let _ = proxy.send_event(Event::Learned {
+                        generation,
+                        conventions,
+                        paths,
+                    });
+                }
+                Err(why) => eprintln!("trice: {why}"),
+            },
+        );
     }
 
     /// Takes the conventions learned by learning number `generation`,
     /// unless a later learning has started since.
-    fn learned(&mut self, generation: u64, learned: Conventions) {
+    fn learned(&mut self, generation: u64, learned: Conventions, paths: LearnedPaths) {
         if generation != self.learning {
             return;
         }
+        for path in paths.iter() {
+            let before = self.learned.iter().find(|p| p.id() == path.id());
+            if before.map(LearnedPath::status) != Some(path.status()) {
+                println!(
+                    "  path {}: {}",
+                    match path.status() {
+                        Status::Candidate => "learned",
+                        Status::Shadow => "watching the model",
+                        Status::Active => "runs on its own",
+                    },
+                    path.said()
+                );
+            }
+        }
+        self.learned = paths;
         for convention in learned.iter() {
             if !self.conventions.iter().any(|c| c.said == convention.said) {
                 println!(

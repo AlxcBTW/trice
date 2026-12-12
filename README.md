@@ -129,6 +129,7 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 | `trice start`, `trice stop`, `trice status` | Control the background instance, which starts at login |
 | `trice doctor [--fix]` | Checks the model, microphone, hotkey and background instance, and repairs what it can |
 | `trice do "turn on dark mode"` | Does one request from a terminal or script; consent is asked there, and the command fails when the task was not done |
+| `trice learned`, `trice learned forget N` | Lists the paths Trice learned from its own checked work, and forgets one |
 | `trice routines` | Lists your routines and when each runs next |
 | `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, how many tokens a request took, and where its time went |
 | `trice add URL [NAME]`, `trice remove NAME` | Adds or removes a remote MCP server and its tools |

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Action;
+use crate::{Action, Trail};
 
 /// What the user did with an outcome.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,11 +179,29 @@ pub struct Episode {
     /// Where the time of the request went.
     #[serde(default, skip_serializing_if = "Pace::is_empty")]
     pub pace: Pace,
+    /// What learning needs to know about where the actions came from.
+    #[serde(default, skip_serializing_if = "Trail::is_empty")]
+    pub trail: Trail,
 }
 
 impl Episode {
     /// How many words the user said.
     pub fn words(&self) -> usize {
         self.text.split_whitespace().count()
+    }
+
+    /// Whether Trice acted and what it did held up: every action was
+    /// done, the user did not undo them, and where Trice checked the
+    /// result, the check found it done. A verb that reads its own result
+    /// back needs no check (ADR 0019).
+    pub fn verified(&self) -> bool {
+        self.outcome == Outcome::Acted
+            && !self.actions.is_empty()
+            && self.actions.iter().all(|a| a.done)
+            && self.reaction != Some(Reaction::Undone)
+            && self
+                .check
+                .as_ref()
+                .is_none_or(|check| check.verdict == Verdict::Done)
     }
 }

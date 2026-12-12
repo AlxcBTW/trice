@@ -35,6 +35,7 @@ pub use window::{Typed, Window};
 pub struct Focus {
     app: String,
     title: String,
+    build: String,
     target: platform::Target,
 }
 
@@ -47,6 +48,13 @@ impl Focus {
     /// The app's name, such as "Firefox".
     pub fn app(&self) -> &str {
         &self.app
+    }
+
+    /// Where the app runs from, which changes when it is updated or moved;
+    /// empty where the platform does not say. It tells whether the app is
+    /// the one a learned path was learned in.
+    pub fn build(&self) -> &str {
+        &self.build
     }
 
     /// The title of its focused window; empty where the platform does not

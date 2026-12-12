@@ -580,6 +580,7 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
             check: None,
             tokens: trice_core::Tokens::default(),
             pace: Default::default(),
+            trail: trice_core::Trail::default(),
         })
         .expect("the log takes an episode");
     }
