@@ -117,6 +117,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         outcome,
         actions: reply.actions,
         by_convention: false,
+        by_routine: false,
         reaction: None,
         check: reply.check,
         tokens: reply.tokens,

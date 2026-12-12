@@ -28,7 +28,12 @@ mod bindings {
     wasmtime::component::bindgen!({ world: "verb", path: "wit" });
 }
 
-use bindings::trice::verb::desktop::{Folder as Place, Loudness, Playback as Act};
+use bindings::trice::verb::desktop::{
+    Day as Weekday, Folder as Place, Loudness, Playback as Act, Repeating,
+};
+
+mod schedule;
+pub use schedule::{Day, FEWEST_MINUTES, MOST_MINUTES, Schedule};
 
 include!(concat!(env!("OUT_DIR"), "/guests.rs"));
 
@@ -57,6 +62,9 @@ const MAILTO: usize = 2000;
 
 /// The longest text a reminder keeps, in characters.
 const REMINDER: usize = 200;
+
+/// The longest request a routine keeps, in characters.
+const ROUTINE: usize = 500;
 
 /// The most characters a verb writes at once.
 const WRITE: usize = 20_000;
@@ -108,6 +116,18 @@ pub trait Desktop: Send + Sync {
     /// Takes back the reminder of `text` for `at` that Trice kept, that
     /// one only; false if it no longer waits.
     fn take_back_reminder(&self, at: Timestamp, text: &str) -> Result<bool, String>;
+
+    /// Keeps a routine: `request`, in the user's words, done again by
+    /// `schedule`. Returns when it runs first.
+    fn repeat(&self, request: &str, schedule: &Schedule) -> Result<Timestamp, String>;
+
+    /// Stops the routine whose request matches `about` best, and returns
+    /// its request and schedule.
+    fn stop_repeating(&self, about: &str) -> Result<(String, Schedule), String>;
+
+    /// Takes back the routine of `request` and `schedule` that Trice
+    /// kept, that one only; false if it is no longer kept.
+    fn take_back_routine(&self, request: &str, schedule: &Schedule) -> Result<bool, String>;
 
     /// What the trash holds now.
     fn trash(&self) -> Result<Trash, String>;
@@ -304,6 +324,10 @@ enum Change {
     Reminded { at: Timestamp, text: String },
     /// A reminder was forgotten.
     Forgot { at: Timestamp, text: String },
+    /// A routine was kept.
+    Repeated { request: String, schedule: Schedule },
+    /// A routine was stopped.
+    Stopped { request: String, schedule: Schedule },
 }
 
 impl Undo {
@@ -375,6 +399,19 @@ impl Change {
                 }
                 desktop.remind(*at, text)?;
                 Ok(format!("Brought back the reminder: {text}, {}.", when(*at)))
+            }
+            Self::Repeated { request, schedule } => {
+                match desktop.take_back_routine(request, schedule)? {
+                    true => Ok(format!("Took back the routine: {request}.")),
+                    false => Err(format!("The routine “{request}” is no longer kept.")),
+                }
+            }
+            Self::Stopped { request, schedule } => {
+                desktop.repeat(request, schedule)?;
+                Ok(format!(
+                    "Brought back the routine: {request}, {}.",
+                    schedule.words()
+                ))
             }
         }
     }
@@ -563,6 +600,10 @@ pub enum Permission {
     Remind,
     /// Forget a reminder that waits.
     ForgetReminder,
+    /// Keep a routine.
+    Repeat,
+    /// Stop a routine.
+    StopRepeating,
     /// Tell the time elsewhere.
     Clock,
     /// Get a page from one of the hosts the contract names.
@@ -604,6 +645,8 @@ impl Permission {
             Self::ComposeMail => "write mail",
             Self::Remind => "set reminders",
             Self::ForgetReminder => "forget reminders",
+            Self::Repeat => "keep routines",
+            Self::StopRepeating => "stop routines",
             Self::Clock => "tell the time",
             Self::Fetch => "fetch from the web",
             Self::EmptyTrash => "empty the trash",
@@ -644,6 +687,8 @@ impl Permission {
             | Self::ComposeMail
             | Self::Remind
             | Self::ForgetReminder
+            | Self::Repeat
+            | Self::StopRepeating
             | Self::EmptyTrash
             | Self::Volume
             | Self::Appearance
@@ -895,6 +940,24 @@ impl Verbs {
                 .verbs
                 .iter()
                 .filter(|verb| !verb.contract.acts())
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// The same verbs without those that keep and stop routines, for a
+    /// run that is itself a routine: it must not make more of them.
+    pub fn without_routines(&self) -> Self {
+        Self {
+            engine: self.engine.clone(),
+            desktop: Arc::clone(&self.desktop),
+            verbs: self
+                .verbs
+                .iter()
+                .filter(|verb| {
+                    !(verb.contract.permissions.iter())
+                        .any(|p| matches!(p, Permission::Repeat | Permission::StopRepeating))
+                })
                 .cloned()
                 .collect(),
         }
@@ -1324,6 +1387,20 @@ impl Run {
     }
 }
 
+impl From<Weekday> for Day {
+    fn from(day: Weekday) -> Self {
+        match day {
+            Weekday::Monday => Self::Mon,
+            Weekday::Tuesday => Self::Tue,
+            Weekday::Wednesday => Self::Wed,
+            Weekday::Thursday => Self::Thu,
+            Weekday::Friday => Self::Fri,
+            Weekday::Saturday => Self::Sat,
+            Weekday::Sunday => Self::Sun,
+        }
+    }
+}
+
 impl bindings::trice::verb::desktop::Host for Run {
     fn open_link(&mut self, url: String) -> Result<(), String> {
         self.may(Permission::OpenLink)?;
@@ -1529,6 +1606,34 @@ impl bindings::trice::verb::desktop::Host for Run {
         Ok(said)
     }
 
+    fn repeat(&mut self, request: String, repeating: Repeating) -> Result<String, String> {
+        self.may(Permission::Repeat)?;
+        let request = one_line(&request);
+        if request.is_empty() || request.chars().count() > ROUTINE {
+            return Err(format!(
+                "A routine needs a request of 1 to {ROUTINE} characters."
+            ));
+        }
+        let schedule = match repeating {
+            Repeating::At(at) => {
+                Schedule::at(&at.time, at.days.into_iter().map(Day::from).collect())?
+            }
+            Repeating::Every(minutes) => Schedule::every(minutes)?,
+        };
+        let first = self.desktop.repeat(&request, &schedule)?;
+        let said = format!("{}, first {}", schedule.words(), when(first));
+        self.changes.push(Change::Repeated { request, schedule });
+        Ok(said)
+    }
+
+    fn stop_repeating(&mut self, about: String) -> Result<String, String> {
+        self.may(Permission::StopRepeating)?;
+        let (request, schedule) = self.desktop.stop_repeating(about.trim())?;
+        let said = format!("{request}, {}", schedule.words());
+        self.changes.push(Change::Stopped { request, schedule });
+        Ok(said)
+    }
+
     fn empty_trash(&mut self) -> Result<String, String> {
         self.may(Permission::EmptyTrash)?;
         let trash = self.desktop.trash()?;
@@ -1683,6 +1788,8 @@ mod tests {
         playing: Mutex<Option<Playing>>,
         /// The reminders kept, each when and what of.
         reminders: Mutex<Vec<(i64, String)>>,
+        /// The routines kept.
+        routines: Mutex<Vec<(String, Schedule)>>,
         /// Someone else empties the trash just as Trice tries to.
         emptied_elsewhere: bool,
         trash_gone: Mutex<bool>,
@@ -1784,6 +1891,35 @@ mod tests {
             let mut kept = self.reminders.lock().unwrap();
             let meant = (at.as_millisecond(), text.to_owned());
             let at = kept.iter().position(|reminder| *reminder == meant);
+            Ok(at.map(|at| kept.remove(at)).is_some())
+        }
+
+        fn repeat(&self, request: &str, schedule: &Schedule) -> Result<Timestamp, String> {
+            self.note(format!("repeat {request} {}", schedule.words()));
+            let mut kept = self.routines.lock().unwrap();
+            let routine = (request.to_owned(), schedule.clone());
+            if kept.contains(&routine) {
+                return Err("That routine is already kept.".into());
+            }
+            kept.push(routine);
+            let zone = TimeZone::system();
+            Ok(schedule.next_after(Timestamp::now(), &zone).unwrap())
+        }
+
+        fn stop_repeating(&self, about: &str) -> Result<(String, Schedule), String> {
+            self.note(format!("stop {about}"));
+            let mut kept = self.routines.lock().unwrap();
+            match kept.iter().position(|(request, _)| request.contains(about)) {
+                Some(at) => Ok(kept.remove(at)),
+                None => Err(format!("No routine is about {about}.")),
+            }
+        }
+
+        fn take_back_routine(&self, request: &str, schedule: &Schedule) -> Result<bool, String> {
+            self.note(format!("take back {request}"));
+            let mut kept = self.routines.lock().unwrap();
+            let meant = (request.to_owned(), schedule.clone());
+            let at = kept.iter().position(|routine| *routine == meant);
             Ok(at.map(|at| kept.remove(at)).is_some())
         }
 
@@ -1958,7 +2094,9 @@ mod tests {
                 "open-link",
                 "press-keys",
                 "remind",
+                "repeat",
                 "run-command",
+                "stop-repeating",
                 "type-into",
                 "volume",
                 "weather",
@@ -2452,6 +2590,15 @@ mod tests {
             fn take_back_reminder(&self, _: Timestamp, _: &str) -> Result<bool, String> {
                 Err("no".into())
             }
+            fn repeat(&self, _: &str, _: &Schedule) -> Result<Timestamp, String> {
+                Err("no".into())
+            }
+            fn stop_repeating(&self, _: &str) -> Result<(String, Schedule), String> {
+                Err("no".into())
+            }
+            fn take_back_routine(&self, _: &str, _: &Schedule) -> Result<bool, String> {
+                Err("no".into())
+            }
             fn trash(&self) -> Result<Trash, String> {
                 Err("no".into())
             }
@@ -2915,6 +3062,116 @@ mod tests {
             verbs.contract("remind").unwrap().inverse.as_deref(),
             Some("forget-reminder")
         );
+    }
+
+    #[test]
+    fn a_routine_is_kept_with_its_times_and_stopped_by_its_words() {
+        let (verbs, desktop) = builtin();
+        let input = r#"{"request":" Tell me\nwhat is in my calendar ","at":"8:00","days":["friday","monday","tuesday","wednesday","thursday"]}"#;
+        let kept = verbs.run("repeat", input).unwrap();
+        assert!(
+            kept.starts_with(
+                "Routine kept: Tell me what is in my calendar, every weekday at 08:00, first "
+            ),
+            "{kept}"
+        );
+        let every = verbs
+            .run("repeat", r#"{"request":"Stretch","every_minutes":90}"#)
+            .unwrap();
+        assert!(every.contains("every 90 minutes, first "), "{every}");
+        let daily = verbs
+            .run("repeat", r#"{"request":"Plan","at":"07:15"}"#)
+            .unwrap();
+        assert!(daily.contains("every day at 07:15"), "{daily}");
+
+        let stopped = verbs
+            .run("stop-repeating", r#"{"about":"calendar"}"#)
+            .unwrap();
+        assert_eq!(
+            stopped,
+            "Stopped the routine: Tell me what is in my calendar, every weekday at 08:00."
+        );
+        assert!(
+            verbs
+                .run("stop-repeating", r#"{"about":"dentist"}"#)
+                .is_err()
+        );
+        assert_eq!(
+            verbs.contract("repeat").unwrap().inverse.as_deref(),
+            Some("stop-repeating")
+        );
+        assert_eq!(
+            verbs.contract("stop-repeating").unwrap().inverse.as_deref(),
+            Some("repeat")
+        );
+        assert_eq!(desktop.routines.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_routine_needs_a_request_and_times_that_make_sense() {
+        let (verbs, desktop) = builtin();
+        let refused = |input: &str| verbs.run("repeat", input).unwrap_err();
+        assert!(refused(r#"{"request":"x","every_minutes":14}"#).contains("every 15 minutes"));
+        assert!(refused(r#"{"request":"x","every_minutes":10081}"#).contains("a week"));
+        assert!(refused(r#"{"request":"x","at":"25:00"}"#).contains("is not a time of day"));
+        assert!(refused(r#"{"request":" ","at":"08:00"}"#).contains("1 to 500 characters"));
+        let long = format!(r#"{{"request":"{}","at":"08:00"}}"#, "x".repeat(501));
+        assert!(refused(&long).contains("1 to 500 characters"));
+        assert!(refused(r#"{"request":"x"}"#).contains("either at or every_minutes"));
+        assert!(refused(r#"{"request":"x","at":"08:00","every_minutes":60}"#).contains("either"));
+        assert!(
+            refused(r#"{"request":"x","every_minutes":60,"days":["monday"]}"#)
+                .contains("Days go with at")
+        );
+        assert!(
+            refused(r#"{"request":"x","at":"08:00","days":["someday"]}"#).starts_with("Expected")
+        );
+        assert!(desktop.asked().is_empty());
+    }
+
+    #[test]
+    fn keeping_and_stopping_a_routine_are_undone_by_what_the_host_recorded() {
+        let (verbs, desktop) = builtin();
+        let ran = |verb: &str, input: &str| verbs.run_asking(verb, input, Arc::new(|_| true));
+        let kept = ran("repeat", r#"{"request":"Stretch","every_minutes":60}"#);
+        kept.said.unwrap();
+        assert!(
+            verbs
+                .undo(&kept.undo)
+                .unwrap()
+                .starts_with("Took back the routine: Stretch")
+        );
+        assert!(desktop.routines.lock().unwrap().is_empty());
+        // What is no longer kept cannot be taken back.
+        let again = ran("repeat", r#"{"request":"Stretch","every_minutes":60}"#);
+        desktop.routines.lock().unwrap().clear();
+        assert_eq!(
+            verbs.undo(&again.undo).unwrap_err(),
+            "The routine “Stretch” is no longer kept."
+        );
+        // Stopping one is undone by keeping it again, as it was.
+        ran("repeat", r#"{"request":"Stretch","every_minutes":60}"#)
+            .said
+            .unwrap();
+        let stopped = ran("stop-repeating", r#"{"about":"Stretch"}"#);
+        stopped.said.unwrap();
+        assert!(desktop.routines.lock().unwrap().is_empty());
+        let back = verbs.undo(&stopped.undo).unwrap();
+        assert_eq!(back, "Brought back the routine: Stretch, every hour.");
+        assert_eq!(desktop.routines.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_routine_run_is_not_offered_the_verbs_that_make_routines() {
+        let (verbs, _) = builtin();
+        let names: Vec<String> = verbs
+            .without_routines()
+            .contracts()
+            .map(|c| c.name.clone())
+            .collect();
+        assert!(!names.iter().any(|n| n == "repeat" || n == "stop-repeating"));
+        assert!(names.iter().any(|n| n == "remind"));
+        assert_eq!(names.len(), verbs.contracts().count() - 2);
     }
 
     #[test]

@@ -114,6 +114,9 @@ pub struct Episode {
     /// Whether a convention chose the actions, rather than the model.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_convention: bool,
+    /// Whether a routine started it, rather than the user's gesture.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_routine: bool,
     /// What the user did with the outcome, once known.
     pub reaction: Option<Reaction>,
     /// What Trice found when it checked the result itself, where it did.

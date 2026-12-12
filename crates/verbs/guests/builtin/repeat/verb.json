@@ -1,0 +1,22 @@
+{
+  "name": "repeat",
+  "does": "Keeps a routine: something the user wants done again and again, at a time on chosen days or every so often. Trice does the request at those times as if the user had asked it then, and shows it at the top of the screen. Use it when the user says \"every weekday at 8, tell me what is in my calendar\", \"every hour remind me to stretch\" or \"every Monday at 9, empty my Downloads of installers\", not for something once, which is a reminder. Give the request as the user would say it to Trice then, without the times. Give either at (a time of day) with optional days, or every_minutes (15 to 10080).",
+  "input": {
+    "type": "object",
+    "properties": {
+      "request": { "type": "string", "description": "What to do each time, in the user's words and language, such as \"tell me what is in my calendar today\"" },
+      "at": { "type": "string", "description": "Time of day on the user's clock, such as 08:00 or 17:30" },
+      "days": {
+        "type": "array",
+        "items": { "type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] },
+        "description": "With at: the days it runs on; leave out for every day. Weekdays are monday to friday"
+      },
+      "every_minutes": { "type": "integer", "minimum": 15, "maximum": 10080, "description": "Instead of at: how many minutes between runs, such as 60 for every hour" }
+    },
+    "required": ["request"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["repeat"],
+  "inverse": "stop-repeating"
+}

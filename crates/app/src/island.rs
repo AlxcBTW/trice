@@ -217,6 +217,22 @@ impl Island {
         }
     }
 
+    /// Shows `view` as something any other view may replace, as for a
+    /// routine that runs while the user is elsewhere.
+    pub fn show_idle(&mut self, view: &View) {
+        self.show(view);
+        self.idle = true;
+    }
+
+    /// Lets the pointer reach the Island without giving it the keyboard,
+    /// for a question the user may not be at the computer to answer.
+    pub fn allow_clicks(&mut self) {
+        if !self.interactive {
+            trice_desktop::set_surface_interactive(&self.window, true);
+            self.interactive = true;
+        }
+    }
+
     /// Opens the panel and gives it the keyboard; results go to `app`.
     pub fn ask(&mut self, app: &str, undo: Option<&str>) {
         self.show(&View::Ask { app, undo });

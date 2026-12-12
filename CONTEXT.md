@@ -70,6 +70,10 @@ _Avoid_: call, invocation, tool call
 Something the user asked to be reminded of at a moment they named. It waits in Trice and comes back on the Island at that moment.
 _Avoid_: alarm, notification, timer
 
+**Routine**:
+A request in the user's own words and when it repeats, at a time on chosen days or every so often. Trice does it at those times as if the user had asked it then, and shows it on the Island.
+_Avoid_: schedule, cron job, automation, macro
+
 **Credit**:
 The line that names where the data a verb found comes from, shown with every answer that used it, as the data's licence asks.
 _Avoid_: attribution, citation, source

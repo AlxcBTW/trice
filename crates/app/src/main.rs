@@ -23,6 +23,7 @@ mod onboard;
 mod reaction;
 mod reminders;
 mod request;
+mod routines;
 mod servers;
 mod settings;
 
@@ -42,6 +43,7 @@ usage: trice [command]
   add URL [NAME]  add a remote MCP server; its tools become verbs
   remove NAME     remove a server
   uninstall    stop Trice and no longer start it at login
+  routines     list the routines Trice keeps and when each runs next
   report       summarise the local log
   transcribe   time speech recognition on a .wav file
   run          run Trice in this terminal instead of the background";
@@ -62,6 +64,8 @@ pub struct Paths {
     reminders: PathBuf,
     /// The remote MCP servers added, with the tools they listed.
     servers: PathBuf,
+    /// Routines that are kept.
+    routines: PathBuf,
 }
 
 impl Paths {
@@ -75,6 +79,7 @@ impl Paths {
             settings: root.join("settings.json"),
             reminders: root.join("reminders.json"),
             servers: root.join("servers.json"),
+            routines: root.join("routines.json"),
         }
     }
 }
@@ -104,6 +109,7 @@ fn main() -> ExitCode {
         ["add", url] => servers::add_command(&paths, url, None).map_err(Into::into),
         ["add", url, name] => servers::add_command(&paths, url, Some(name)).map_err(Into::into),
         ["remove", name] => servers::remove_command(&paths, name).map_err(Into::into),
+        ["routines"] => routines(&paths),
         ["report"] => report(&paths),
         ["transcribe", file] => transcribe(&paths, Path::new(file)),
         [command] if *command == background::RUN => run(&paths),
@@ -290,7 +296,37 @@ fn report(paths: &Paths) -> Result {
             );
         }
     }
+    routines(paths)?;
     println!("Log: {}", paths.log.display());
+    Ok(())
+}
+
+/// Lists the routines, each with when it runs next.
+fn routines(paths: &Paths) -> Result {
+    let kept = routines::load(&paths.routines)?;
+    if kept.is_empty() {
+        println!(
+            "Routines: none. Say what should repeat, such as \"every weekday at 8, tell me \
+             what is in my calendar\"."
+        );
+        return Ok(());
+    }
+    let zone = jiff::tz::TimeZone::system();
+    println!("Routines:");
+    for routine in &kept {
+        let next = match routine.next(&zone) {
+            Some(next) => next
+                .to_zoned_datetime(zone.clone())
+                .strftime("%a %Y-%m-%d %H:%M")
+                .to_string(),
+            None => "never".into(),
+        };
+        println!(
+            "  \u{201c}{}\u{201d}, {}; next {next}",
+            routine.request,
+            routine.schedule.words()
+        );
+    }
     Ok(())
 }
 

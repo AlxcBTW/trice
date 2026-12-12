@@ -37,6 +37,7 @@
 | "Reply that I'll send the report on Friday" | Writes the reply where your cursor was |
 | "Rename the photos in Holiday to Italy-2026 and a number" | Shows the exact PowerShell command and runs it once you say yes |
 | "Empty the recycle bin" | Says how many items and how much space go for good, then waits for your yes |
+| "Every weekday at 8, tell me what is in my calendar" | Keeps it as a routine and does it at 8 each weekday, as if you had asked, with the same questions before anything you can't take back |
 | "A bit quieter", "next song", "dark mode" | Does it at once. Tap the key and press Ctrl+Z to undo |
 
 Tap the key instead of holding it to type. While Trice works, the Island at the top of your screen says what it is about to do and shows every step.
@@ -128,6 +129,7 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 | `trice start`, `trice stop`, `trice status` | Control the background instance, which starts at login |
 | `trice doctor [--fix]` | Checks the model, microphone, hotkey and background instance, and repairs what it can |
 | `trice do "turn on dark mode"` | Does one request from a terminal or script; consent is asked there, and the command fails when the task was not done |
+| `trice routines` | Lists your routines and when each runs next |
 | `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, and how many tokens a request took |
 | `trice add URL [NAME]`, `trice remove NAME` | Adds or removes a remote MCP server and its tools |
 | `trice run` | Runs Trice in the terminal, for development |
@@ -145,7 +147,7 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 - [x] Three autonomy presets: look, ask, autopilot
 - [x] Every action reports what it changed, so long tasks need fewer model turns
 - [x] Add-ons from remote MCP servers, behind the same consent
-- [ ] Routines: "every Friday at five, put this week's invoices in one folder"
+- [x] Routines: "every Friday at five, put this week's invoices in one folder"
 - [ ] Screen pictures as a fallback for apps a screen reader can't see
 - [ ] Multi-step tasks learned from your verified runs, replayed without the model
 - [ ] One-line install for Mac and Windows

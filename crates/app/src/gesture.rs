@@ -32,6 +32,7 @@ use crate::insert::Inserter;
 use crate::island::{Due, Island, Mark, Message, View, escape};
 use crate::reaction::Reactions;
 use crate::reminders::{Reminder, Reminders};
+use crate::routines::{Clock, Due as RoutineDue, Queue, Routines};
 use crate::{Paths, Result, download_model, load_model};
 use crate::{background, servers, settings};
 
@@ -51,6 +52,13 @@ const REFOCUS: Duration = Duration::from_millis(120);
 /// Names a WAV file that stands in for the microphone, so the whole gesture
 /// can be driven end to end without anyone speaking.
 const REPLAY_VAR: &str = "TRICE_REPLAY_WAV";
+
+/// Where a routine's request comes from, as the model hears it.
+const ROUTINE_FROM: &str = "a routine the user set up; they may be away from the computer";
+
+/// How long a routine waits for the user's answer to a question for
+/// consent, while they may be away. After that the answer is no.
+const ROUTINE_WAITS: Duration = Duration::from_secs(30 * 60);
 
 /// The longest outcome the Island shows, in characters.
 const LABEL: usize = 60;
@@ -130,12 +138,21 @@ pub fn run(paths: &Paths) -> Result {
         },
     );
     let forward = proxy.clone();
-    let reminders = Reminders::start(paths.reminders.clone(), move |reminder| {
+    let reminders = Arc::new(Reminders::start(paths.reminders.clone(), move |reminder| {
         let _ = forward.send_event(Event::Reminded(reminder));
-    });
+    }));
+    let forward = proxy.clone();
+    let routines = Arc::new(Routines::start(
+        paths.routines.clone(),
+        Clock::system(),
+        move |due| {
+            let _ = forward.send_event(Event::Routine(due));
+        },
+    ));
     let forward = proxy.clone();
     let hands: Hands = Box::new(move |chore| forward.send_event(Event::Chore(chore)).is_ok());
-    let desktop = Desktop::new(Some(Arc::new(reminders)), Some(hands));
+    let desktop = Desktop::new(Some(Arc::clone(&reminders)), Some(hands))
+        .with_routines(Arc::clone(&routines));
     let verbs = match Verbs::builtin(Arc::new(desktop)) {
         Ok(verbs) => {
             let remotes = servers::load(paths, &servers::System);
@@ -147,6 +164,11 @@ pub fn run(paths: &Paths) -> Result {
             None
         }
     };
+    // A routine has verbs of its own: they never make more routines.
+    let routine_verbs = verbs.as_ref().map(|verbs| {
+        let desktop = routine_desktop(&reminders, proxy.clone());
+        Arc::new(verbs.on(Arc::new(desktop)).without_routines())
+    });
 
     let mut gesture = Gesture {
         hotkey,
@@ -161,6 +183,11 @@ pub fn run(paths: &Paths) -> Result {
         proxy,
         provider,
         verbs,
+        routines,
+        routine_verbs,
+        queue: Queue::default(),
+        routine: None,
+        routine_runs: 0,
         questions: 0,
         consents: 0,
         undoable: None,
@@ -275,6 +302,29 @@ enum Event {
     },
     /// A reminder came due.
     Reminded(Reminder),
+    /// A routine came due.
+    Routine(RoutineDue),
+    /// What routine run `id` has come to so far.
+    Routining {
+        id: u64,
+        run: Run,
+    },
+    /// Routine run `id` needs the user's consent; `reply` carries their
+    /// answer.
+    RoutineAsked {
+        id: u64,
+        consent: Consent,
+        reply: mpsc::Sender<bool>,
+    },
+    /// Nobody answered routine run `id`'s question in time.
+    RoutineUnasked {
+        id: u64,
+    },
+    /// Routine run `id` is over.
+    Routined {
+        id: u64,
+        done: Done,
+    },
     /// What the user did with the text of the episode that started at
     /// `episode`.
     Reacted {
@@ -397,6 +447,24 @@ struct Undoable {
 /// How long after an action the panel offers to undo it.
 const UNDO_FOR: Duration = Duration::from_secs(10 * 60);
 
+/// The routine that runs, as the Island shows it.
+struct Running {
+    id: u64,
+    request: String,
+    /// What Trice has said and done for it so far.
+    run: Run,
+    /// A question for consent that waits for the user, who may be away.
+    waiting: Option<Waiting>,
+    started_ms: u64,
+    started: Instant,
+}
+
+/// A routine's question and where its answer goes.
+struct Waiting {
+    asking: Asking,
+    consent: Consent,
+}
+
 /// A question for consent that waits for its answer.
 struct Asking {
     id: u64,
@@ -465,8 +533,18 @@ struct Gesture {
     /// The latest action, while it can be undone from the panel.
     undoable: Option<Undoable>,
     /// Reminders that came due and are not yet seen: on the Island, or
-    /// waiting for the gesture under way to end.
+    /// waiting for the gesture under way to end. What routines came to
+    /// is among them.
     due: Vec<Reminder>,
+    routines: Arc<Routines>,
+    /// What a routine may do: the verbs, without those that make routines.
+    routine_verbs: Option<Arc<Verbs>>,
+    /// Routines that came due and wait for the Island, and the one that runs.
+    queue: Queue,
+    /// The routine that runs.
+    routine: Option<Running>,
+    /// Routines run since start.
+    routine_runs: u64,
     log: Log,
     island: Island,
     press: Option<Press>,
@@ -527,6 +605,15 @@ impl Gesture {
                 reply,
             } => self.asked(generation, &consent, reply),
             Event::Reminded(reminder) => self.reminded(reminder),
+            Event::Routine(due) => {
+                println!("trice: routine due: {}", due.routine.request);
+                self.queue.push(due);
+                self.start_routine();
+            }
+            Event::Routining { id, run } => self.routining(id, run),
+            Event::RoutineAsked { id, consent, reply } => self.routine_asked(id, &consent, reply),
+            Event::RoutineUnasked { id } => self.routine_unasked(id),
+            Event::Routined { id, done } => self.routined(id, done),
             Event::Learned {
                 generation,
                 conventions,
@@ -544,7 +631,12 @@ impl Gesture {
         if self.press.is_some() {
             return; // the key repeats while held
         }
-        if self.island.idle() {
+        if self.routine_asks() {
+            // The question on the Island is answered from the keyboard.
+            self.island.take_keyboard();
+            return;
+        }
+        if self.island.idle() && self.routine.is_none() {
             // The reminders on the Island have been seen.
             self.due.clear();
         }
@@ -839,13 +931,34 @@ impl Gesture {
 
     /// The question for consent `id`, if it still waits for its answer.
     fn asking(&self, id: u64) -> Option<&Asking> {
-        let panel = self.panel.as_ref()?;
-        panel.consent.as_ref().filter(|asking| asking.id == id)
+        let panel = self.panel.as_ref().and_then(|panel| panel.consent.as_ref());
+        let routine = (self.routine.as_ref())
+            .and_then(|running| running.waiting.as_ref())
+            .map(|waiting| &waiting.asking);
+        panel
+            .into_iter()
+            .chain(routine)
+            .find(|asking| asking.id == id)
     }
 
     /// The user answered the question `id`; the model goes on. An answer
     /// to a question that no longer waits reaches nothing.
     fn consented(&mut self, id: u64, given: bool) {
+        let routine = (self.routine.as_mut())
+            .filter(|running| running.waiting.as_ref().is_some_and(|w| w.asking.id == id))
+            .and_then(|running| running.waiting.take());
+        if let Some(waiting) = routine {
+            println!(
+                "trice: routine consent {}",
+                if given { "given" } else { "refused" }
+            );
+            let _ = waiting.asking.reply.send(given);
+            self.island.release();
+            if self.press.is_none() && self.panel.is_none() {
+                self.paint_routine();
+            }
+            return;
+        }
         if self.asking(id).is_none() {
             return;
         }
@@ -871,7 +984,11 @@ impl Gesture {
     fn reminded(&mut self, reminder: Reminder) {
         println!("trice: reminder: {}", reminder.text);
         self.due.push(reminder);
-        if self.press.is_none() && self.panel.is_none() && self.island.idle() {
+        if self.press.is_none()
+            && self.panel.is_none()
+            && self.routine.is_none()
+            && self.island.idle()
+        {
             self.remind();
         }
     }
@@ -883,6 +1000,10 @@ impl Gesture {
             true => self.island.hide(),
             false => self.remind(),
         }
+        // A routine that runs has the Island again, and the next waits no
+        // longer.
+        self.show_routine();
+        self.start_routine();
     }
 
     fn remind(&mut self) {
@@ -896,6 +1017,287 @@ impl Gesture {
             .collect();
         self.island.release();
         self.island.show(&View::Reminders { due: &due });
+    }
+
+    /// Whether a routine's question shows on the Island, which the key
+    /// then answers instead of starting a gesture.
+    fn routine_asks(&self) -> bool {
+        self.panel.is_none()
+            && !self.island.idle()
+            && (self.routine.as_ref()).is_some_and(|running| running.waiting.is_some())
+    }
+
+    /// Starts the routine that waits longest, if nothing else has the
+    /// Island: no gesture, and no routine that runs. The run goes on a
+    /// thread of its own, as a gesture's does, with the user's autonomy.
+    fn start_routine(&mut self) {
+        let free = self.press.is_none()
+            && self.panel.is_none()
+            && self.routine.is_none()
+            && self.island.idle();
+        let routines = Arc::clone(&self.routines);
+        let now = i64::try_from(unix_ms()).unwrap_or(i64::MAX);
+        let Some(due) = self
+            .queue
+            .next(now, free, |routine| routines.keeps(routine))
+        else {
+            return;
+        };
+        self.routine_runs += 1;
+        let id = self.routine_runs;
+        let request = due.routine.request;
+        println!("trice: routine: {request}");
+        self.routine = Some(Running {
+            id,
+            request: request.clone(),
+            run: Run::default(),
+            waiting: None,
+            started_ms: unix_ms(),
+            started: Instant::now(),
+        });
+        self.paint_routine();
+        let provider = match &self.provider {
+            Ok(provider) => Arc::clone(provider),
+            Err(unset) => {
+                let done = Done {
+                    actions: Vec::new(),
+                    by_convention: false,
+                    undo: Undo::default(),
+                    ended: Err(unset.text.into()),
+                    check: None,
+                    tokens: Tokens::default(),
+                    run: Run::default(),
+                };
+                return self.routined(id, done);
+            }
+        };
+        let autonomy = self.autonomy();
+        let verbs = match autonomy.acts() {
+            true => self.routine_verbs.clone(),
+            false => (self.routine_verbs.as_ref()).map(|verbs| Arc::new(verbs.finding_out())),
+        };
+        let proxy = self.proxy.clone();
+        let forward = self.proxy.clone();
+        // The user may be away: a question waits for them, and no answer
+        // in time is no (ADR 0022).
+        let ask: Ask = Arc::new(move |consent: &Consent| {
+            if !autonomy.asks(consent.class) {
+                return true;
+            }
+            let (reply, answer) = mpsc::channel();
+            let asked = Event::RoutineAsked {
+                id,
+                consent: consent.clone(),
+                reply,
+            };
+            if forward.send_event(asked).is_err() {
+                return false;
+            }
+            let given = answer.recv_timeout(ROUTINE_WAITS).unwrap_or(false);
+            if !given {
+                let _ = forward.send_event(Event::RoutineUnasked { id });
+            }
+            given
+        });
+        thread::Builder::new()
+            .name("trice-routine".into())
+            .spawn(move || {
+                let question = Question {
+                    text: &request,
+                    app: ROUTINE_FROM,
+                    title: "",
+                    selected: None,
+                    autonomy,
+                };
+                let verbs = verbs.as_deref();
+                let reply = provider.answer(&question, verbs, &ask, |run| {
+                    let _ = proxy.send_event(Event::Routining {
+                        id,
+                        run: run.clone(),
+                    });
+                });
+                let done = Done {
+                    actions: reply.actions,
+                    by_convention: false,
+                    undo: reply.undo,
+                    ended: reply.text,
+                    check: reply.check,
+                    tokens: reply.tokens,
+                    run: reply.run,
+                };
+                let _ = proxy.send_event(Event::Routined { id, done });
+            })
+            .expect("the routine thread could not start");
+    }
+
+    /// What routine run `id` has come to so far shows, unless a gesture
+    /// has the Island.
+    fn routining(&mut self, id: u64, run: Run) {
+        let Some(running) = self.routine.as_mut().filter(|running| running.id == id) else {
+            return;
+        };
+        running.run = run;
+        if running.waiting.is_none() {
+            self.show_routine();
+        }
+    }
+
+    /// The routine's question for consent, which waits for the user, who
+    /// may be away. It shows once nothing else has the Island.
+    fn routine_asked(&mut self, id: u64, consent: &Consent, reply: mpsc::Sender<bool>) {
+        let Some(running) = self.routine.as_mut().filter(|running| running.id == id) else {
+            return;
+        };
+        self.consents += 1;
+        let said = format!("{} {}", consent.question, consent.consequence);
+        println!("trice: routine asks: {said}");
+        running.waiting = Some(Waiting {
+            asking: Asking {
+                id: self.consents,
+                said,
+                reply,
+            },
+            consent: consent.clone(),
+        });
+        self.show_routine();
+    }
+
+    /// The question went unanswered: the routine goes on with a no.
+    fn routine_unasked(&mut self, id: u64) {
+        let Some(running) = self.routine.as_mut().filter(|running| running.id == id) else {
+            return;
+        };
+        if running.waiting.take().is_none() {
+            return;
+        }
+        println!("trice: routine: no answer in time, so no");
+        self.island.release();
+        if self.press.is_none() && self.panel.is_none() {
+            self.paint_routine();
+        }
+    }
+
+    /// Shows the routine that runs, if nothing else has the Island.
+    fn show_routine(&mut self) {
+        if self.press.is_none() && self.panel.is_none() && self.island.idle() {
+            self.paint_routine();
+        }
+    }
+
+    /// Shows the routine that runs: its question, or what it says and does.
+    fn paint_routine(&mut self) {
+        let Some(running) = &self.routine else {
+            return;
+        };
+        let title = format!("Routine: {}", running.request);
+        match &running.waiting {
+            Some(Waiting { asking, consent }) => {
+                let question = format!(
+                    "Routine \u{201c}{}\u{201d}: {}",
+                    shorten(&running.request, 40),
+                    consent.question
+                );
+                self.island.show(&View::Consent {
+                    id: asking.id,
+                    question: &question,
+                    exact: consent.exact.as_deref(),
+                    consequence: &consent.consequence,
+                    act: &consent.act,
+                });
+                self.island.allow_clicks();
+            }
+            None => {
+                let mut lines = vec![Line::Said { text: title }];
+                lines.extend(running.run.lines.iter().cloned());
+                self.island.show_idle(&View::Answer {
+                    lines: &lines,
+                    done: false,
+                    insert: false,
+                    credit: None,
+                });
+            }
+        }
+    }
+
+    /// The routine is over: it is logged, and what came of it waits on the
+    /// Island with the reminders until the user's next gesture.
+    fn routined(&mut self, id: u64, done: Done) {
+        let Some(running) = self.routine.take_if(|running| running.id == id) else {
+            return;
+        };
+        self.queue.finished();
+        let Done {
+            actions,
+            undo,
+            ended,
+            check,
+            tokens,
+            ..
+        } = done;
+        let acted = !undo.is_empty()
+            || actions.iter().any(|action| {
+                action.done
+                    && (self.verbs.as_deref())
+                        .and_then(|verbs| verbs.contract(&action.verb))
+                        .is_some_and(Contract::acts)
+            });
+        let words = ended
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned();
+        let shortfall = check
+            .as_ref()
+            .filter(|check| check.verdict != Verdict::Done)
+            .map(|check| match check.verdict {
+                Verdict::NotDone => format!("not done yet: {}", check.why),
+                _ => "could not tell whether it worked".to_owned(),
+            });
+        let said = match (&ended, shortfall) {
+            (Err(why), _) => format!("stopped: {why}"),
+            (_, Some(shortfall)) => shortfall,
+            (_, None) if !words.is_empty() => words.clone(),
+            _ => actions
+                .iter()
+                .map(|action| action.report.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+        };
+        let outcome = match (&ended, acted) {
+            (_, true) => Outcome::Acted,
+            (Ok(_), false) => Outcome::Answered(words),
+            (Err(why), false) => Outcome::Failed(why.clone()),
+        };
+        let episode = Episode {
+            started_at_ms: running.started_ms,
+            held_ms: 0,
+            latency_ms: millis(running.started.elapsed()),
+            app: None,
+            asked: true,
+            text: running.request.clone(),
+            outcome,
+            actions,
+            by_convention: false,
+            by_routine: true,
+            reaction: None,
+            check,
+            tokens,
+        };
+        if let Err(e) = self.log.append(&episode) {
+            eprintln!("trice: the log could not be written: {e}");
+        }
+        println!("{}", describe(&episode));
+        let text = format!("{}: {said}", shorten(&running.request, 40));
+        let at_ms = i64::try_from(unix_ms()).unwrap_or(i64::MAX);
+        self.due.push(Reminder {
+            at_ms,
+            text: shorten(&text, 220),
+        });
+        self.island.release();
+        if self.press.is_none() && self.panel.is_none() && self.island.idle() {
+            self.remind();
+        }
+        self.start_routine();
     }
 
     /// Asks the model on a thread of its own; the answer streams back as
@@ -1406,6 +1808,7 @@ impl Gesture {
             outcome,
             actions: Vec::new(),
             by_convention: false,
+            by_routine: false,
             reaction: None,
             check: None,
             tokens: Tokens::default(),
@@ -1637,6 +2040,7 @@ fn credit(verbs: Option<&Verbs>, actions: &[Action]) -> Option<String> {
 /// the reminders Trice keeps while it runs, and the windows of apps.
 pub(crate) struct Desktop {
     reminders: Option<Arc<Reminders>>,
+    routines: Option<Arc<Routines>>,
     hands: Option<Hands>,
     /// The window Trice looked at last, whose numbers the model goes by.
     seen: Mutex<Option<Window>>,
@@ -1710,10 +2114,17 @@ impl Desktop {
     pub(crate) fn new(reminders: Option<Arc<Reminders>>, hands: Option<Hands>) -> Self {
         Self {
             reminders,
+            routines: None,
             hands,
             seen: Mutex::new(None),
             acted: Mutex::new(None),
         }
+    }
+
+    /// The same desktop, keeping routines in `routines`.
+    pub(crate) fn with_routines(mut self, routines: Arc<Routines>) -> Self {
+        self.routines = Some(routines);
+        self
     }
 
     /// Notes that Trice opened, clicked or pressed something just now.
@@ -1824,6 +2235,12 @@ impl Desktop {
         };
         forward(window)?;
         with(window)
+    }
+
+    fn routines(&self) -> std::result::Result<&Routines, String> {
+        self.routines
+            .as_deref()
+            .ok_or_else(|| "Routines need Trice running in the background.".into())
     }
 
     fn reminders(&self) -> std::result::Result<&Reminders, String> {
@@ -1953,6 +2370,30 @@ impl trice_verbs::Desktop for Desktop {
         })
     }
 
+    fn repeat(
+        &self,
+        request: &str,
+        schedule: &trice_verbs::Schedule,
+    ) -> std::result::Result<jiff::Timestamp, String> {
+        self.routines()?.add(request, schedule)
+    }
+
+    fn stop_repeating(
+        &self,
+        about: &str,
+    ) -> std::result::Result<(String, trice_verbs::Schedule), String> {
+        let stopped = self.routines()?.forget(about)?;
+        Ok((stopped.request, stopped.schedule))
+    }
+
+    fn take_back_routine(
+        &self,
+        request: &str,
+        schedule: &trice_verbs::Schedule,
+    ) -> std::result::Result<bool, String> {
+        self.routines()?.take_back(request, schedule)
+    }
+
     fn trash(&self) -> std::result::Result<trice_verbs::Trash, String> {
         let (items, bytes) = trice_desktop::trash()?;
         Ok(trice_verbs::Trash {
@@ -2022,6 +2463,28 @@ impl trice_verbs::Desktop for Desktop {
     fn set_dark(&self, dark: bool) -> std::result::Result<(), String> {
         trice_desktop::set_dark(dark)
     }
+}
+
+/// The desktop a routine's verbs act on. Nobody is working in an app for
+/// it, so it has no app to write into or to look at without a name; keys
+/// it presses go where the keyboard is.
+fn routine_desktop(reminders: &Arc<Reminders>, proxy: EventLoopProxy<Event>) -> Desktop {
+    let hands: Hands = Box::new(move |chore| match chore {
+        Chore::Where { reply } => {
+            let _ = reply.send(None);
+            true
+        }
+        Chore::Write { reply, .. } => {
+            let _ = reply.send(Err(
+                "A routine has no app the user was working in to type into; \
+                 look at the app by name and type into its field."
+                    .into(),
+            ));
+            true
+        }
+        keys @ Chore::Keys { .. } => proxy.send_event(Event::Chore(keys)).is_ok(),
+    });
+    Desktop::new(Some(Arc::clone(reminders)), Some(hands))
 }
 
 fn millis(d: Duration) -> u64 {
