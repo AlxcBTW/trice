@@ -1566,7 +1566,7 @@ pub(crate) struct Desktop {
     hands: Option<Hands>,
     /// The window Trice looked at last, whose numbers the model goes by.
     seen: Mutex<Option<Window>>,
-    /// When Trice last clicked or pressed keys.
+    /// When Trice last opened, clicked or pressed something.
     acted: Mutex<Option<Instant>>,
 }
 
@@ -1613,6 +1613,16 @@ const COMMAND: Duration = Duration::from_secs(60);
 /// as when a click starts a playlist.
 const SETTLING: Duration = Duration::from_secs(3);
 
+/// How long after Trice opened, clicked or pressed something a window it
+/// looks at may still be changing, as a page that loads.
+const RECENT: Duration = Duration::from_secs(10);
+
+/// How long a look waits for such a window to stop changing.
+const STEADY: Duration = Duration::from_secs(2);
+
+/// How often a changing window is read again.
+const REREAD: Duration = Duration::from_millis(250);
+
 /// What clicking and typing say before any look.
 const LOOK_FIRST: &str = "Look at the app first.";
 
@@ -1628,9 +1638,43 @@ impl Desktop {
         }
     }
 
-    /// Notes that Trice clicked or pressed keys just now.
+    /// Notes that Trice opened, clicked or pressed something just now.
     fn acted(&self) {
         *self.acted.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    /// How long ago Trice last opened, clicked or pressed something.
+    fn since_acted(&self) -> Option<Duration> {
+        self.acted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(|at| at.elapsed())
+    }
+
+    /// `window`, read again until it stops changing while what Trice just
+    /// did may still be changing it, so the model does not look at a page
+    /// that is still loading.
+    fn steady(&self, mut window: Window) -> Window {
+        if self.since_acted().is_none_or(|since| since > RECENT) {
+            return window;
+        }
+        let outline = |look: &Look| {
+            let controls = look.controls.iter();
+            let names: Vec<(trice_core::Kind, String)> =
+                controls.map(|c| (c.kind, c.name.clone())).collect();
+            (look.title.clone(), names)
+        };
+        let until = Instant::now() + STEADY;
+        while Instant::now() < until {
+            thread::sleep(REREAD);
+            let Ok(again) = window.again() else { break };
+            let same = outline(again.look()) == outline(window.look());
+            window = again;
+            if same {
+                break;
+            }
+        }
+        window
     }
 
     /// Has the event loop do the chore `make` builds around where to reply,
@@ -1695,11 +1739,15 @@ impl Desktop {
 
 impl trice_verbs::Desktop for Desktop {
     fn open_link(&self, url: &str) -> std::result::Result<(), String> {
-        trice_desktop::open_link(url)
+        trice_desktop::open_link(url)?;
+        self.acted();
+        Ok(())
     }
 
     fn open_app(&self, name: &str) -> std::result::Result<String, String> {
-        trice_desktop::open_app(name)
+        let opened = trice_desktop::open_app(name)?;
+        self.acted();
+        Ok(opened)
     }
 
     fn write(&self, text: &str) -> std::result::Result<String, String> {
@@ -1712,6 +1760,7 @@ impl trice_verbs::Desktop for Desktop {
             Some(app) => Window::of_app(app, OPENING)?,
             None => self.theirs()?,
         };
+        let window = self.steady(window);
         let look = window.look().clone();
         *self.seen() = Some(window);
         Ok(look)
@@ -1846,8 +1895,8 @@ impl trice_verbs::Desktop for Desktop {
             Next => To::Next,
             Previous => To::Previous,
         });
-        let settle = match *self.acted.lock().unwrap_or_else(|e| e.into_inner()) {
-            Some(at) => SETTLING.saturating_sub(at.elapsed()),
+        let settle = match self.since_acted() {
+            Some(since) => SETTLING.saturating_sub(since),
             None => Duration::ZERO,
         };
         Ok(

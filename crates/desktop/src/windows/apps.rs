@@ -8,8 +8,8 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
     IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
     IUIAutomationTogglePattern, IUIAutomationValuePattern, ToggleState_On, TreeScope,
-    TreeScope_Children, TreeScope_Element, TreeScope_Subtree, UIA_CONTROLTYPE_ID,
-    UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    TreeScope_Children, TreeScope_Element, TreeScope_Subtree, UIA_BoundingRectanglePropertyId,
+    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
     UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId,
     UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_LegacyIAccessiblePatternId, UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
@@ -171,6 +171,7 @@ unsafe fn request(
             UIA_NamePropertyId,
             UIA_LocalizedControlTypePropertyId,
             UIA_IsOffscreenPropertyId,
+            UIA_BoundingRectanglePropertyId,
             UIA_IsEnabledPropertyId,
             UIA_HasKeyboardFocusPropertyId,
             UIA_IsPasswordPropertyId,
@@ -270,9 +271,15 @@ unsafe fn describe(element: &IUIAutomationElement, depth: usize) -> Option<Found
             .GetCachedPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
             .ok()
             .is_some_and(|item| yes(item.CachedIsSelected()));
+        // Some apps, Firefox among them, keep the items of a closed menu,
+        // with no room on the screen.
+        let folded = matches!(kind, Kind::Menu | Kind::MenuItem)
+            && element
+                .CachedBoundingRectangle()
+                .is_ok_and(|area| area.right <= area.left || area.bottom <= area.top);
         Some(Found {
             depth,
-            offscreen: yes(element.CachedIsOffscreen()),
+            offscreen: yes(element.CachedIsOffscreen()) || folded,
             control: Control {
                 depth: 0,
                 kind,
