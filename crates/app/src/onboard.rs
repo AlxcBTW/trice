@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 use trice_core::{Log, Outcome};
 use trice_voice::{Microphone, Transcriber, default_microphone};
 
+use crate::answer::Provider;
 use crate::background::{self, State};
 use crate::doctor::{self, Finding, Status, decibels};
-use crate::{Paths, Result, gesture};
+use crate::{Paths, Result, gesture, settings};
 
 /// How long the microphone test listens.
 const LISTEN: Duration = Duration::from_secs(4);
@@ -43,12 +44,11 @@ pub fn run(paths: &Paths) -> Result {
     let hotkey_free = hotkey.status == Status::Ok;
     show("Hotkey", &hotkey);
     if !hotkey_free {
-        return Err(
-            "Trice needs its key; set TRICE_HOTKEY to a free one and run trice onboard again"
-                .into(),
-        );
+        return Err("Trice needs its key: choose a free one with \
+                    trice config set TRICE_HOTKEY, then run trice onboard again"
+            .into());
     }
-    show("Answers", &doctor::answers());
+    show("Answers", &answers(paths));
 
     show(
         "At login",
@@ -143,6 +143,27 @@ fn meter(rms: f32) -> String {
     format!("{}{}", "█".repeat(filled), "·".repeat(WIDTH - filled))
 }
 
+/// Checks the answer service, and offers to add a Claude key when none is
+/// set. Answers are optional: dictation works without them.
+fn answers(paths: &Paths) -> Finding {
+    if Provider::configured(paths).is_ok() {
+        return doctor::answers(paths);
+    }
+    println!("  Answers need a model. Paste a Claude API key to use Claude; it is kept in the");
+    println!("  system keychain. Press Enter to skip. Keys are at console.anthropic.com.");
+    let key = rpassword::prompt_password("  Key: ").unwrap_or_default();
+    if key.trim().is_empty() {
+        return doctor::answers(paths);
+    }
+    match settings::set(paths, "ANTHROPIC_API_KEY", &key) {
+        Ok(()) => doctor::answers(paths),
+        Err(why) => Finding::broken(
+            format!("the key could not be saved: {why}"),
+            "Run trice config set ANTHROPIC_API_KEY.",
+        ),
+    }
+}
+
 /// Asks a yes-or-skip question on the terminal. Enter means yes.
 fn ask(question: &str) -> bool {
     println!("  {question}");
@@ -152,7 +173,7 @@ fn ask(question: &str) -> bool {
 
 /// Waits for the user's first gesture and says how it went.
 fn first_gesture(paths: &Paths) -> Result {
-    let (spec, _) = gesture::hotkey()?;
+    let (spec, _) = gesture::hotkey(paths)?;
     let seen = Log::read(&paths.log).map(|e| e.len()).unwrap_or(0);
     println!("\nTry it: click into any text field, hold {spec}, say a sentence and let go.");
     println!("Tap {spec} instead to ask a question. Press Enter here when you're done.");

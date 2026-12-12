@@ -2,14 +2,15 @@
 //! service that speaks OpenAI's chat format (OpenAI, Ollama, LM Studio,
 //! OpenRouter).
 //!
-//! Configuration comes from the environment until `trice onboard` exists:
-//! `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` and/or `OPENAI_BASE_URL`, and
-//! `TRICE_MODEL` to pick a model.
+//! The settings that choose one are `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`
+//! and/or `OPENAI_BASE_URL`, and `TRICE_MODEL` to pick a model.
 
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+use crate::{Paths, settings};
 
 const CLAUDE_API: &str = "https://api.anthropic.com/v1";
 const ANTHROPIC_VERSION: &str = "2026-10-21";
@@ -64,9 +65,9 @@ pub enum Provider {
 }
 
 impl Provider {
-    /// The provider the environment configures.
-    pub fn from_env() -> Result<Self, Unset> {
-        Self::from_vars(|name| std::env::var(name).ok().filter(|v| !v.trim().is_empty()))
+    /// The provider the settings choose.
+    pub fn configured(paths: &Paths) -> Result<Self, Unset> {
+        Self::from_vars(|name| settings::get(paths, name))
     }
 
     fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, Unset> {
@@ -82,15 +83,15 @@ impl Provider {
         if key.is_none() && base.is_none() {
             return Err(Unset {
                 text: "No model is connected.",
-                fix: "Set <code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code>, or point \
-                      <code>OPENAI_BASE_URL</code> at a local model. Then restart Trice.",
+                fix: "Run <code>trice config set ANTHROPIC_API_KEY</code> to use Claude, or set \
+                      <code>OPENAI_BASE_URL</code> the same way for a local model.",
             });
         }
         let Some(model) = model else {
             return Err(Unset {
                 text: "Trice doesn't know which model to ask.",
-                fix: "Set <code>TRICE_MODEL</code> to a model your service offers. Then restart \
-                      Trice.",
+                fix: "Run <code>trice config set TRICE_MODEL</code> with a model your service \
+                      offers.",
             });
         };
         Ok(Self::OpenAi {

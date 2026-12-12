@@ -77,7 +77,7 @@ pub fn run(paths: &Paths, fix: bool) -> Result {
     }
     show("Microphone", microphone());
     show("Hotkey", hotkey(paths));
-    show("Answers", answers());
+    show("Answers", answers(paths));
     show("Log", log(paths));
     show("Background", running(paths, fix && model_complete));
 
@@ -185,12 +185,12 @@ pub(crate) fn decibels(rms: f32) -> String {
 }
 
 pub(crate) fn hotkey(paths: &Paths) -> Finding {
-    let (spec, hotkey) = match gesture::hotkey() {
+    let (spec, hotkey) = match gesture::hotkey(paths) {
         Ok(parsed) => parsed,
         Err(e) => {
             return Finding::broken(
                 e.to_string(),
-                "Set TRICE_HOTKEY to a combination such as ctrl+alt+space.",
+                "Run trice config set TRICE_HOTKEY with a combination such as ctrl+alt+space.",
             );
         }
     };
@@ -205,13 +205,13 @@ pub(crate) fn hotkey(paths: &Paths) -> Finding {
         Ok(()) => Finding::ok(format!("{spec} is free")),
         Err(_) => Finding::broken(
             format!("{spec} is taken"),
-            "Quit the app that uses it (Trice itself, if it is running), or set TRICE_HOTKEY.",
+            "Quit the app that uses it, or choose another with trice config set TRICE_HOTKEY.",
         ),
     }
 }
 
-pub(crate) fn answers() -> Finding {
-    let provider = match Provider::from_env() {
+pub(crate) fn answers(paths: &Paths) -> Finding {
+    let provider = match Provider::configured(paths) {
         Ok(provider) => provider,
         Err(unset) => {
             return Finding::note(
@@ -224,7 +224,7 @@ pub(crate) fn answers() -> Finding {
         Ok(()) => Finding::ok(format!("{} answers", provider.model())),
         Err(why) => Finding::broken(
             format!("{}: {why}", provider.model()),
-            "Check the key, the address and TRICE_MODEL.",
+            "Check the key, the address and the model with trice config.",
         ),
     }
 }

@@ -20,6 +20,7 @@ mod gesture;
 mod insert;
 mod island;
 mod onboard;
+mod settings;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -32,6 +33,7 @@ usage: trice [command]
   stop         stop it
   status       say whether it runs
   doctor       check everything Trice needs; --fix repairs what it can
+  config       show the settings; config set NAME [VALUE], config unset NAME
   uninstall    stop Trice and no longer start it at login
   report       summarise the local log
   transcribe   time speech recognition on a .wav file
@@ -47,6 +49,8 @@ pub struct Paths {
     pid: PathBuf,
     /// Why the background instance last stopped, if it failed.
     failure: PathBuf,
+    /// Settings other than secrets.
+    settings: PathBuf,
 }
 
 impl Paths {
@@ -57,6 +61,7 @@ impl Paths {
             log: root.join("log.jsonl"),
             pid: root.join("trice.pid"),
             failure: root.join("failure.txt"),
+            settings: root.join("settings.json"),
         }
     }
 }
@@ -76,6 +81,10 @@ fn main() -> ExitCode {
         ["doctor"] => doctor::run(&paths, false),
         ["doctor", "--fix"] => doctor::run(&paths, true),
         ["uninstall"] => uninstall(&paths),
+        ["config"] => config(&paths),
+        ["config", "set", name] => config_set(&paths, name, None),
+        ["config", "set", name, value] => config_set(&paths, name, Some(value)),
+        ["config", "unset", name] => config_set(&paths, name, Some("")),
         ["report"] => report(&paths),
         ["transcribe", file] => transcribe(&paths, Path::new(file)),
         [command] if *command == background::RUN => run(&paths),
@@ -118,7 +127,7 @@ fn run(paths: &Paths) -> Result {
 
 fn start(paths: &Paths) -> Result {
     let pid = background::start(paths)?;
-    let (spec, _) = gesture::hotkey()?;
+    let (spec, _) = gesture::hotkey(paths)?;
     println!("Trice is running (process {pid}).");
     println!("Hold {spec} and speak to dictate; tap it to ask.");
     Ok(())
@@ -152,6 +161,42 @@ fn uninstall(paths: &Paths) -> Result {
         "Your log and the speech model are in {}. Delete that folder to remove them too.",
         paths.root.display()
     );
+    Ok(())
+}
+
+fn config(paths: &Paths) -> Result {
+    for (name, what) in settings::ALL {
+        let value = match settings::lookup(paths, name) {
+            Some((value, settings::Source::Saved)) => settings::masked(name, &value),
+            Some((value, settings::Source::Environment)) => {
+                format!("{} (from the environment)", settings::masked(name, &value))
+            }
+            None => "not set".into(),
+        };
+        println!("{name:<18} {value}");
+        println!("{:<18} {what}", "");
+    }
+    println!("\nChange one with trice config set NAME VALUE; leave out VALUE to type it unseen.");
+    Ok(())
+}
+
+/// Saves a setting, asking for it when no value is given, and restarts a
+/// running Trice so it takes effect.
+fn config_set(paths: &Paths, name: &str, value: Option<&str>) -> Result {
+    let value = match value {
+        Some(value) => value.to_owned(),
+        None => rpassword::prompt_password(format!("{name}: "))?,
+    };
+    settings::set(paths, name, &value)?;
+    match value.trim().is_empty() {
+        true => println!("{name} removed."),
+        false => println!("{name} saved."),
+    }
+    if let background::State::Running(_) = background::state(paths) {
+        background::stop(paths)?;
+        let pid = background::start(paths)?;
+        println!("Trice restarted (process {pid}) to use it.");
+    }
     Ok(())
 }
 

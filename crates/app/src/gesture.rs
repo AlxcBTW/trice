@@ -20,10 +20,10 @@ use trice_desktop::Focus;
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
-use crate::background;
 use crate::insert::Inserter;
 use crate::island::{Island, Mark, Message, View, escape};
 use crate::{Paths, Result, download_model, load_model};
+use crate::{background, settings};
 
 /// The gesture key unless `TRICE_HOTKEY` names another, such as "ctrl+alt+space".
 const DEFAULT_HOTKEY: &str = "ctrl+shift+space";
@@ -43,8 +43,8 @@ const REFOCUS: Duration = Duration::from_millis(120);
 const REPLAY_VAR: &str = "TRICE_REPLAY_WAV";
 
 /// The gesture key as people write it ("Ctrl+Shift+Space"), and parsed.
-pub fn hotkey() -> Result<(String, HotKey)> {
-    let spec = std::env::var("TRICE_HOTKEY").unwrap_or_else(|_| DEFAULT_HOTKEY.into());
+pub fn hotkey(paths: &Paths) -> Result<(String, HotKey)> {
+    let spec = settings::get(paths, "TRICE_HOTKEY").unwrap_or_else(|| DEFAULT_HOTKEY.into());
     let hotkey = spec
         .parse()
         .map_err(|e| format!("TRICE_HOTKEY {spec:?} is not a hotkey: {e}"))?;
@@ -70,9 +70,9 @@ pub fn run(paths: &Paths) -> Result {
     background::claim(paths)?;
     download_model(paths)?;
     let log = Log::open(&paths.log)?;
-    let (spec, hotkey) = hotkey()?;
+    let (spec, hotkey) = hotkey(paths)?;
     let microphone = default_microphone().ok_or("no microphone is set as the default input")?;
-    let provider = Provider::from_env().map(Arc::new);
+    let provider = Provider::configured(paths).map(Arc::new);
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut event_loop = EventLoopBuilder::<Event>::with_user_event().build();
