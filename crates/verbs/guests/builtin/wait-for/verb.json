@@ -1,0 +1,16 @@
+{
+  "name": "wait-for",
+  "does": "Waits until the window of the latest look-at-app reaches a state, for at most the seconds given, without the model looking again and again. Use it after an action when the app is still working: a control named \"Sending\" that should go away, a button \"Download\" that should appear, or a new page whose title holds some words. Trice reads the window by itself until the state holds, then reports what changed in the window, with the numbers as of now, so no look is needed after it. When the time is up it says so and what the window looks like then. Words match the control's name ignoring case and accents, and all of them have to be in the name.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "until": { "type": "string", "enum": ["appears", "gone", "title"], "description": "appears: a control whose name holds the words shows up; gone: none is left; title: the window's title holds the words, or, with no words, is another than it is now" },
+      "words": { "type": "string", "description": "The words of the control's name or of the title; leave out only for a title that changes" },
+      "seconds": { "type": "integer", "minimum": 1, "maximum": 30, "description": "How long to wait at most; 10 if left out" }
+    },
+    "required": ["until"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["look"]
+}

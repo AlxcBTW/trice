@@ -9,6 +9,7 @@
 //! and with what it will do in numbers, never in the verb's or the
 //! model's (ADR 0013).
 
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -17,7 +18,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use serde::Deserialize;
 use trice_core::{ActionClass, Autonomy, Control, Kind, Look, Operation, Reach};
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
+use wasmtime::{Cache, CacheConfig, Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
 mod local;
 pub mod mcp;
@@ -40,15 +41,18 @@ mod bindings {
 }
 
 use bindings::trice::verb::desktop::{
-    Day as Weekday, Folder as Place, Loudness, Playback as Act, Repeating,
+    Awaiting, Day as Weekday, Folder as Place, Loudness, Playback as Act, Repeating,
+    Step as Planned,
 };
 
+mod batch;
 mod grown;
 mod job;
 pub use job::{Plan, Undo};
 
 mod schedule;
 pub use schedule::{Day, FEWEST_MINUTES, MOST_MINUTES, Schedule};
+mod waiting;
 
 include!(concat!(env!("OUT_DIR"), "/guests.rs"));
 
@@ -109,6 +113,17 @@ const PRINTED: usize = 6_000;
 
 /// How far ahead a reminder may be set, in milliseconds: a year.
 const AHEAD_MS: i64 = 366 * 24 * 60 * 60 * 1000;
+
+/// One step of a batch the desktop does (ADR 0032).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step<'a> {
+    /// Click the control the latest look numbers so.
+    Click(u32),
+    /// Put the text into the field the latest look numbers so.
+    Type(u32, &'a str),
+    /// Press the keys.
+    Press(&'a str),
+}
 
 /// What verbs may ask of the machine they run on. Trice passes the real
 /// desktop and web, tests a recording stand-in.
@@ -221,6 +236,23 @@ pub trait Desktop: Send + Sync {
     /// forward, and returns the window as `click` does.
     fn press(&self, keys: &str) -> Result<Option<Look>, String> {
         let _ = keys;
+        Err(NO_APPS.into())
+    }
+
+    /// Does one step of a batch in the window of the latest look, as
+    /// `click`, `type_into` and `press` do, but without reading the window
+    /// afterwards: the latest look and its numbers stay as they were, so
+    /// the next step goes by the same look. Fails, doing nothing, when the
+    /// control it names is not as that look saw it.
+    fn step(&self, step: Step<'_>) -> Result<(), String> {
+        let _ = step;
+        Err(NO_APPS.into())
+    }
+
+    /// Reads the window of the latest look once it has settled, which is
+    /// then the latest look, and returns it; `None` when it can no longer be
+    /// read. Used after steps, and again and again to wait for a state.
+    fn settle(&self) -> Result<Option<Look>, String> {
         Err(NO_APPS.into())
     }
 
@@ -986,6 +1018,14 @@ impl Verbs {
         Self::load(desktop, BUILTIN)
     }
 
+    /// The same, keeping what the compiler made in `cache`, an absolute
+    /// folder, so that the next start loads the verbs instead of compiling
+    /// them (ADR 0032). A folder that cannot be used leaves the verbs
+    /// compiled on every start.
+    pub fn builtin_cached(desktop: Arc<dyn Desktop>, cache: &Path) -> Result<Self, String> {
+        Self::load_with(desktop, BUILTIN, Some(cache))
+    }
+
     /// The same verbs, acting on `desktop`, without compiling them again.
     pub fn on(&self, desktop: Arc<dyn Desktop>) -> Self {
         Self {
@@ -997,9 +1037,27 @@ impl Verbs {
 
     /// Compiles verbs from their contracts and components.
     fn load(desktop: Arc<dyn Desktop>, sources: &[(&str, &[u8])]) -> Result<Self, String> {
+        Self::load_with(desktop, sources, None)
+    }
+
+    /// Compiles verbs as `load` does, through the compiler's cache in
+    /// `cache` where given.
+    fn load_with(
+        desktop: Arc<dyn Desktop>,
+        sources: &[(&str, &[u8])],
+        cache: Option<&Path>,
+    ) -> Result<Self, String> {
         let mut config = Config::new();
         // A verb's error goes to the model, which a backtrace would not help.
         config.consume_fuel(true).wasm_backtrace_max_frames(None);
+        // Only Trice writes there. wasmtime keys each entry by its own
+        // version, the engine's settings and the component's bytes, and
+        // loads nothing else, so a changed verb or engine compiles anew.
+        if let Some(dir) = cache {
+            let mut settings = CacheConfig::new();
+            settings.with_directory(dir);
+            config.cache(Cache::new(settings).ok());
+        }
         let engine = Engine::new(&config).map_err(|e| e.to_string())?;
         let mut contracts: Vec<Contract> = Vec::with_capacity(sources.len());
         for (contract, _) in sources {
@@ -1641,6 +1699,19 @@ impl bindings::trice::verb::desktop::Host for Run {
         ))
     }
 
+    fn steps(&mut self, steps: Vec<Planned>) -> Result<String, String> {
+        self.do_steps(steps)
+    }
+
+    fn wait_for(
+        &mut self,
+        until: Awaiting,
+        words: Option<String>,
+        seconds: u32,
+    ) -> Result<String, String> {
+        self.wait(until, words, seconds)
+    }
+
     fn see(&mut self, app: Option<String>) -> Result<String, String> {
         self.may(Permission::See)?;
         let app = app.as_deref().map(str::trim).filter(|app| !app.is_empty());
@@ -2025,6 +2096,11 @@ mod tests {
         /// What the window is after the next click, typing or keys; as it
         /// was if not set.
         after: Mutex<Option<Look>>,
+        /// A step, by how it is noted, that fails with the words given.
+        step_fails: Mutex<Option<(String, String)>>,
+        /// What the window is at each next reading, in turn; the latest look
+        /// when none is left.
+        readings: Mutex<std::collections::VecDeque<Look>>,
         /// The latest picture of an app's window.
         picture: Mutex<Option<Picture>>,
         /// The user's profile, which holds their files.
@@ -2245,6 +2321,26 @@ mod tests {
             Ok(self.acted(self.latest()))
         }
 
+        fn step(&self, step: Step<'_>) -> Result<(), String> {
+            let noted = match step {
+                Step::Click(number) => format!("click {number}"),
+                Step::Type(number, text) => format!("type {number} {text}"),
+                Step::Press(keys) => format!("press {keys}"),
+            };
+            if let Some((at, why)) = &*self.step_fails.lock().unwrap()
+                && *at == noted
+            {
+                return Err(why.clone());
+            }
+            self.note(noted);
+            Ok(())
+        }
+
+        fn settle(&self) -> Result<Option<Look>, String> {
+            let next = self.readings.lock().unwrap().pop_front();
+            Ok(self.acted(next.or_else(|| self.latest())))
+        }
+
         fn bring_forward(&self) -> Result<Look, String> {
             // The To field has the keyboard once the window is in front.
             Ok(typing())
@@ -2345,6 +2441,7 @@ mod tests {
                 "click-at",
                 "clock",
                 "compose-mail",
+                "do-steps",
                 "edit-spreadsheet",
                 "empty-trash",
                 "exchange",
@@ -2363,6 +2460,7 @@ mod tests {
                 "stop-repeating",
                 "type-into",
                 "volume",
+                "wait-for",
                 "weather",
                 "write",
                 "write-document"
@@ -2370,6 +2468,7 @@ mod tests {
         );
         for contract in verbs.contracts() {
             let irreversible = [
+                "do-steps",
                 "empty-trash",
                 "click",
                 "click-at",
@@ -2919,6 +3018,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn compiled_verbs_are_kept_for_the_next_start() {
+        let dir = std::env::temp_dir().join(format!("trice-compiled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let names =
+            |verbs: &Verbs| -> Vec<String> { verbs.contracts().map(|c| c.name.clone()).collect() };
+        let compiled = Verbs::builtin_cached(Arc::new(Recorder::default()), &dir).unwrap();
+        assert!(std::fs::read_dir(&dir).is_ok_and(|mut kept| kept.next().is_some()));
+        // The next start loads what was kept, and the verbs still run.
+        let loaded = Verbs::builtin_cached(Arc::new(Recorder::default()), &dir).unwrap();
+        assert_eq!(names(&compiled), names(&loaded));
+        assert!(loaded.run("press-keys", r#"{"keys":""}"#).is_err());
+        // A folder that cannot be used only leaves the verbs uncached.
+        let unusable = Path::new("relative/compiled");
+        assert!(Verbs::builtin_cached(Arc::new(Recorder::default()), unusable).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Looks up the real weather and a real rate once:
     /// `cargo test -p trice-verbs -- --ignored --nocapture real_web`.
     #[test]
@@ -3109,6 +3226,7 @@ mod tests {
                 "look-at-app",
                 "read-document",
                 "see-app",
+                "wait-for",
                 "weather"
             ]
         );
@@ -3159,6 +3277,126 @@ mod tests {
         assert!(
             pressed.starts_with("Pressed tab in Outlook.\n"),
             "{pressed}"
+        );
+    }
+
+    #[test]
+    fn steps_are_checked_one_by_one_and_stop_at_the_first_that_fails() {
+        let (verbs, desktop) = builtin();
+        let run = |steps: &str| verbs.run("do-steps", &format!(r#"{{"steps":{steps}}}"#));
+        let before = run(r#"[{"do":"click","control":3}]"#).unwrap_err();
+        assert!(before.starts_with("Look at the app first"), "{before}");
+
+        verbs.run("look-at-app", r#"{"app":"Outlook"}"#).unwrap();
+        let all = run(
+            r#"[{"do":"type-into","control":1,"text":"anna@example.com"},
+                {"do":"click","control":3},{"do":"press-keys","keys":"Tab"}]"#,
+        )
+        .unwrap();
+        assert!(
+            all.starts_with(
+                "Did 3 steps in Outlook:\n1. Typed into field “To”.\n\
+                 2. Clicked button “Attach file”.\n3. Pressed tab.\n"
+            ),
+            "{all}"
+        );
+        assert_eq!(
+            desktop.asked()[1..],
+            ["type 1 anna@example.com", "click 3", "press tab"]
+        );
+
+        // The second step's control is not as the look saw it: the third
+        // never runs, and the report says how far it got.
+        *desktop.step_fails.lock().unwrap() = Some((
+            "click 3".into(),
+            "The button “Attach file” is now “Attaching…”, so Trice did nothing. Look again."
+                .into(),
+        ));
+        let stopped = run(r#"[{"do":"type-into","control":1,"text":"bo"},
+                {"do":"click","control":3},{"do":"press-keys","keys":"enter"}]"#)
+        .unwrap_err();
+        assert!(
+            stopped.starts_with(
+                "Step 2 of 3 did not run: The button “Attach file” is now “Attaching…”, \
+                 so Trice did nothing. Look again.\nDone before it:\n1. Typed into field “To”.\n\
+                 The steps after it did not run.\n"
+            ),
+            "{stopped}"
+        );
+        assert!(!desktop.asked().contains(&"press enter".to_owned()));
+        *desktop.step_fails.lock().unwrap() = None;
+
+        // What can be told before the first step is told before it.
+        let seen = desktop.asked().len();
+        let wrong = run(r#"[{"do":"click","control":3},{"do":"click","control":9}]"#).unwrap_err();
+        assert_eq!(
+            wrong,
+            "Step 2 is wrong, so Trice did nothing: \
+             There is no control [9] in the latest look at Outlook."
+        );
+        let secret = run(r#"[{"do":"type-into","control":4,"text":"x"}]"#).unwrap_err();
+        assert!(secret.contains("passwords"), "{secret}");
+        let missing = run(r#"[{"do":"click"}]"#).unwrap_err();
+        assert_eq!(missing, "Step 1 needs a \"control\" number.");
+        assert!(run("[]").unwrap_err().starts_with("Give between 1 and 12"));
+        assert_eq!(desktop.asked().len(), seen);
+    }
+
+    #[test]
+    fn each_step_asks_where_it_may_reach_beyond_the_user() {
+        let (verbs, desktop) = builtin();
+        verbs.run("look-at-app", r#"{"app":"Outlook"}"#).unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answer = |yes: bool| -> Ask {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |consent: &Consent| {
+                asked.lock().unwrap().push(consent.question.clone());
+                yes
+            })
+        };
+        let steps = r#"{"steps":[{"do":"click","control":3},{"do":"click","control":2},
+                                 {"do":"click","control":1}]}"#;
+        let no = verbs.run_asking("do-steps", steps, answer(false));
+        let no = no.said.unwrap_err();
+        assert!(
+            no.starts_with(
+                "Step 2 of 3 did not run: The user chose not to click button “Send”, \
+                 so Trice did nothing.\nDone before it:\n1. Clicked button “Attach file”."
+            ),
+            "{no}"
+        );
+        assert_eq!(*asked.lock().unwrap(), ["Click button “Send” in Outlook?"]);
+        assert_eq!(desktop.asked()[1..], ["click 3"]);
+        let yes = verbs.run_asking("do-steps", steps, answer(true));
+        assert!(yes.said.unwrap().starts_with("Did 3 steps in Outlook:"));
+    }
+
+    #[test]
+    fn a_wait_ends_when_the_window_reaches_the_state_or_the_time_is_up() {
+        let (verbs, desktop) = builtin();
+        let wait = |input: &str| verbs.run("wait-for", input);
+        assert!(
+            wait(r#"{"until":"title"}"#)
+                .unwrap_err()
+                .starts_with("Look at the app first")
+        );
+        verbs.run("look-at-app", r#"{"app":"Outlook"}"#).unwrap();
+        let mut sent = outlook();
+        sent.title = "Sent".into();
+        sent.controls.remove(1);
+        desktop.readings.lock().unwrap().extend([outlook(), sent]);
+        let done = wait(r#"{"until":"gone","words":"send"}"#).unwrap();
+        assert!(
+            done.starts_with("Waited ")
+                && done.contains("until no control named “send” was left in Outlook.\n"),
+            "{done}"
+        );
+        let nothing = wait(r#"{"until":"appears"}"#).unwrap_err();
+        assert_eq!(nothing, "Say which words the control's name holds.");
+        let late = wait(r#"{"until":"appears","words":"Sent ✓","seconds":1}"#).unwrap_err();
+        assert!(
+            late.starts_with("Gave up after 1.") || late.starts_with("Gave up after 1 "),
+            "{late}"
         );
     }
 

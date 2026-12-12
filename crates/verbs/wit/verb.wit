@@ -130,6 +130,37 @@ interface desktop {
     /// changed in the window.
     press: func(keys: string) -> result<string, string>;
 
+    /// Text for a field of the latest look.
+    record typing {
+        control: u32,
+        text: string,
+    }
+
+    /// One step of a batch.
+    variant step {
+        click(u32),
+        type-into(typing),
+        press(string),
+    }
+
+    /// Does `steps` in order against the latest look, each one only if the
+    /// control it names is still there as the look saw it, and stops at
+    /// the first that fails. Says how far it got, and what the steps
+    /// changed in the window, once.
+    steps: func(steps: list<step>) -> result<string, string>;
+
+    /// What to wait for in a window.
+    enum awaiting {
+        appears,
+        gone,
+        title,
+    }
+
+    /// Waits up to `seconds` until a control whose name holds `words`
+    /// appears or is gone, or until the title holds `words` or, without
+    /// them, is another one, and says what the window changed meanwhile.
+    wait-for: func(until: awaiting, words: option<string>, seconds: u32) -> result<string, string>;
+
     /// Takes a picture of the front window of the app the user knows as
     /// `app`, or of the app they were working in, and says what it is in
     /// words. The picture itself goes to the model, not through here.

@@ -34,7 +34,7 @@ use trice_core::{Control, Found, Kind, State};
 
 use super::{Target, automation, process_path, window_title};
 use crate::app_name_from_path;
-use crate::window::{CHANGED, Operation, Read, Typed, value_taken};
+use crate::window::{Operation, Read, Typed, moved_on, value_taken};
 
 /// How long reading or operating an app may wait for it, in ms: a large
 /// window of a busy app can take seconds to describe itself.
@@ -356,16 +356,16 @@ pub(crate) fn operate(
             for &i in path {
                 let children = element
                     .FindAllBuildCache(TreeScope_Children, &view, &request)
-                    .map_err(|_| CHANGED.to_owned())?;
+                    .map_err(|_| moved_on(expected, None))?;
                 element = children
                     .GetElement(i as i32)
-                    .map_err(|_| CHANGED.to_owned())?;
+                    .map_err(|_| moved_on(expected, None))?;
             }
-            let found = describe(&element, path.len()).ok_or(CHANGED)?;
+            let found = describe(&element, path.len()).ok_or_else(|| moved_on(expected, None))?;
             if found.control.kind != expected.kind
                 || found.control.name.trim() != expected.name.trim()
             {
-                return Err(CHANGED.into());
+                return Err(moved_on(expected, Some(&found.control)));
             }
             match operation {
                 Operation::Click => click(&element, handle).map(|()| Typed::Set),
@@ -667,7 +667,10 @@ mod tests {
         // SAFETY: the checkbox lives until the window is closed below.
         unsafe { SetWindowTextW(keep, wide("Pin").as_ptr()) };
         let changed = read.type_into(number(Kind::CheckBox, Some("Keep")), "x");
-        assert_eq!(changed, Err(CHANGED.to_owned()));
+        assert!(
+            changed.as_ref().is_err_and(|e| e.contains("is now “Pin”")),
+            "{changed:?}"
+        );
         assert!(read.type_into(99, "x").is_err());
 
         // The window has a picture too, taken off the screen and never

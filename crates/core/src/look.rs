@@ -348,7 +348,7 @@ impl Control {
 
 /// `text` in lower case with its accents taken off, so that a search for
 /// "cafe" finds "Café" and "strasse" finds "Straße".
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
     for c in text.chars().flat_map(char::to_lowercase) {
         match c {

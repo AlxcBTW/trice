@@ -15,6 +15,7 @@ mod provenance;
 mod reaction;
 mod summary;
 mod trail;
+mod wait;
 mod words;
 
 pub use action::{Action, ActionClass, Autonomy, Gate, Origin, gate};
@@ -33,3 +34,4 @@ pub use provenance::Provenance;
 pub use reaction::judge;
 pub use summary::Summary;
 pub use trail::{Taint, Trail, fingerprint};
+pub use wait::Awaited;

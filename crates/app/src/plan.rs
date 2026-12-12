@@ -21,6 +21,12 @@ use crate::watch::noted;
 /// How a step that waits for the plan reports to the model.
 const WAITS: &str = "Waiting for the user's approval of the plan; nothing has happened yet.";
 
+/// Whether `action` is a step that waits for the plan rather than one
+/// that ran or failed.
+pub fn waits_for_plan(action: &Action) -> bool {
+    action.report.starts_with(WAITS)
+}
+
 /// What a step the user declined, or that never ran, reports.
 const DECLINED: &str = "The user declined the plan, so nothing ran.";
 

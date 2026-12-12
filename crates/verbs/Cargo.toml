@@ -24,7 +24,7 @@ sha2 = "0.10"
 trice-core = { path = "../core" }
 ureq = "3"
 url = "2"
-# Only what running a component needs: no WASI, no async, no caches.
-wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+# Only what running a component needs: no WASI, no async. The cache keeps compiled verbs (ADR 0032).
+wasmtime = { version = "51", default-features = false, features = ["cache", "component-model", "cranelift", "runtime", "std"] }
 # Only what .xlsx and .docx use: deflate, no encryption or other codecs.
 zip = { version = "9", default-features = false, features = ["deflate"] }
