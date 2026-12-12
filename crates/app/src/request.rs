@@ -43,8 +43,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         true => verbs,
         false => verbs.finding_out(),
     };
-    let ask: Ask =
-        Arc::new(move |consent: &Consent| !autonomy.asks(consent.class) || asked(consent));
+    let ask: Ask = Arc::new(move |consent: &Consent| !consent.asks(autonomy) || asked(consent));
     let started = Instant::now();
     let started_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -22,6 +22,7 @@ use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Pace, Token
 use trice_desktop::Selected;
 use trice_verbs::{Ask, Contract, Picture, Ran, Undo, Verbs};
 
+use crate::watch::Watch;
 use crate::{Paths, settings};
 
 const CLAUDE_API: &str = "https://api.anthropic.com/v1";
@@ -290,6 +291,7 @@ impl Provider {
                 json!({"role": "user", "content": user}),
             ],
         };
+        let watch = Watch::new(question);
         let mut tools = verbs.map(|verbs| self.tools(verbs)).unwrap_or_default();
         let mut turns = 0;
         let mut checks = 0;
@@ -297,7 +299,8 @@ impl Provider {
         loop {
             // A verb the model has called whole may start while it still
             // streams the next, one at a time and in order.
-            let mut streamed = verbs.map(|verbs| Streamed::new(verbs, ask, self.may_decline()));
+            let mut streamed =
+                verbs.map(|verbs| Streamed::new(verbs, ask, &watch, self.may_decline()));
             let turn = match self.turn(&agent, SYSTEM, &messages, &tools, so_far, streamed.as_mut())
             {
                 Ok(turn) => turn,
@@ -997,6 +1000,8 @@ impl Progress<'_> {
 struct Streamed<'a> {
     verbs: &'a Verbs,
     ask: &'a Ask,
+    /// What the run read from outside (ADR 0030).
+    watch: &'a Watch,
     /// The service may drop the calls of a declined attempt, so only verbs
     /// that find something out may start before the message ends.
     cautious: bool,
@@ -1037,10 +1042,11 @@ struct Taken {
 }
 
 impl<'a> Streamed<'a> {
-    fn new(verbs: &'a Verbs, ask: &'a Ask, cautious: bool) -> Self {
+    fn new(verbs: &'a Verbs, ask: &'a Ask, watch: &'a Watch, cautious: bool) -> Self {
         Self {
             verbs,
             ask,
+            watch,
             cautious,
             held: false,
             steps: Vec::new(),
@@ -1109,7 +1115,11 @@ impl<'a> Streamed<'a> {
         so_far: &mut Progress,
     ) -> (Action, Undo, Vec<Picture>, Duration) {
         let began = Instant::now();
-        let (action, changed, pictures) = act(self.verbs, call, self.ask);
+        let ask = self.watch.guard(self.ask, &call.input);
+        let (action, changed, pictures) = act(self.verbs, call, &ask);
+        if let Some(contract) = self.verbs.contract(&call.name) {
+            self.watch.took(contract, &call.input, &action);
+        }
         let took = began.elapsed();
         so_far.run.end(line, &action);
         so_far.show();

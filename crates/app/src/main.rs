@@ -27,6 +27,7 @@ mod request;
 mod routines;
 mod servers;
 mod settings;
+mod watch;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
