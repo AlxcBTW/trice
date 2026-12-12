@@ -13,7 +13,7 @@ use std::io;
 use std::path::Path;
 
 use ort::session::builder::GraphOptimizationLevel;
-use ort::session::{Session, SessionOutputs};
+use ort::session::{RunOptions, Session, SessionOutputs};
 use ort::value::{PrimitiveTensorElementType, TensorRef};
 
 use crate::{Audio, VoiceError};
@@ -93,6 +93,9 @@ pub struct Transcriber {
     blank: i32,
     /// Shapes of the decoder's two recurrent states.
     states: [[i64; 3]; 2],
+    /// Runs the encoder so that its working memory, which grows with the
+    /// length of speech, goes back to the system afterwards.
+    shrinking: RunOptions,
 }
 
 impl Transcriber {
@@ -119,6 +122,10 @@ impl Transcriber {
             state_shape(&decoder, "input_states_2")?,
         ];
         let (pieces, blank) = read_vocabulary(&folder.join("vocab.txt"))?;
+        let mut shrinking = RunOptions::new().map_err(model)?;
+        shrinking
+            .set("memory.enable_memory_arena_shrinkage", "cpu:0")
+            .map_err(model)?;
         let mut transcriber = Self {
             preprocessor: open("nemo128.onnx")?,
             encoder: open("encoder-model.int8.onnx")?,
@@ -126,6 +133,7 @@ impl Transcriber {
             pieces,
             blank,
             states,
+            shrinking,
         };
         transcriber.transcribe(&Audio::new(&[0.0; 16_000], 1, 16_000))?;
         Ok(transcriber)
@@ -152,10 +160,10 @@ impl Transcriber {
         let wave_len = [wave.len() as i64];
         let features = self
             .preprocessor
-            .run(ort::inputs![
+            .run_with_options(ort::inputs![
                 "waveforms" => TensorRef::from_array_view(([1, wave.len()], wave)).map_err(model)?,
                 "waveforms_lens" => TensorRef::from_array_view(([1], &wave_len[..])).map_err(model)?,
-            ])
+            ], &self.shrinking)
             .map_err(model)?;
         let (feature_shape, feature_data) = features
             .get("features")
@@ -166,10 +174,10 @@ impl Transcriber {
 
         let encoded = self
             .encoder
-            .run(ort::inputs![
+            .run_with_options(ort::inputs![
                 "audio_signal" => TensorRef::from_array_view((feature_shape.clone(), feature_data)).map_err(model)?,
                 "length" => TensorRef::from_array_view(([1], feature_len)).map_err(model)?,
-            ])
+            ], &self.shrinking)
             .map_err(model)?;
         let (shape, data) = encoded
             .get("outputs")
