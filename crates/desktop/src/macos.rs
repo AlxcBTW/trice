@@ -317,6 +317,26 @@ pub(crate) fn focused_field() -> Option<Field> {
     (!secure && text).then_some(Field { element })
 }
 
+/// The text selected in the element that has the keyboard. macOS gives
+/// it whole, so `most` is for the caller to apply.
+pub(crate) fn selected_text(_most: usize) -> Option<String> {
+    // SAFETY: creates a reference to the system-wide accessibility object.
+    let system = unsafe { AXUIElement::new_system_wide() };
+    // SAFETY: sets a timeout on an element this process holds.
+    unsafe { system.set_messaging_timeout(ACCESSIBILITY_TIMEOUT_S) };
+    let element = attribute(&system, "AXFocusedUIElement")?
+        .downcast::<AXUIElement>()
+        .ok()?;
+    let secure = attribute(&element, "AXSubrole")
+        .and_then(|role| role.downcast::<CFString>().ok())
+        .is_some_and(|role| role.to_string() == "AXSecureTextField");
+    if secure {
+        return None;
+    }
+    let text = attribute(&element, "AXSelectedText")?;
+    Some(text.downcast::<CFString>().ok()?.to_string())
+}
+
 impl Field {
     pub(crate) fn text(&self) -> Option<String> {
         let value = attribute(&self.element, "AXValue")?;

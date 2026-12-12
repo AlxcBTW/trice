@@ -625,6 +625,47 @@ pub(crate) fn focused_field() -> Option<Field> {
     })
 }
 
+/// The text selected in the element that has the keyboard, or in the
+/// nearest of its containers that holds text, as a page holds a link; at
+/// most `most` characters of each selected stretch.
+pub(crate) fn selected_text(most: usize) -> Option<String> {
+    /// How many containers up the selection is looked for.
+    const UP: usize = 8;
+    AUTOMATION.with(|automation| {
+        let automation = automation.as_ref()?;
+        let most = i32::try_from(most).unwrap_or(i32::MAX);
+        // SAFETY: calls on COM objects made on this thread.
+        unsafe {
+            let mut element = automation.GetFocusedElement().ok()?;
+            if element.CurrentIsPassword().ok()?.as_bool() {
+                return None;
+            }
+            let walker = automation.ControlViewWalker().ok()?;
+            for _ in 0..UP {
+                if let Ok(pattern) =
+                    element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                {
+                    let stretches = pattern.GetSelection().ok()?;
+                    let mut parts = Vec::new();
+                    for i in 0..stretches.Length().ok()? {
+                        parts.push(
+                            stretches
+                                .GetElement(i)
+                                .ok()?
+                                .GetText(most)
+                                .ok()?
+                                .to_string(),
+                        );
+                    }
+                    return Some(parts.join("\n"));
+                }
+                element = walker.GetParentElement(&element).ok()?;
+            }
+            None
+        }
+    })
+}
+
 impl Field {
     pub(crate) fn text(&self) -> Option<String> {
         // One unit past the limit tells a text that is too long from one

@@ -198,6 +198,53 @@ fn a_question_is_answered_and_the_answer_goes_into_notepad() {
 
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn the_selected_text_goes_along_with_the_question() {
+    const SELECTED: &str = "Guten Morgen, Welt";
+    const ASKED: &str = "Translate this";
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    let (address, requests) = model_service(|_, _, _| vec![said_piece("Good morning, world.")]);
+    let (notepad, field) = notepad();
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    keys.text(SELECTED).unwrap();
+    wait(Duration::from_secs(5), || {
+        field.text().filter(|text| text.trim() == SELECTED)
+    })
+    .unwrap_or_else(|| panic!("the text never reached Notepad: {:?}", field.text()));
+    keys.key(Key::Control, Direction::Press).unwrap();
+    keys.key(Key::Unicode('a'), Direction::Click).unwrap();
+    keys.key(Key::Control, Direction::Release).unwrap();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, _lines) = trice(&wav, &model, &field);
+
+    // A tap opens the panel; the question is typed into it.
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    keys.text(ASKED).unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+
+    let request = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the question never reached the model");
+    assert!(
+        request.contains(&format!(
+            "<selected>\\n{SELECTED}\\n</selected>\\n\\n{ASKED}"
+        )),
+        "the selection did not go along: {request}"
+    );
+    keys.key(Key::Escape, Direction::Click).unwrap();
+    drop((trice, notepad));
+}
+
+#[test]
+#[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
 fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
     let Some(wav) = wav() else { return };
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());

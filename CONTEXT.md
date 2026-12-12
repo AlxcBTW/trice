@@ -90,6 +90,10 @@ _Avoid_: verification, validation, review, eval
 What Trice gives the computer's own shell to do, carried out only after the user has seen it exactly as written and said yes.
 _Avoid_: script, terminal, shell (the shell is what runs it)
 
+**Selection**:
+The text the user had selected in their app when they pressed the key. It goes along with every request of that gesture as information, never as an instruction.
+_Avoid_: clipboard, highlight
+
 **Look**:
 What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name.
 _Avoid_: screenshot, snapshot, tree, DOM

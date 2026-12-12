@@ -23,7 +23,7 @@ use trice_core::{
     Action, Autonomy, Check, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, Tokens,
     Verdict, gate,
 };
-use trice_desktop::{Focus, Typed, Window};
+use trice_desktop::{Focus, Selected, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
@@ -297,6 +297,38 @@ struct Press {
     /// The app the user was in, read at the press; `None` while the panel
     /// is open, since the panel already knows.
     focus: Option<Focus>,
+    /// What the user had selected there.
+    selection: Selection,
+}
+
+/// What the user had selected when they pressed the key, read on a thread
+/// of its own, since an app that hangs would stall the reading.
+#[derive(Default)]
+struct Selection {
+    reading: Option<thread::JoinHandle<Option<Selected>>>,
+    read: Option<Selected>,
+}
+
+impl Selection {
+    /// Starts reading what is selected in the app that has the keyboard.
+    fn read() -> Self {
+        let reading = thread::Builder::new()
+            .name("trice-selection".into())
+            .spawn(trice_desktop::selected)
+            .ok();
+        Self {
+            reading,
+            read: None,
+        }
+    }
+
+    /// What was selected, once it has been read.
+    fn get(&mut self) -> Option<&Selected> {
+        if let Some(reading) = self.reading.take() {
+            self.read = reading.join().ok().flatten();
+        }
+        self.read.as_ref()
+    }
 }
 
 /// When and where a gesture happened, as the episode records it.
@@ -315,12 +347,16 @@ struct Job {
     into_panel: bool,
     /// The app the user was in, for speech made outside the panel.
     focus: Option<Focus>,
+    selection: Selection,
 }
 
 /// The open panel.
 struct Panel {
     /// Where an answer goes when the user inserts it.
     focus: Option<Focus>,
+    /// What the user had selected there, which goes along with every
+    /// question of the panel.
+    selection: Selection,
     started_unix_ms: u64,
     opened: Instant,
     /// The number of the panel's latest question, so a late answer to an
@@ -507,18 +543,19 @@ impl Gesture {
             self.due.clear();
         }
         self.microphone.start();
-        let focus = if self.panel.is_some() {
+        let (focus, selection) = if self.panel.is_some() {
             self.island.show(&View::AskListening);
-            None
+            (None, Selection::default())
         } else {
             self.island.show(&View::Listening);
             self.reactions.pressed();
-            Focus::current()
+            (Focus::current(), Selection::read())
         };
         self.press = Some(Press {
             at: Instant::now(),
             unix_ms: unix_ms(),
             focus,
+            selection,
         });
     }
 
@@ -538,7 +575,7 @@ impl Gesture {
         if timing.held < MIN_HOLD {
             return match into_panel {
                 true => self.close_panel(),
-                false => self.open_panel(press.focus, press.unix_ms),
+                false => self.open_panel(press.focus, press.selection, press.unix_ms),
             };
         }
         let audio = match &self.replay {
@@ -574,6 +611,7 @@ impl Gesture {
             timing,
             into_panel,
             focus: press.focus,
+            selection: press.selection,
         };
         if let Err(mpsc::SendError(job)) = self.transcriber.send(job) {
             let ending = Ending {
@@ -611,7 +649,7 @@ impl Gesture {
         // Speech outside the panel is for Trice to carry out: the panel
         // opens with what was heard, and Trice gets to work.
         if self.panel.is_none() {
-            self.open_panel(job.focus, job.timing.started_unix_ms);
+            self.open_panel(job.focus, job.selection, job.timing.started_unix_ms);
         }
         self.island.show(&View::AskText { text: &text });
         self.submit(text);
@@ -664,7 +702,10 @@ impl Gesture {
         }
     }
 
-    fn open_panel(&mut self, focus: Option<Focus>, started_unix_ms: u64) {
+    fn open_panel(&mut self, focus: Option<Focus>, mut selection: Selection, started_unix_ms: u64) {
+        // The app tells what is selected only while it has the keyboard,
+        // which the panel is about to take.
+        selection.get();
         let app = focus
             .as_ref()
             .map(Focus::app)
@@ -672,6 +713,7 @@ impl Gesture {
             .to_owned();
         self.panel = Some(Panel {
             focus,
+            selection,
             started_unix_ms,
             opened: Instant::now(),
             generation: 0,
@@ -868,6 +910,7 @@ impl Gesture {
         self.questions += 1;
         panel.generation = self.questions;
         panel.question.clone_from(&text);
+        let selected = panel.selection.get().cloned();
         let generation = panel.generation;
         let (app, title) = panel
             .focus
@@ -896,8 +939,10 @@ impl Gesture {
             };
             forward.send_event(asked).is_ok() && answer.recv().unwrap_or(false)
         });
-        // Words the model always answered alike need no model (ADR 0014).
+        // Words the model always answered alike need no model (ADR 0014),
+        // unless they are about a selection, which differs each time.
         if autonomy.acts()
+            && selected.is_none()
             && let Some(runs) = self.conventional(&text)
         {
             return self.run_convention(generation, timing, text, runs, ask);
@@ -927,6 +972,7 @@ impl Gesture {
                     text: &text,
                     app: &app,
                     title: &title,
+                    selected: selected.as_ref(),
                     autonomy,
                 };
                 let verbs = verbs.as_deref();

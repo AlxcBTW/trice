@@ -34,6 +34,10 @@ pub(crate) fn focused_field() -> Option<Field> {
     None
 }
 
+pub(crate) fn selected_text(_most: usize) -> Option<String> {
+    None
+}
+
 /// No window can be read here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WindowTarget;

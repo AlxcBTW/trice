@@ -65,6 +65,36 @@ impl Focus {
 /// The most of a field's text Trice reads, in characters.
 const FIELD_TEXT_LIMIT: usize = 200_000;
 
+/// The most of a selection Trice takes along with a request, in characters.
+const SELECTION_LIMIT: usize = 50_000;
+
+/// What the user had selected in the app that had the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Selected {
+    /// The selected text.
+    Text(String),
+    /// More than 50 000 characters: too much to take along.
+    TooLong,
+}
+
+/// What is selected in the app that has the keyboard now; `None` when
+/// nothing is, when the app does not say, or in a password field. Asks the
+/// app, so keep it off threads that must stay responsive.
+pub fn selected() -> Option<Selected> {
+    selection(platform::selected_text(SELECTION_LIMIT + 1)?)
+}
+
+fn selection(text: String) -> Option<Selected> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(match text.chars().nth(SELECTION_LIMIT) {
+        Some(_) => Selected::TooLong,
+        None => Selected::Text(text.to_owned()),
+    })
+}
+
 /// A text field in another app, such as the one inserted text went into.
 ///
 /// A field belongs to the thread that found it: Windows ties it there.
@@ -450,6 +480,18 @@ mod tests {
         // Without patience it is not read again.
         let now = changed(|| Err("not read".into()), &old, old.clone(), Duration::ZERO);
         assert_eq!(now, old);
+    }
+
+    #[test]
+    fn a_selection_is_taken_along_whole_or_not_at_all() {
+        assert_eq!(selection("  \n ".into()), None);
+        assert_eq!(
+            selection(" Guten Morgen\n".into()),
+            Some(Selected::Text("Guten Morgen".into()))
+        );
+        let most = "a".repeat(SELECTION_LIMIT);
+        assert_eq!(selection(most.clone()), Some(Selected::Text(most.clone())));
+        assert_eq!(selection(format!("{most}a")), Some(Selected::TooLong));
     }
 
     #[test]

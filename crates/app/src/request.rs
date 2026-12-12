@@ -57,6 +57,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
                 text: &request,
                 app: FROM,
                 title: "",
+                selected: None,
                 autonomy,
             };
             let mut shown = 0;
