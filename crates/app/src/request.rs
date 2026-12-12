@@ -16,6 +16,7 @@ use crate::Paths;
 use crate::answer::{Line, Provider, Question, Reply, Run, Step};
 use crate::gesture::{Chore, Desktop, Hands, Keys};
 use crate::insert::Inserter;
+use crate::parts::PartState;
 use crate::{learned, servers, settings};
 
 /// What the request comes from, as the model hears it.
@@ -152,6 +153,16 @@ fn show(run: &Run, from: usize, over: bool, out: &mut impl Write) -> usize {
                 state: Step::Running,
                 ..
             } if !over => break,
+            Line::Part { text, state } => {
+                let state = match state {
+                    PartState::Waiting => "waiting",
+                    PartState::Running => "running",
+                    PartState::Done => "done",
+                    PartState::NeedsYou => "needs you",
+                    PartState::Failed => "failed",
+                };
+                format!("{text} ({state})")
+            }
             Line::Said { text } => text.trim().to_owned(),
             Line::Step { text, state } => {
                 let mark = match state {
@@ -235,6 +246,7 @@ mod tests {
             state,
         };
         let mut run = Run {
+            parts: Default::default(),
             lines: vec![said("Opening it."), step("Opening the page", Step::Running)],
         };
         let mut out = Vec::new();

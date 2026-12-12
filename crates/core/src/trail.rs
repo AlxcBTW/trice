@@ -34,6 +34,10 @@ pub struct Trail {
     /// Which actions, counted from 0, read from outside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside: Vec<usize>,
+    /// Which actions, counted from 0, put in a value that only the
+    /// window's title had.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub titled: Vec<usize>,
     /// The app the gesture was made in, as it was then: a fingerprint of
     /// where it ran from, which changes when the app is updated or moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,23 +74,31 @@ impl Trail {
             .collect();
         let title = title.to_lowercase();
         let request = request.to_lowercase();
-        let from_title = !title.is_empty()
-            && actions.iter().any(|action| {
+        let titled: Vec<usize> = actions
+            .iter()
+            .enumerate()
+            .filter(|(_, action)| {
                 let input = serde_json::from_str(&action.input).unwrap_or(Value::Null);
                 let mut texts = Vec::new();
                 strings(&input, &mut texts);
-                texts.iter().any(|text| {
-                    let text = text.trim().to_lowercase();
-                    text.chars().count() >= 3 && title.contains(&text) && !request.contains(&text)
-                })
-            });
+                !title.is_empty()
+                    && texts.iter().any(|text| {
+                        let text = text.trim().to_lowercase();
+                        text.chars().count() >= 3
+                            && title.contains(&text)
+                            && !request.contains(&text)
+                    })
+            })
+            .map(|(at, _)| at)
+            .collect();
         Self {
-            taint: Some(if reading.is_empty() && !from_title {
+            taint: Some(if reading.is_empty() && titled.is_empty() {
                 Taint::Clean
             } else {
                 Taint::Outside
             }),
             outside: reading,
+            titled,
             build: None,
             path: None,
         }
@@ -95,6 +107,22 @@ impl Trail {
     /// Whether learning may use the episode.
     pub fn clean(&self) -> bool {
         self.taint == Some(Taint::Clean)
+    }
+
+    /// Whether learning may use the actions at `at` alone, as for one part
+    /// of a request (ADR 0035). An episode that is outside with no action to
+    /// blame is not known well enough to clear any of them.
+    pub fn clean_for(&self, at: &[usize]) -> bool {
+        match self.taint {
+            Some(Taint::Clean) => true,
+            Some(Taint::Outside) => {
+                (!self.outside.is_empty() || !self.titled.is_empty())
+                    && !at
+                        .iter()
+                        .any(|i| self.outside.contains(i) || self.titled.contains(i))
+            }
+            None => false,
+        }
     }
 }
 

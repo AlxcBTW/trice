@@ -19,6 +19,7 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::Look;
+use trice_core::part::is_marker;
 use trice_core::{
     Action, Autonomy, Check, Conventions, Episode, Gate, LearnedPath, LearnedPaths, Log, Origin,
     Outcome, Pace, Reaction, Status, Tokens, Trail, Verdict, gate,
@@ -1893,8 +1894,12 @@ impl Gesture {
                 (true, false) => (Mark::Failed, all.join(" ")),
                 (false, _) => (Mark::Failed, failed.join(" ")),
             };
-            let took =
-                matches!(mark, Mark::Inserted).then(|| took(panel.asked.elapsed(), actions.len()));
+            let took = matches!(mark, Mark::Inserted).then(|| {
+                took(
+                    panel.asked.elapsed(),
+                    actions.iter().filter(|a| !is_marker(&a.verb)).count(),
+                )
+            });
             self.island.show(&View::Outcome {
                 mark,
                 label: &shorten(&said, LABEL),

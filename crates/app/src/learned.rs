@@ -4,6 +4,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use trice_core::part::{expand, is_marker};
 use trice_core::{
     Action, Conventions, Entry, Gate, LearnedPaths, Ledger, Log, Origin, Rules, Trail, What,
     excluded, fingerprint, gate,
@@ -49,6 +50,8 @@ pub fn trail(verbs: Option<&Verbs>, request: &str, title: &str, actions: &[Actio
         verbs
             .and_then(|verbs| verbs.contract(verb))
             .is_none_or(Contract::reads_outside)
+            // The calls that split a request run nothing and read nothing.
+            && !is_marker(verb)
     })
 }
 
@@ -67,6 +70,13 @@ pub fn learn(
 ) -> Result<(Conventions, LearnedPaths), String> {
     let _alone = LEARNING.lock().unwrap_or_else(PoisonError::into_inner);
     let episodes = Log::read(&paths.log).map_err(|e| format!("the log could not be read: {e}"))?;
+    // A request that held several parts teaches as one request per part
+    // (ADR 0035).
+    let episodes = expand(episodes, &|verb| {
+        verbs
+            .and_then(|verbs| verbs.contract(verb))
+            .is_some_and(Contract::confirms_itself)
+    });
     let entries =
         Ledger::read(&paths.ledger).map_err(|e| format!("the ledger could not be read: {e}"))?;
     // What the user forgot is no evidence for anything, conventions too.
