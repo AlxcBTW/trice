@@ -28,6 +28,9 @@ jobs:
       - run: cargo test --workspace
       - name: Start at login, then remove it again
         run: cargo test -p trice -- --ignored
+      - name: Switch to dark mode and back
+        if: runner.os == 'Windows'
+        run: cargo test -p trice-desktop dark_mode_is_switched_and_back -- --ignored
 
   # The whole gesture on a real Windows desktop: the key is held, a spoken
   # sentence stands in for the microphone, and its text must land in

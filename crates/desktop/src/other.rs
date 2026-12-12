@@ -60,6 +60,14 @@ pub(crate) fn set_sound(_: u8, _: bool) -> Result<(), String> {
     Err("Changing the volume is not supported on this system yet.".into())
 }
 
+pub(crate) fn dark() -> Result<bool, String> {
+    Err("Dark mode is not supported on this system yet.".into())
+}
+
+pub(crate) fn set_dark(_: bool) -> Result<(), String> {
+    Err("Dark mode is not supported on this system yet.".into())
+}
+
 pub(crate) fn focus() -> Option<Focus> {
     None
 }

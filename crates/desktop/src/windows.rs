@@ -29,20 +29,24 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, w};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, HWND, LPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::System::Console::{AllocConsole, GetConsoleProcessList, GetConsoleWindow};
+use windows_sys::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
+};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindow, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetWindowThreadProcessId, HWND_BROADCAST, IsWindow, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, WM_SETTINGCHANGE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 use crate::{Focus, app_name_from_path};
@@ -331,6 +335,71 @@ fn speakers() -> Result<IAudioEndpointVolume, String> {
             .and_then(|device| device.Activate::<IAudioEndpointVolume>(CLSCTX_INPROC_SERVER, None))
             .map_err(failed)
     }
+}
+
+/// Where Windows keeps whether apps and the taskbar are light.
+const PERSONALIZE: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+
+pub(crate) fn dark() -> Result<bool, String> {
+    let mut light = 1u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: `light` is a DWORD and `size` says so; both outlive the call.
+    let failed = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PERSONALIZE.0,
+            w!("AppsUseLightTheme").0,
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut light).cast(),
+            &mut size,
+        )
+    };
+    match failed {
+        0 => Ok(light == 0),
+        // Never switched, Windows is light.
+        ERROR_FILE_NOT_FOUND => Ok(false),
+        code => Err(format!(
+            "Windows did not say whether dark mode is on (error {code})."
+        )),
+    }
+}
+
+pub(crate) fn set_dark(dark: bool) -> Result<(), String> {
+    let light = u32::from(!dark);
+    // Apps, then the taskbar and Start, as Settings switches them.
+    for value in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
+        // SAFETY: the data is one DWORD that outlives the call.
+        let failed = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                PERSONALIZE.0,
+                value.0,
+                REG_DWORD,
+                (&raw const light).cast(),
+                size_of::<u32>() as u32,
+            )
+        };
+        if failed != 0 {
+            return Err(format!("Dark mode could not be switched (error {failed})."));
+        }
+    }
+    // Open windows and the taskbar redraw once told; a window that hangs
+    // is skipped, one that is slow holds the news for at most 100 ms.
+    let mut answer = 0;
+    // SAFETY: the setting's name is a static string that outlives the call.
+    unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            0,
+            w!("ImmersiveColorSet").0 as LPARAM,
+            SMTO_ABORTIFHUNG,
+            100,
+            &mut answer,
+        )
+    };
+    Ok(())
 }
 
 /// The settings app, whose id does not say what it is, so outside English

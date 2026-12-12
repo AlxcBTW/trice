@@ -89,22 +89,44 @@ fn script(lines: &[&str]) -> Result<String, String> {
     }
 }
 
-/// Has Finder do `command`. macOS asks the user once whether Trice may.
+pub(crate) fn dark() -> Result<bool, String> {
+    let said = tell(
+        "System Events",
+        "tell appearance preferences to get dark mode",
+    )?;
+    Ok(said.trim() == "true")
+}
+
+pub(crate) fn set_dark(dark: bool) -> Result<(), String> {
+    tell(
+        "System Events",
+        &format!("tell appearance preferences to set dark mode to {dark}"),
+    )
+    .map(drop)
+}
+
+/// Has Finder do `command`.
 fn finder(command: &str) -> Result<String, String> {
-    let script = format!("tell application \"Finder\" to {command}");
+    tell("Finder", command)
+}
+
+/// Has `app` do `command`. macOS asks the user once whether Trice may.
+fn tell(app: &str, command: &str) -> Result<String, String> {
+    let script = format!("tell application \"{app}\" to {command}");
     let out = Command::new("osascript")
         .args(["-e", &script])
         .output()
-        .map_err(|e| format!("Finder could not be asked: {e}"))?;
+        .map_err(|e| format!("{app} could not be asked: {e}"))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
     let said = String::from_utf8_lossy(&out.stderr);
     Err(match said.contains("-1743") {
-        true => "Trice may not control Finder. Allow it in System Settings, Privacy & \
-                 Security, Automation."
-            .into(),
-        false => format!("Finder could not do it: {}", said.trim()),
+        true => format!(
+            "Trice may not control {app}. Allow it in System Settings, Privacy & \
+             Security, Automation."
+        ),
+        false => format!("{app} could not do it: {}", said.trim()),
     })
 }
 

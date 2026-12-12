@@ -1083,6 +1083,14 @@ impl trice_verbs::Desktop for Desktop {
     fn set_sound(&self, sound: trice_verbs::Sound) -> std::result::Result<(), String> {
         trice_desktop::set_sound(sound.level, sound.muted)
     }
+
+    fn dark(&self) -> std::result::Result<bool, String> {
+        trice_desktop::dark()
+    }
+
+    fn set_dark(&self, dark: bool) -> std::result::Result<(), String> {
+        trice_desktop::set_dark(dark)
+    }
 }
 
 fn millis(d: Duration) -> u64 {

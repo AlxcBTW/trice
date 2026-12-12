@@ -91,6 +91,12 @@ pub trait Desktop: Send + Sync {
     /// unmutes.
     fn set_sound(&self, sound: Sound) -> Result<(), String>;
 
+    /// Whether apps and the system show themselves dark.
+    fn dark(&self) -> Result<bool, String>;
+
+    /// Switches apps and the system to dark or light.
+    fn set_dark(&self, dark: bool) -> Result<(), String>;
+
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
     fn fetch(&self, url: &str) -> Result<String, String> {
@@ -246,6 +252,8 @@ pub enum Permission {
     EmptyTrash,
     /// Read and change the volume.
     Volume,
+    /// Switch between light and dark mode.
+    Appearance,
 }
 
 impl Permission {
@@ -259,6 +267,7 @@ impl Permission {
             Self::Fetch => "fetch from the web",
             Self::EmptyTrash => "empty the trash",
             Self::Volume => "change the volume",
+            Self::Appearance => "switch between light and dark mode",
         }
     }
 
@@ -280,7 +289,8 @@ impl Permission {
             | Self::Remind
             | Self::ForgetReminder
             | Self::EmptyTrash
-            | Self::Volume => true,
+            | Self::Volume
+            | Self::Appearance => true,
             Self::Fetch => false,
         }
     }
@@ -745,6 +755,23 @@ impl bindings::trice::verb::desktop::Host for Run {
         }
         Ok(after.since(before))
     }
+
+    fn appearance(&mut self, dark: Option<bool>) -> Result<String, String> {
+        self.may(Permission::Appearance)?;
+        let was = self.desktop.dark()?;
+        let mode = |dark| match dark {
+            true => "dark mode",
+            false => "light mode",
+        };
+        Ok(match dark {
+            None => format!("The computer is in {}.", mode(was)),
+            Some(dark) if dark == was => format!("The computer was already in {}.", mode(was)),
+            Some(dark) => {
+                self.desktop.set_dark(dark)?;
+                format!("Switched to {}.", mode(dark))
+            }
+        })
+    }
 }
 
 impl bindings::trice::verb::web::Host for Run {
@@ -773,6 +800,7 @@ mod tests {
         asked: Mutex<Vec<String>>,
         pages: Vec<(&'static str, &'static str)>,
         sound: Mutex<Sound>,
+        dark: Mutex<bool>,
     }
 
     impl Recorder {
@@ -833,6 +861,16 @@ mod tests {
             Ok(())
         }
 
+        fn dark(&self) -> Result<bool, String> {
+            Ok(*self.dark.lock().unwrap())
+        }
+
+        fn set_dark(&self, dark: bool) -> Result<(), String> {
+            self.note(format!("dark {dark}"));
+            *self.dark.lock().unwrap() = dark;
+            Ok(())
+        }
+
         fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String> {
             self.note(format!("forget {about}"));
             let in_an_hour = Timestamp::now().as_millisecond() + 3_600_000;
@@ -864,6 +902,7 @@ mod tests {
         assert_eq!(
             names,
             [
+                "appearance",
                 "compose-mail",
                 "empty-trash",
                 "exchange",
@@ -903,6 +942,20 @@ mod tests {
         "daily":{"time":["2026-12-12","2026-12-13"],"weather_code":[61,71],
             "temperature_2m_min":[1.6,-0.4],"temperature_2m_max":[6.2,2.0],
             "precipitation_probability_max":[60,null]}}"#;
+
+    #[test]
+    fn dark_mode_is_switched_only_when_it_is_not_on() {
+        let (verbs, desktop) = builtin();
+        let run = |input: &str| verbs.run("appearance", input).unwrap();
+        assert_eq!(run("{}"), "The computer is in light mode.");
+        assert_eq!(run(r#"{"dark":true}"#), "Switched to dark mode.");
+        assert_eq!(
+            run(r#"{"dark":true}"#),
+            "The computer was already in dark mode."
+        );
+        assert_eq!(run(r#"{"dark":false}"#), "Switched to light mode.");
+        assert_eq!(desktop.asked(), ["dark true", "dark false"]);
+    }
 
     #[test]
     fn the_volume_changes_from_where_it_was() {
@@ -1138,6 +1191,12 @@ mod tests {
                 Err("no".into())
             }
             fn set_sound(&self, _: Sound) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn dark(&self) -> Result<bool, String> {
+                Err("no".into())
+            }
+            fn set_dark(&self, _: bool) -> Result<(), String> {
                 Err("no".into())
             }
         }

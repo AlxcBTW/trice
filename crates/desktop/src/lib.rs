@@ -189,6 +189,17 @@ pub fn set_sound(level: u8, muted: bool) -> Result<(), String> {
     platform::set_sound(level.min(100), muted)
 }
 
+/// Whether apps and the system show themselves dark.
+pub fn dark() -> Result<bool, String> {
+    platform::dark()
+}
+
+/// Switches apps and the system to dark or light, as the system's own
+/// setting does.
+pub fn set_dark(dark: bool) -> Result<(), String> {
+    platform::set_dark(dark)
+}
+
 /// Which of the installed `apps`, each a name and the system's id for it,
 /// the user means by `name`: the app called exactly that, else the shortest
 /// name that holds it as whole words, so "chrome" finds "Google Chrome" and
@@ -345,6 +356,25 @@ mod tests {
             }
             Err(said) => assert_eq!(said, "No speakers or headphones are connected."),
         }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_says_whether_it_is_dark() {
+        // Only reads.
+        assert!(dark().is_ok(), "{dark:?}", dark = dark());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "switches the desktop to dark and back; CI runs it"]
+    fn dark_mode_is_switched_and_back() {
+        let was = dark().unwrap();
+        set_dark(!was).unwrap();
+        let switched = dark().unwrap();
+        set_dark(was).unwrap();
+        assert_eq!(switched, !was);
+        assert_eq!(dark().unwrap(), was);
     }
 
     #[test]

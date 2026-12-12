@@ -957,6 +957,14 @@ mod tests {
         fn set_sound(&self, _: trice_verbs::Sound) -> Result<(), String> {
             Ok(())
         }
+
+        fn dark(&self) -> Result<bool, String> {
+            Ok(false)
+        }
+
+        fn set_dark(&self, _: bool) -> Result<(), String> {
+            Ok(())
+        }
     }
 
     /// Asks no one, so nothing that needs consent happens.

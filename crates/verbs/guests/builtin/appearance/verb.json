@@ -1,0 +1,14 @@
+{
+  "name": "appearance",
+  "does": "Says whether the computer is in light or dark mode, or switches it, as the system's own setting does. Use it when the user asks for dark mode, light mode, or which one is on.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "dark": { "type": "boolean", "description": "true for dark mode, false for light mode; leave it out to find out which is on" }
+    },
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "inverse": "appearance",
+  "permissions": ["appearance"]
+}

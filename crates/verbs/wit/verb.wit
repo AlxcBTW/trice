@@ -38,6 +38,10 @@ interface desktop {
     /// neither, it says what it is. A level above 0 also unmutes, unless
     /// `muted` says otherwise.
     volume: func(level: option<loudness>, muted: option<bool>) -> result<string, string>;
+
+    /// Switches apps and the system to dark or light where `dark` is
+    /// given, and returns what changed; without it, says which is on.
+    appearance: func(dark: option<bool>) -> result<string, string>;
 }
 
 /// What a verb may ask of the web. Each function needs the permission of
