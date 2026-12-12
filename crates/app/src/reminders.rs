@@ -2,14 +2,14 @@
 //! them, and a thread of their own hands each one over when its time comes;
 //! one that came due while Trice was not running is handed over at start.
 
-use std::cmp::Reverse;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 /// The longest the thread sleeps before it looks at the clock again, so a
@@ -26,15 +26,18 @@ pub struct Reminder {
 }
 
 impl Reminder {
-    /// The time it is due on the user's clock, such as "15:30".
+    /// When it is due on the user's clock: "15:30" today, "Dec 11, 15:30"
+    /// on another day, such as one missed while Trice was not running.
     pub fn time(&self) -> String {
-        Timestamp::from_millisecond(self.at_ms)
-            .map(|at| {
-                at.to_zoned_datetime(TimeZone::system())
-                    .strftime("%H:%M")
-                    .to_string()
-            })
-            .unwrap_or_default()
+        let Ok(at) = Timestamp::from_millisecond(self.at_ms) else {
+            return String::new();
+        };
+        let at = at.to_zoned_datetime(TimeZone::system());
+        let format = match at.date() == ZonedDateTime::now().date() {
+            true => "%H:%M",
+            false => "%b %-d, %H:%M",
+        };
+        at.strftime(format).to_string()
     }
 }
 
@@ -81,24 +84,42 @@ impl Reminders {
         Ok(())
     }
 
-    /// Forgets the waiting reminder whose text shares the most words with
-    /// `about`, the sooner one of equals; the only one if none shares any.
+    /// Forgets the waiting reminder whose text has every word of `about`.
+    /// When none or several have, nothing is forgotten and the error lists
+    /// what waits, so the right one can be named; reminders with the same
+    /// text are one, and the sooner goes.
     pub fn forget(&self, about: &str) -> Result<Reminder, String> {
         let mut waiting = self.shared.lock();
-        let Some(at) = closest(&waiting, about) else {
-            return Err(match waiting.as_slice() {
-                [] => "No reminders are waiting.".into(),
-                list => {
-                    let list: Vec<String> = list
-                        .iter()
-                        .map(|r| format!("{} at {}", r.text, r.time()))
-                        .collect();
-                    format!(
-                        "No waiting reminder is about {about}. Waiting: {}.",
-                        list.join("; ")
-                    )
-                }
-            });
+        if waiting.is_empty() {
+            return Err("No reminders are waiting.".into());
+        }
+        let wanted = words(about);
+        let meant: Vec<usize> = (0..waiting.len())
+            .filter(|&i| {
+                let text = words(&waiting[i].text);
+                !wanted.is_empty() && wanted.iter().all(|w| text.contains(w))
+            })
+            .collect();
+        let at = match meant.as_slice() {
+            [] => {
+                let list = listed(waiting.iter());
+                return Err(format!(
+                    "No waiting reminder is about {about}. Waiting: {list}."
+                ));
+            }
+            [first, rest @ ..]
+                if rest
+                    .iter()
+                    .all(|&i| waiting[i].text == waiting[*first].text) =>
+            {
+                *first
+            }
+            several => {
+                let list = listed(several.iter().map(|&i| &waiting[i]));
+                return Err(format!(
+                    "Several reminders are about {about}: {list}. Name one by its words."
+                ));
+            }
         };
         let forgotten = waiting.remove(at);
         if let Err(e) = write(&self.shared.path, &waiting) {
@@ -117,7 +138,9 @@ impl Shared {
 }
 
 /// Sleeps until the next reminder is due, or something changed, and hands
-/// over every reminder whose time has come.
+/// over every reminder whose time has come. It writes the list only after
+/// handing them over: a crash in between brings one back twice rather than
+/// never.
 fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
     let mut waiting = shared.lock();
     loop {
@@ -125,12 +148,12 @@ fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
         let ready = waiting.partition_point(|r| r.at_ms <= now);
         if ready > 0 {
             let ready: Vec<Reminder> = waiting.drain(..ready).collect();
-            if let Err(e) = write(&shared.path, &waiting) {
-                eprintln!("trice: the reminders could not be written: {e}");
-            }
             drop(waiting);
             ready.into_iter().for_each(due);
             waiting = shared.lock();
+            if let Err(e) = write(&shared.path, &waiting) {
+                eprintln!("trice: the reminders could not be written: {e}");
+            }
             continue;
         }
         let sleep = waiting.first().map_or(GLANCE, |next| {
@@ -144,26 +167,8 @@ fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
     }
 }
 
-/// Which of `waiting` the user means by `about`.
-fn closest(waiting: &[Reminder], about: &str) -> Option<usize> {
-    let wanted = words(about);
-    let best = waiting
-        .iter()
-        .enumerate()
-        .map(|(i, r)| {
-            let shared = words(&r.text).iter().filter(|w| wanted.contains(w)).count();
-            (shared, Reverse(i))
-        })
-        .max();
-    match best {
-        Some((shared, Reverse(i))) if shared > 0 => Some(i),
-        _ if waiting.len() == 1 => Some(0),
-        _ => None,
-    }
-}
-
-/// The words of `text` that can name something: two letters or more, so
-/// "Bo" counts and "a" does not.
+/// The words of `text`, in lower case, that can name something: two
+/// letters or more, so "Bo" counts and "a" does not.
 fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -172,28 +177,52 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// "Call Anna at 15:30; Call Bo at 17:00".
+fn listed<'a>(reminders: impl Iterator<Item = &'a Reminder>) -> String {
+    reminders
+        .map(|r| format!("{} at {}", r.text, r.time()))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The reminders in `path`: none if there is no file yet. A file that
+/// cannot be read is moved aside, not written over, so nothing in it is lost.
 fn read(path: &Path) -> Vec<Reminder> {
-    let Ok(json) = std::fs::read_to_string(path) else {
-        return Vec::new();
+    let read = match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => Err(e.to_string()),
+        Ok(json) => serde_json::from_str::<Vec<Reminder>>(&json).map_err(|e| e.to_string()),
     };
-    match serde_json::from_str::<Vec<Reminder>>(&json) {
+    match read {
         Ok(mut waiting) => {
             waiting.sort_by_key(|r| r.at_ms);
             waiting
         }
         Err(e) => {
-            eprintln!("trice: {} could not be read: {e}", path.display());
+            let aside = path.with_extension("json.bad");
+            let moved = std::fs::rename(path, &aside);
+            eprintln!(
+                "trice: {} could not be read ({e}); {}",
+                path.display(),
+                match moved {
+                    Ok(()) => format!("it is kept as {}", aside.display()),
+                    Err(e) => format!("it could not be moved aside either: {e}"),
+                }
+            );
             Vec::new()
         }
     }
 }
 
-/// Writes `waiting` to `path` through a file beside it, so a crash never
-/// leaves half a list.
+/// Writes `waiting` to `path` through a file beside it, on the disk before
+/// it takes the place of the old one, so a crash never leaves half a list.
 fn write(path: &Path, waiting: &[Reminder]) -> std::io::Result<()> {
     let json = serde_json::to_string_pretty(waiting).map_err(std::io::Error::other)?;
     let draft = path.with_extension("json.new");
-    std::fs::write(&draft, json)?;
+    let mut file = std::fs::File::create(&draft)?;
+    file.write_all(json.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&draft, path)
 }
 
@@ -246,11 +275,12 @@ mod tests {
             due.recv_timeout(Duration::from_secs(5)).unwrap().text,
             "Missed"
         );
+        thread::sleep(Duration::from_millis(100));
         assert_eq!(read(&path).len(), 1);
     }
 
     #[test]
-    fn the_reminder_meant_is_the_one_that_shares_its_words() {
+    fn only_the_reminder_meant_is_forgotten() {
         let path = folder();
         let reminders = Reminders::start(path.clone(), |_| {});
         assert_eq!(
@@ -265,22 +295,60 @@ mod tests {
             .unwrap();
         reminders.add(reminder(7_200_000, "Call Bo")).unwrap();
 
-        // Two share "call": the sooner goes.
-        assert_eq!(
-            reminders.forget("call").unwrap().text,
-            "Call Anna about lunch"
-        );
-        let none = reminders.forget("Zoe").unwrap_err();
+        // Words the reminders lack, or share, forget nothing and say what
+        // waits.
+        let none = reminders.forget("the dentist").unwrap_err();
         assert!(
-            none.starts_with("No waiting reminder is about Zoe. Waiting: Take the laundry out at "),
+            none.starts_with(
+                "No waiting reminder is about the dentist. Waiting: Take the laundry out at "
+            ),
             "{none}"
         );
-        assert_eq!(reminders.forget("bo").unwrap().text, "Call Bo");
-        // One left, so "my reminder" can only mean it.
+        let several = reminders.forget("call").unwrap_err();
+        assert!(
+            several.starts_with("Several reminders are about call: Call Anna about lunch at "),
+            "{several}"
+        );
+        assert!(several.contains("; Call Bo at "), "{several}");
+        assert_eq!(read(&path).len(), 3);
+
         assert_eq!(
-            reminders.forget("my reminder").unwrap().text,
+            reminders.forget("Anna").unwrap().text,
+            "Call Anna about lunch"
+        );
+        assert_eq!(reminders.forget("bo").unwrap().text, "Call Bo");
+        // Even the last one is forgotten only by its words.
+        assert!(reminders.forget("my reminder").is_err());
+        assert_eq!(
+            reminders.forget("laundry").unwrap().text,
             "Take the laundry out"
         );
         assert!(read(&path).is_empty());
+
+        // The same reminder twice is one: the sooner goes.
+        reminders.add(reminder(120_000, "Stretch")).unwrap();
+        reminders.add(reminder(60_000, "Stretch")).unwrap();
+        let forgotten = reminders.forget("stretch").unwrap();
+        assert!(forgotten.at_ms < read(&path)[0].at_ms);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_kept_aside() {
+        let path = folder();
+        std::fs::write(&path, "[{\"at_ms\": 17").unwrap();
+        let reminders = Reminders::start(path.clone(), |_| {});
+        let aside = path.with_extension("json.bad");
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), "[{\"at_ms\": 17");
+        reminders.add(reminder(60_000, "Stretch")).unwrap();
+        assert_eq!(read(&path).len(), 1);
+        assert!(aside.exists());
+    }
+
+    #[test]
+    fn a_reminder_from_another_day_says_which() {
+        let now = reminder(0, "Now");
+        assert_eq!(now.time().len(), 5, "{}", now.time());
+        let missed = reminder(-3 * 24 * 3_600_000, "Missed");
+        assert!(missed.time().contains(", "), "{}", missed.time());
     }
 }

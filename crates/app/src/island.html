@@ -47,9 +47,14 @@
   .mark { display: flex; align-items: center; gap: 8px; font-weight: 500; }
   .mark svg { width: 16px; height: 16px; flex: none; }
   .mark.problem svg { color: var(--problem); }
-  /* A reminder stays until the next gesture, so it says only what and when. */
+  /* A reminder stays until the next gesture, so it says only what and when.
+     Several that came due together stack, their words on one edge. */
+  .pill.list { height: auto; padding: 8px 16px; flex-direction: column; align-items: stretch; gap: 4px; }
+  .reminder { min-height: 20px; }
   .reminder .label { max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
-  .reminder time { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .reminder time { margin-inline-start: auto; padding-inline-start: 4px; color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .reminder .gap { width: 16px; flex: none; }
+  .reminder.more { color: var(--ink-2); font-weight: 400; }
 
   /* ---- The panel: ask, answer, act ---- */
   .panel {
@@ -151,6 +156,8 @@ const OUTCOME_MS = 1100;
 const PROBLEM_MS = 2400;
 const PROBLEM = new Set(["failed", "muted"]);
 const PLACEHOLDER = "Ask anything, or say what to do";
+/** The most reminders the pill lists before it counts the rest. */
+const ROWS = 4;
 
 function bars(count, working) {
   const row = document.createElement("span");
@@ -162,6 +169,13 @@ function bars(count, working) {
     row.append(bar);
   }
   return row;
+}
+
+/** Room for an icon, so words below one start on its edge. */
+function gap() {
+  const space = document.createElement("span");
+  space.className = "gap";
+  return space;
 }
 
 function icon(mark) {
@@ -219,18 +233,31 @@ const island = {
         }, PROBLEM.has(state.mark) ? PROBLEM_MS : OUTCOME_MS);
         return;
       }
-      case "reminder": {
+      case "reminders": {
         this.meter = null;
-        const mark = document.createElement("span");
-        mark.className = "mark reminder";
-        const label = document.createElement("span");
-        label.className = "label";
-        label.textContent = state.text;
-        const at = document.createElement("time");
-        at.textContent = state.at;
-        mark.append(icon("reminder"), label, at);
-        this.pillWith(mark);
-        this.say(`Reminder: ${state.text}, ${state.at}`);
+        const due = state.due;
+        const shown = due.length > ROWS ? due.slice(0, ROWS - 1) : due;
+        const rows = shown.map((reminder, i) => {
+          const row = document.createElement("span");
+          row.className = "mark reminder";
+          const label = document.createElement("span");
+          label.className = "label";
+          label.textContent = reminder.text;
+          const at = document.createElement("time");
+          at.textContent = reminder.at;
+          row.append(i === 0 ? icon("reminder") : gap(), label, at);
+          return row;
+        });
+        if (shown.length < due.length) {
+          const more = document.createElement("span");
+          more.className = "mark reminder more";
+          more.append(gap(), `${due.length - shown.length} more`);
+          rows.push(more);
+        }
+        this.pillWith(...rows);
+        $("pill").classList.toggle("list", rows.length > 1);
+        const said = due.map((reminder) => `${reminder.text}, ${reminder.at}`).join("; ");
+        this.say(`${due.length > 1 ? "Reminders" : "Reminder"}: ${said}`);
         return;
       }
       case "ask":
@@ -321,10 +348,11 @@ const island = {
     }
   },
 
-  pillWith(content) {
+  pillWith(...content) {
     this.view = "pill";
     $("panel-stage").hidden = true;
-    $("pill").replaceChildren(content);
+    $("pill").classList.remove("list");
+    $("pill").replaceChildren(...content);
     $("pill-stage").hidden = false;
   },
 
@@ -388,6 +416,8 @@ new ResizeObserver(() => {
   const stage = island.view === "panel" ? $("panel-stage") : $("pill-stage");
   send({ type: "size", height: Math.ceil(stage.getBoundingClientRect().height) });
 }).observe(document.body);
+
+send({ type: "ready" });
 </script>
 </body>
 </html>

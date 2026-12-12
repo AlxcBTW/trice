@@ -8,7 +8,6 @@
 //! so is what the user then did with the text, once Trice sees it. Dictation
 //! is written the way the conventions learned from that log say.
 
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -26,7 +25,7 @@ use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Provider, Question, Unset};
 use crate::insert::Inserter;
-use crate::island::{Island, Mark, Message, View, escape};
+use crate::island::{Due, Island, Mark, Message, View, escape};
 use crate::reaction::Reactions;
 use crate::reminders::{Reminder, Reminders};
 use crate::{Paths, Result, download_model, load_model};
@@ -146,7 +145,7 @@ pub fn run(paths: &Paths) -> Result {
         provider,
         verbs,
         questions: 0,
-        due: VecDeque::new(),
+        due: Vec::new(),
         log,
         island,
         press: None,
@@ -297,8 +296,9 @@ struct Gesture {
     verbs: Option<Arc<Verbs>>,
     /// Questions asked since start.
     questions: u64,
-    /// Reminders that came due during a gesture, shown once it is over.
-    due: VecDeque<Reminder>,
+    /// Reminders that came due and are not yet seen: on the Island, or
+    /// waiting for the gesture under way to end.
+    due: Vec<Reminder>,
     log: Log,
     island: Island,
     press: Option<Press>,
@@ -348,6 +348,10 @@ impl Gesture {
     fn down(&mut self) {
         if self.press.is_some() {
             return; // the key repeats while held
+        }
+        if self.island.idle() {
+            // The reminders on the Island have been seen.
+            self.due.clear();
         }
         self.microphone.start();
         let focus = if self.panel.is_some() {
@@ -508,8 +512,13 @@ impl Gesture {
             Message::Submit { text } => self.submit(text),
             Message::Insert => self.insert(),
             Message::Dismiss => self.close_panel(),
-            Message::Faded if self.panel.is_none() && self.press.is_none() => self.rest(),
+            Message::Faded
+                if self.panel.is_none() && self.press.is_none() && !self.island.idle() =>
+            {
+                self.rest()
+            }
             Message::Faded => {}
+            Message::Ready => self.island.loaded(),
             Message::Size { height } => self.island.fit(height),
         }
     }
@@ -542,28 +551,37 @@ impl Gesture {
         }
     }
 
-    /// A reminder came due. A gesture under way keeps the Island until it
-    /// is over; otherwise it shows at once and stays until the next one.
+    /// A reminder came due. A gesture under way, down to the note of how
+    /// it ended, keeps the Island until it is over; otherwise the reminder
+    /// shows at once, with any others not yet seen, until the next gesture.
     fn reminded(&mut self, reminder: Reminder) {
         println!("trice: reminder: {}", reminder.text);
-        if self.press.is_some() || self.panel.is_some() {
-            self.due.push_back(reminder);
-        } else {
-            self.island.release();
-            self.island.show(&View::Reminder {
-                text: &reminder.text,
-                at: &reminder.time(),
-            });
+        self.due.push(reminder);
+        if self.press.is_none() && self.panel.is_none() && self.island.idle() {
+            self.remind();
         }
     }
 
-    /// The gesture is over: the Island hides, or shows a reminder that came
-    /// due meanwhile.
+    /// The gesture is over: the Island shows the reminders that came due
+    /// meanwhile, or hides.
     fn rest(&mut self) {
-        match self.due.pop_front() {
-            Some(reminder) => self.reminded(reminder),
-            None => self.island.hide(),
+        match self.due.is_empty() {
+            true => self.island.hide(),
+            false => self.remind(),
         }
+    }
+
+    fn remind(&mut self) {
+        let due: Vec<Due> = self
+            .due
+            .iter()
+            .map(|reminder| Due {
+                text: reminder.text.clone(),
+                at: reminder.time(),
+            })
+            .collect();
+        self.island.release();
+        self.island.show(&View::Reminders { due: &due });
     }
 
     /// Asks the model on a thread of its own; the answer streams back as

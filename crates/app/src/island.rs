@@ -51,12 +51,20 @@ pub enum View<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         credit: Option<&'a str>,
     },
-    /// A reminder that came due, with the time it was for. It stays until
+    /// Reminders that came due, each with when it was for. They stay until
     /// the next gesture.
-    Reminder { text: &'a str, at: &'a str },
+    Reminders { due: &'a [Due] },
     /// Something the user has to act on, with how to fix it. `fix` is
     /// trusted markup written by Trice, never by a model.
     Problem { text: &'a str, fix: &'a str },
+}
+
+/// A reminder as the Island shows it.
+#[derive(Debug, Serialize)]
+pub struct Due {
+    pub text: String,
+    /// When it was for, such as "15:30".
+    pub at: String,
 }
 
 /// The symbol beside an outcome.
@@ -81,6 +89,8 @@ pub enum Message {
     Dismiss,
     /// An outcome finished fading out.
     Faded,
+    /// The page has loaded and can show things.
+    Ready,
     /// What is shown changed height, in logical pixels.
     Size { height: f64 },
 }
@@ -91,6 +101,13 @@ pub struct Island {
     window: Window,
     shown: bool,
     interactive: bool,
+    /// Whether the page has loaded; until it has, only the latest view is
+    /// kept, to be shown once it has.
+    loaded: bool,
+    waiting: Option<String>,
+    /// Whether it shows nothing a gesture is waiting on: it is hidden, or
+    /// shows reminders.
+    idle: bool,
 }
 
 impl Island {
@@ -147,6 +164,9 @@ impl Island {
             window,
             shown: false,
             interactive: false,
+            loaded: false,
+            waiting: None,
+            idle: true,
         })
     }
 
@@ -154,7 +174,8 @@ impl Island {
     /// hidden. Never takes the keyboard.
     pub fn show(&mut self, view: &View) {
         let json = serde_json::to_string(view).expect("views always serialise");
-        self.eval(&format!("island.show({json})"));
+        self.draw(format!("island.show({json})"));
+        self.idle = matches!(view, View::Reminders { .. });
         if !self.shown {
             self.place();
             trice_desktop::set_surface_shown(&self.window, true);
@@ -188,7 +209,8 @@ impl Island {
 
     /// Hides the Island and makes it click-through again.
     pub fn hide(&mut self) {
-        self.eval("island.show({kind: 'hidden'})");
+        self.draw("island.show({kind: 'hidden'})".into());
+        self.idle = true;
         self.release();
         if self.shown {
             trice_desktop::set_surface_shown(&self.window, false);
@@ -198,7 +220,7 @@ impl Island {
 
     /// Feeds the microphone's loudness (RMS) to the bars.
     pub fn level(&self, rms: f32) {
-        if self.shown {
+        if self.shown && self.loaded {
             self.eval(&format!("island.level({rms})"));
         }
     }
@@ -224,6 +246,28 @@ impl Island {
         let x = origin.x + (size.width as i32 - width) / 2;
         let y = origin.y + (TOP * scale).round() as i32;
         self.window.set_outer_position(PhysicalPosition::new(x, y));
+    }
+
+    /// The page has loaded: it shows what it was asked to meanwhile.
+    pub fn loaded(&mut self) {
+        self.loaded = true;
+        if let Some(script) = self.waiting.take() {
+            self.eval(&script);
+        }
+    }
+
+    /// Whether the Island shows nothing a gesture is waiting on, so
+    /// something else, such as a reminder, may take it.
+    pub fn idle(&self) -> bool {
+        self.idle
+    }
+
+    /// Shows what `script` draws, once the page can.
+    fn draw(&mut self, script: String) {
+        match self.loaded {
+            true => self.eval(&script),
+            false => self.waiting = Some(script),
+        }
     }
 
     fn eval(&self, script: &str) {

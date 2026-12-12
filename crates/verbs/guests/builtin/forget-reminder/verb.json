@@ -4,7 +4,7 @@
   "input": {
     "type": "object",
     "properties": {
-      "about": { "type": "string", "description": "Words from the reminder, such as \"Anna\"" }
+      "about": { "type": "string", "description": "Words from the reminder's text, such as \"Anna\". If they fit no waiting reminder, or several, nothing is forgotten and the answer lists what waits, so you can name the one meant" }
     },
     "required": ["about"],
     "additionalProperties": false
