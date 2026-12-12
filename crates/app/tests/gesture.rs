@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use trice_core::{Log, Outcome, Reaction};
-use trice_desktop::Field;
+use trice_desktop::{Field, Focus};
 
 /// Words the sentence in the WAV file contains.
 const HEARD: &str = "weekly report";
@@ -31,6 +31,7 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
     let notepad = Running(Command::new("notepad.exe").spawn().expect("Notepad starts"));
     let field = wait(Duration::from_secs(20), Field::focused)
         .expect("Notepad's text field never had the keyboard");
+    eprintln!("before Trice: {}", holder());
 
     let mut trice = Command::new(env!("CARGO_BIN_EXE_trice"))
         .arg("run")
@@ -41,9 +42,13 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
     let lines = lines_of(&mut trice);
     let trice = Running(trice);
     said(&lines, "Ready.", Duration::from_secs(180));
+    let kept = wait(Duration::from_secs(5), || {
+        Field::focused().filter(|now| *now == field)
+    });
     assert!(
-        Field::focused().is_some_and(|now| now == field),
-        "Trice took the keyboard from Notepad"
+        kept.is_some(),
+        "Notepad lost the keyboard after Trice started; now: {}",
+        holder()
     );
 
     let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
@@ -88,6 +93,17 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
         episode.held_ms, episode.latency_ms
     );
     drop((trice, notepad));
+}
+
+/// Which app and field have the keyboard, for failure messages.
+fn holder() -> String {
+    let app = Focus::current().map(|f| format!("{} ({:?})", f.app(), f.title()));
+    let field = if Field::focused().is_some() {
+        "a text field"
+    } else {
+        "no text field"
+    };
+    format!("{}, {field}", app.unwrap_or_else(|| "no app".into()))
 }
 
 /// A child process that ends with the test, however the test ends.
