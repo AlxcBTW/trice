@@ -152,6 +152,11 @@ interface desktop {
     /// that it can be put back, and says what was done.
     edit-spreadsheet: func(request: string) -> result<string, string>;
 
+    /// Writes a text, Markdown or Word file among the user's own, as
+    /// `request`, JSON, says, keeping what the file held so that it can be
+    /// put back, and says what was done.
+    write-document: func(request: string) -> result<string, string>;
+
     /// Runs `command` in the computer's own shell, once the user has said
     /// yes to it exactly as it is, and returns what it printed and how it
     /// ended.

@@ -15,6 +15,7 @@ pub(crate) mod edit;
 pub(crate) mod files;
 pub(crate) mod pdf;
 pub(crate) mod table;
+pub(crate) mod write;
 pub(crate) mod xlsx;
 pub(crate) mod xml;
 

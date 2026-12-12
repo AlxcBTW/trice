@@ -543,6 +543,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "write-document"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"

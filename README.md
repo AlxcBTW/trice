@@ -51,7 +51,7 @@ Hold a key, say the job, and go back to what you were doing. Trice works through
 
 Linear, GitHub, Stripe, Atlassian, Zapier, Notion, Sentry and Supabase are known by name, so `trice add linear` opens your browser to sign in; those that take an access token accept one too. The sign-in follows the MCP authorization specification and is tested against a stand-in authorization server, not yet against each service. Other services come in by address or, as a program on your computer, with `--command`.
 
-Trice reads text, CSV, XLSX, PDF and Word files in your own folders and edits XLSX and CSV files directly, keeping what the file held so one key puts it back.
+Trice reads text, CSV, XLSX, PDF and Word files in your own folders and edits XLSX and CSV files and writes text, Markdown and Word files directly, keeping what a file held so one key puts it back.
 
 Each job is a task in Trice's benchmark, judged by the files, rows and records it leaves behind on a clean Windows PC. [See where each one stands.](docs/benchmark.md#the-jobs-for-v010)
 
@@ -180,7 +180,7 @@ It runs with your rights, so Trice shows the exact command and asks once before 
 - [x] Screen pictures for apps a screen reader can't see, on Windows
 - [x] Paths learned from its own checked work, replayed without the model
 - [x] Reads PDFs, spreadsheets and Word files, and edits spreadsheets directly
-- [ ] Writes documents directly, such as a one-page brief
+- [x] Writes documents directly, such as a one-page brief
 - [ ] Learns a job from watching you do it once
 - [x] Browser sign-in for services that need it, such as Notion and Sentry (tested against a stand-in)
 - [x] Services that run on your computer: local MCP servers, started and stopped by Trice

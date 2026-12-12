@@ -635,6 +635,60 @@ fn what_would_be_lost_is_never_overwritten_without_a_yes() {
 }
 
 #[test]
+fn text_markdown_and_word_documents_are_written_read_back_and_undone() {
+    let p = Profile::new("write");
+    let run = |json: &str| write::run(&p.folders(), json, &no(), files::MOST_BYTES);
+    let (said, kept) = run(r##"{"path":"Documents/n.md","text":"# Brief\nline two"}"##).unwrap();
+    assert_eq!(said, "Created n.md: 2 lines.");
+    assert_eq!(
+        std::fs::read_to_string(p.root.join("Documents/n.md")).unwrap(),
+        "# Brief\nline two\n"
+    );
+    kept.unwrap().put_back().unwrap();
+    assert!(!p.root.join("Documents/n.md").exists());
+
+    let text = "# Brief: Anna Berg\nCall at 2 pm.\n## Open\n- Question about the \"lease\" & <rent>\n- Attachment: plan.pdf\n\n1. First\n2. Second\n\n| Date | Who |\n|---|---|\n| 2026-12-10 | Anna |\n| 2026-12-12 | Me | extra |";
+    let json = serde_json::json!({"path": "Documents/Brief Anna.docx", "text": text}).to_string();
+    let (said, kept) = run(&json).unwrap();
+    assert_eq!(
+        said,
+        "Created Brief Anna.docx: 2 headings, 1 paragraph, 4 list items, 1 table."
+    );
+    let docx = std::fs::read(p.root.join("Documents/Brief Anna.docx")).unwrap();
+    let shown = read(&p.folders(), "Brief Anna.docx", &select(), BUDGET).unwrap();
+    assert!(shown.contains("# Brief: Anna Berg\nCall at 2 pm.\n## Open\n- Question about the \"lease\" & <rent>\n- Attachment: plan.pdf\n- First\n- Second\n| Date | Who |  |\n| 2026-12-10 | Anna |  |\n| 2026-12-12 | Me | extra |"), "{shown}");
+    let parts = parts_of(&docx);
+    let numbering = String::from_utf8(parts["word/numbering.xml"].clone()).unwrap();
+    assert!(
+        numbering.contains("w:numId=\"2\"") && !numbering.contains("w:numId=\"3\""),
+        "{numbering}"
+    );
+
+    // Nothing is written over without a say, and what was there is kept.
+    assert!(run(&json).unwrap_err().contains("already exists"));
+    let again = json.replace("\"text\"", "\"replace\":true,\"text\"");
+    let (said, second) = run(&again).unwrap();
+    assert!(said.starts_with("Replaced Brief Anna.docx"), "{said}");
+    second.unwrap().put_back().unwrap();
+    assert_eq!(
+        std::fs::read(p.root.join("Documents/Brief Anna.docx")).unwrap(),
+        docx
+    );
+    kept.unwrap();
+    assert!(
+        run(r#"{"path":"Documents/a.exe","text":"x"}"#)
+            .unwrap_err()
+            .contains("writes .txt")
+    );
+    assert!(run(r#"{"path":"Documents/a.md","text":" "}"#).is_err());
+    assert!(
+        run(r#"{"path":"a.md","text":"x"}"#)
+            .unwrap_err()
+            .contains("Say which folder")
+    );
+}
+
+#[test]
 fn bad_requests_say_what_is_wrong() {
     let p = Profile::new("bad");
     let say = |json: &str| edit_json(&p, json).unwrap_err();
