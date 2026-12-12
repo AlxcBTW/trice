@@ -49,8 +49,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, HWND_BROADCAST, IsWindow, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow,
+    GetWindowThreadProcessId, HWND_BROADCAST, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, WM_SETTINGCHANGE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
@@ -58,10 +58,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::{Focus, app_name_from_path};
 
 mod apps;
+mod front;
 mod sight;
 mod watch;
 pub(crate) use apps::{
-    WindowTarget, bring_forward, describes_late, find_window, operate, read, window_at,
+    WindowTarget, bring_forward, describes_late, find_window, open_windows, operate, read,
+    window_at,
 };
 pub(crate) use sight::{click_point, frame, window_rect};
 pub(crate) use watch::{Watch, watch};
@@ -107,8 +109,7 @@ pub(crate) fn focus() -> Option<Focus> {
 
 pub(crate) fn restore(target: &Target) -> bool {
     let window = target.0 as HWND;
-    // SAFETY: both calls accept any value; IsWindow rejects stale handles.
-    unsafe { IsWindow(window) != 0 && SetForegroundWindow(window) != 0 }
+    front::bring_to_front(window)
 }
 
 pub(crate) fn prepare(window: &impl HasWindowHandle) {
@@ -283,8 +284,32 @@ pub(crate) fn open_path(path: &Path) -> Result<(), String> {
     shell_open(path)
 }
 
-/// Opens `target` as a double click would.
+/// The longest Trice waits for the shell to start something. A link whose
+/// app Windows has not chosen waits for a person to pick one, and a call
+/// that waits like that would hold the whole run for good.
+const SHELL_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Opens `target` as a double click would, waiting at most `SHELL_WAIT`.
 fn shell_open(target: &str) -> Result<(), String> {
+    let (done, answer) = std::sync::mpsc::channel();
+    let asked = target.to_owned();
+    std::thread::spawn(move || {
+        let _ = done.send(shell_execute(&asked));
+    });
+    answer.recv_timeout(SHELL_WAIT).unwrap_or_else(|_| {
+        let what = match target.split_once(':') {
+            Some(("mailto", _)) => "the mail link".to_owned(),
+            _ => target.to_owned(),
+        };
+        Err(format!(
+            "Windows did not finish opening {what} within {} seconds. It may be asking which \
+             app to open it with, or the app it chose does not answer; Trice stopped waiting.",
+            SHELL_WAIT.as_secs()
+        ))
+    })
+}
+
+fn shell_execute(target: &str) -> Result<(), String> {
     shell_thread();
     // SAFETY: the strings live until the call returns, and the result is a
     // number, not a handle to free.

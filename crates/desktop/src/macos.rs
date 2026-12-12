@@ -27,7 +27,8 @@ use crate::Focus;
 
 mod apps;
 pub(crate) use apps::{
-    WindowTarget, bring_forward, describes_late, find_window, operate, read, window_at,
+    WindowTarget, bring_forward, describes_late, find_window, open_windows, operate, read,
+    window_at,
 };
 
 /// The frontmost app's process id.

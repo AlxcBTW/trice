@@ -78,6 +78,7 @@ jobs:
         if: ${{ !inputs.dry }}
         env:
           TRICE_BENCH: ${{ github.workspace }}\bench.jsonl
+          TRICE_BENCH_EVIDENCE: ${{ github.workspace }}\bench-evidence
           TRICE_BENCH_RUNS: ${{ inputs.runs }}
           TRICE_BENCH_TASKS: ${{ inputs.tasks }}
           TRICE_MODEL: ${{ inputs.model }}
@@ -98,3 +99,20 @@ jobs:
         with:
           name: ${{ steps.name.outputs.artifact }}
           path: bench.jsonl
+      # What each task printed and logged, to read why it failed. A key in it
+      # would be a leak: the step fails and nothing is uploaded.
+      - name: Scrub the evidence
+        if: ${{ always() && !inputs.dry }}
+        shell: bash
+        run: |
+          mkdir -p bench-evidence
+          if grep -rIl "sk-ant" bench-evidence; then
+            echo "an API key is in the evidence" >&2
+            rm -rf bench-evidence
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() && !inputs.dry }}
+        with:
+          name: ${{ steps.name.outputs.artifact }}-evidence
+          path: bench-evidence

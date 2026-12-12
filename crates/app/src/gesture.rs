@@ -2410,6 +2410,10 @@ const FORWARD: Duration = Duration::from_millis(200);
 /// How long an app just opened gets to show its window.
 const OPENING: Duration = Duration::from_secs(5);
 
+/// The longest Trice waits for the main thread to type, press keys or
+/// say where the user was working, before it ends the step and says so.
+const CHORE: Duration = Duration::from_secs(60);
+
 /// How long a command may run before it is stopped.
 const COMMAND: Duration = Duration::from_secs(60);
 
@@ -2538,9 +2542,14 @@ impl Desktop {
         if !hands(make(reply)) {
             return Err("Trice is closing.".into());
         }
-        result
-            .recv()
-            .map_err(|_| "Trice stopped before it was done.".into())
+        result.recv_timeout(CHORE).map_err(|why| match why {
+            mpsc::RecvTimeoutError::Timeout => format!(
+                "Trice waited {} seconds for the keyboard or the window to answer, and stopped \
+                 waiting; nothing more was typed.",
+                CHORE.as_secs()
+            ),
+            mpsc::RecvTimeoutError::Disconnected => "Trice stopped before it was done.".into(),
+        })
     }
 
     /// The window the user was working in when they asked.

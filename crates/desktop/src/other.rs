@@ -46,6 +46,10 @@ pub(crate) fn window_at(_: &Target) -> Option<WindowTarget> {
     None
 }
 
+pub(crate) fn open_windows() -> Vec<(String, String)> {
+    Vec::new()
+}
+
 pub(crate) fn find_window(_: &str) -> Option<WindowTarget> {
     None
 }
