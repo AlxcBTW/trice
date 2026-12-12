@@ -13,7 +13,7 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, 
 use trice_core::{Control, Found, Kind, State};
 
 use super::{Target, attribute};
-use crate::window::{CHANGED, Operation, Read, Typed};
+use crate::window::{CHANGED, Operation, Read, Typed, value_taken};
 
 /// How long an app may take to answer while Trice reads or operates it, in
 /// seconds: a large window of a busy app can take a while.
@@ -281,10 +281,17 @@ pub(crate) fn operate(
             let value = CFString::from_str(text);
             let name = CFString::from_static_str("AXValue");
             // SAFETY: sets an attribute of an element this process holds.
-            if settable(&element, "AXValue")
-                && unsafe { element.set_attribute_value(&name, &value) } == AXError::Success
-            {
-                return Ok(Typed::Set);
+            if settable(&element, "AXValue") {
+                let before = value_words(&element);
+                // SAFETY: as above.
+                if unsafe { element.set_attribute_value(&name, &value) } == AXError::Success {
+                    let after = value_words(&element);
+                    // Web editors say success and keep their old content:
+                    // then the field gets the keyboard and the caller types.
+                    if value_taken(before.as_deref(), after.as_deref(), text) {
+                        return Ok(Typed::Set);
+                    }
+                }
             }
             let focused = CFString::from_static_str("AXFocused");
             // SAFETY: as above.
@@ -294,6 +301,14 @@ pub(crate) fn operate(
             }
         }
     }
+}
+
+/// The words an element holds as its value, if it holds words.
+fn value_words(element: &AXUIElement) -> Option<String> {
+    attribute(element, "AXValue")?
+        .downcast::<CFString>()
+        .ok()
+        .map(|text| text.to_string())
 }
 
 /// Presses `element` with the first action it offers of those that do

@@ -124,11 +124,50 @@ pub(crate) fn read(
     ))
 }
 
+/// `text` with every inline data URI (a picture a Markdown or HTML file
+/// carries as base64) replaced by `[picture]`, so one picture does not
+/// fill pages.
+fn without_pictures(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("data:") {
+        let (before, from) = rest.split_at(at);
+        let after = &from["data:".len()..];
+        // data:<type>/<subtype>; or , starts the payload.
+        let kind = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "/.+-".contains(c)))
+            .unwrap_or(after.len());
+        let is_uri = after[..kind].contains('/')
+            && !after.starts_with('/')
+            && after[kind..].starts_with([';', ',']);
+        out.push_str(before);
+        match is_uri {
+            true => {
+                let end = after
+                    .find(|c: char| c.is_whitespace() || "()[]<>\"'".contains(c))
+                    .unwrap_or(after.len());
+                out.push_str("[picture]");
+                rest = &after[end..];
+            }
+            false => {
+                out.push_str("data:");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The parts of the file `bytes` and a line that says what it is.
 fn parse(kind: Kind, bytes: Vec<u8>) -> Result<(String, Vec<Part>), String> {
     match kind {
         Kind::Text | Kind::Table => {
             let text = decode(&bytes);
+            let text = match kind {
+                Kind::Text => without_pictures(&text),
+                _ => text,
+            };
             let delimiter = table::sniff_delimiter(&text);
             Ok(flat(kind, &text, delimiter))
         }
@@ -368,6 +407,8 @@ fn render(kind: Kind, parts: &[Part], select: &Select, budget: usize) -> Result<
     let mut body = String::new();
     let mut shown = 0;
     let mut stopped = None;
+    // Whether a line with words is on the page; a page never stays empty.
+    let mut written = false;
     'parts: for (at, part) in chosen.iter().enumerate() {
         if shown >= budget {
             stopped = Some(Stopped::Before(at));
@@ -397,14 +438,21 @@ fn render(kind: Kind, parts: &[Part], select: &Select, budget: usize) -> Result<
         }
         for (line_at, (_, text)) in lines.iter().enumerate() {
             let cost = text.chars().count() + 1;
-            if shown + cost > budget && shown > 0 && (line_at > 0 || !body.is_empty()) {
+            if shown + cost > budget && written {
                 stopped = Some(Stopped::Inside(at, line_at));
                 break 'parts;
             }
+            // A line longer than the page shows its start, says so, and
+            // reading goes on with the next line.
             let text = match cost > budget {
-                true => text.chars().take(budget).collect::<String>() + "…",
+                true => format!(
+                    "{}… [line cut: {} more characters]",
+                    text.chars().take(budget).collect::<String>(),
+                    cost - 1 - budget
+                ),
                 false => text.clone(),
             };
+            written |= !text.trim().is_empty();
             body.push_str(&text);
             body.push('\n');
             shown += cost;

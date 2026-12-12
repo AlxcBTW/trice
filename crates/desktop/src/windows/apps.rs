@@ -34,7 +34,7 @@ use trice_core::{Control, Found, Kind, State};
 
 use super::{Target, automation, process_path, window_title};
 use crate::app_name_from_path;
-use crate::window::{CHANGED, Operation, Read, Typed};
+use crate::window::{CHANGED, Operation, Read, Typed, value_taken};
 
 /// How long reading or operating an app may wait for it, in ms: a large
 /// window of a busy app can take seconds to describe itself.
@@ -382,20 +382,25 @@ unsafe fn click(element: &IUIAutomationElement, window: HWND) -> Result<(), Stri
     let failed = |e: windows::core::Error| format!("The app refused the click: {e}");
     // SAFETY: calls on a COM object made on this thread.
     unsafe {
+        // A pattern offered but failing (a text field may claim Invoke and
+        // answer "pattern not found") leaves the next way to try.
         if let Ok(pattern) =
             element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            && pattern.Invoke().is_ok()
         {
-            return pattern.Invoke().map_err(failed);
+            return Ok(());
         }
         if let Ok(pattern) =
             element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+            && pattern.Toggle().is_ok()
         {
-            return pattern.Toggle().map_err(failed);
+            return Ok(());
         }
         if let Ok(pattern) = element
             .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+            && pattern.Select().is_ok()
         {
-            return pattern.Select().map_err(failed);
+            return Ok(());
         }
         if let Ok(pattern) = element
             .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
@@ -403,11 +408,13 @@ unsafe fn click(element: &IUIAutomationElement, window: HWND) -> Result<(), Stri
             let open = pattern
                 .CurrentExpandCollapseState()
                 .is_ok_and(|state| state == ExpandCollapseState_Expanded);
-            return match open {
+            let done = match open {
                 true => pattern.Collapse(),
                 false => pattern.Expand(),
+            };
+            if done.is_ok() {
+                return Ok(());
             }
-            .map_err(failed);
         }
         if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
             UIA_LegacyIAccessiblePatternId,
@@ -449,9 +456,16 @@ unsafe fn type_into(element: &IUIAutomationElement, text: &str) -> Result<Typed,
             && !value
                 .CurrentIsReadOnly()
                 .is_ok_and(|read_only| read_only.as_bool())
-            && value.SetValue(&BSTR::from(text)).is_ok()
         {
-            return Ok(Typed::Set);
+            let before = value.CurrentValue().ok().map(|v| v.to_string());
+            if value.SetValue(&BSTR::from(text)).is_ok() {
+                let after = value.CurrentValue().ok().map(|v| v.to_string());
+                // Rich editors say OK and keep their old content: then the
+                // field gets the keyboard and the caller types instead.
+                if value_taken(before.as_deref(), after.as_deref(), text) {
+                    return Ok(Typed::Set);
+                }
+            }
         }
         element
             .SetFocus()

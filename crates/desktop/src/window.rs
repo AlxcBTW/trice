@@ -37,6 +37,20 @@ pub enum Typed {
     Focused,
 }
 
+/// Whether a field took `text` as its value, judged by what it held
+/// before and after the app said it had. Electron and Chromium editors
+/// (Discord, Slack) report success and stay as they were; a field that
+/// reformats what it is given (1000 becoming 1,000) did take it, and
+/// typing on top would add the text twice. A field whose value cannot be
+/// read is believed.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn value_taken(before: Option<&str>, after: Option<&str>, text: &str) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => after == text || after != before,
+        _ => true,
+    }
+}
+
 /// How often Trice looks for a window that is still opening.
 const GLANCE: Duration = Duration::from_millis(200);
 
@@ -199,3 +213,31 @@ pub(crate) const CHANGED: &str = "That control changed since the last look, so T
 
 /// What Trice says when a window is not where the picture saw it.
 pub const MOVED: &str = "The window moved since the picture; see it again.";
+
+#[cfg(test)]
+mod tests {
+    use super::value_taken;
+
+    #[test]
+    fn a_value_that_stayed_was_not_taken() {
+        assert!(!value_taken(Some(""), Some(""), "hello"));
+        assert!(!value_taken(Some("old"), Some("old"), "hello"));
+    }
+
+    #[test]
+    fn a_value_that_became_the_text_was_taken() {
+        assert!(value_taken(Some(""), Some("hello"), "hello"));
+        assert!(value_taken(Some("hello"), Some("hello"), "hello"));
+    }
+
+    #[test]
+    fn a_reformatted_value_was_taken() {
+        assert!(value_taken(Some(""), Some("1,000"), "1000"));
+    }
+
+    #[test]
+    fn an_unreadable_value_is_believed() {
+        assert!(value_taken(None, None, "hello"));
+        assert!(value_taken(Some(""), None, "hello"));
+    }
+}

@@ -329,6 +329,23 @@ fn a_long_file_is_cut_and_says_how_to_read_on() {
     )
     .unwrap();
     assert!(wide.contains(&format!("{}…", "x".repeat(50))), "{wide}");
+    assert!(wide.contains("[line cut: 950 more characters]"), "{wide}");
+    // Blank lines before it do not leave the page empty, and reading
+    // goes on with the line after it.
+    let after = read_file(
+        &p,
+        "Documents/w2.txt",
+        format!("\n\n{}\nnext line\n", "y".repeat(1000)).as_bytes(),
+        &select(),
+        50,
+    )
+    .unwrap();
+    assert!(!after.contains("nothing to show"), "{after}");
+    assert!(after.contains(&"y".repeat(50)), "{after}");
+    assert!(
+        after.contains("rows \"4-\"") || after.contains("lines \"4-\""),
+        "{after}"
+    );
     let bad = read(
         &p.folders(),
         "big.csv",
@@ -711,4 +728,26 @@ fn bad_requests_say_what_is_wrong() {
             .contains("There is no file")
     );
     assert!(say(r#"{"path":"Documents/a.xlsx","new":true,"sheet":"a/b","edits":[{"op":"set","cell":"A1","value":1}]}"#).contains("is not a sheet name"));
+}
+
+#[test]
+fn inline_pictures_become_a_marker() {
+    let p = Profile::new("pictures");
+    let b64 = "iVBORw0KGgo".repeat(5000);
+    let md = format!(
+        "# Thesis\n![fig 1](data:image/png;base64,{b64})\nText <img src=\"data:image/jpeg;base64,{b64}\" alt=x> end\n\
+         [ref]: data:image/gif;base64,{b64}\nBare data:image/svg+xml;base64,{b64} done.\n\
+         Plain data: is prose, and data:text/plain is left; see https://x.org/data:a/b.\n"
+    );
+    let said = read_file(&p, "Documents/t.md", md.as_bytes(), &select(), 4000).unwrap();
+    assert!(!said.contains("iVBOR"), "{said}");
+    assert!(said.contains("![fig 1]([picture])"), "{said}");
+    assert!(said.contains("<img src=\"[picture]\" alt=x> end"), "{said}");
+    assert!(said.contains("[ref]: [picture]"), "{said}");
+    assert!(said.contains("Bare [picture] done."), "{said}");
+    assert!(
+        said.contains("Plain data: is prose, and data:text/plain is left"),
+        "{said}"
+    );
+    assert!(!said.contains("Left out"), "{said}");
 }
