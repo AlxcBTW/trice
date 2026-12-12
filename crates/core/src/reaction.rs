@@ -36,6 +36,10 @@ pub fn judge(inserted: &str, field: &str) -> Reaction {
 /// word changes (one added, removed or replaced), by aligning it with every
 /// stretch at once (Sellers, 1980). Returns the changes and the stretch, as
 /// indices into `field`.
+///
+/// Where an end word of `inserted` could have been replaced or removed at
+/// the same cost, it counts as replaced: a corrected word at either end of
+/// a dictation stays part of the edit.
 fn closest(inserted: &[Word], field: &[Word]) -> (usize, Range<usize>) {
     // row[j]: the fewest changes that turn the inserted words so far into
     // a stretch of the field ending before word j, and where it starts.
@@ -57,7 +61,8 @@ fn closest(inserted: &[Word], field: &[Word]) -> (usize, Range<usize>) {
     }
     let mut best = (usize::MAX, 0..0);
     for (end, (changes, start)) in row.into_iter().enumerate() {
-        if changes < best.0 {
+        let longer = changes == best.0 && start == best.1.start && end == best.1.end + 1;
+        if changes < best.0 || longer {
             best = (changes, start..end);
         }
     }
@@ -112,6 +117,42 @@ mod tests {
             Reaction::Edited {
                 to: "I use Tries daily".into()
             }
+        );
+    }
+
+    #[test]
+    fn a_corrected_word_at_either_end_belongs_to_the_edit() {
+        assert_eq!(
+            judge("send it to Bob", "send it to Rob"),
+            Reaction::Edited {
+                to: "send it to Rob".into()
+            }
+        );
+        assert_eq!(
+            judge(
+                "meet Bob and Sue at noon",
+                "So meet Bob and Sue at five. Bye"
+            ),
+            Reaction::Edited {
+                to: "meet Bob and Sue at five.".into()
+            }
+        );
+        assert_eq!(
+            judge("Bob will send it", "Rob will send it"),
+            Reaction::Edited {
+                to: "Rob will send it".into()
+            }
+        );
+    }
+
+    #[test]
+    fn typographic_quotes_and_dashes_are_no_edit() {
+        assert_eq!(
+            judge(
+                "I don't know the follow-up",
+                "I don\u{2019}t know the follow\u{2011}up"
+            ),
+            Reaction::Accepted
         );
     }
 

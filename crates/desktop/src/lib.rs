@@ -77,14 +77,13 @@ impl Field {
         })
     }
 
-    /// The field's text as it reads now, up to the first 200 000
-    /// characters; `None` when the field is gone.
+    /// The field's text as it reads now; `None` when the field is gone or
+    /// holds more than 200 000 characters, since part of a text could tell
+    /// a wrong story about the whole.
     pub fn text(&self) -> Option<String> {
-        let text = self.target.text()?;
-        Some(match text.char_indices().nth(FIELD_TEXT_LIMIT) {
-            Some((end, _)) => text[..end].to_owned(),
-            None => text,
-        })
+        self.target
+            .text()
+            .filter(|text| text.chars().nth(FIELD_TEXT_LIMIT).is_none())
     }
 }
 

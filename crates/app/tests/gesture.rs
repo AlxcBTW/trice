@@ -29,8 +29,14 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
         return;
     };
     let notepad = Running(Command::new("notepad.exe").spawn().expect("Notepad starts"));
-    let field = wait(Duration::from_secs(20), Field::focused)
-        .expect("Notepad's text field never had the keyboard");
+    // Only Notepad's own field: another app may hold the keyboard until
+    // Notepad's window comes up.
+    let field = wait(Duration::from_secs(20), || {
+        Focus::current()
+            .filter(|focus| focus.app() == "Notepad")
+            .and_then(|_| Field::focused())
+    })
+    .expect("Notepad's text field never had the keyboard");
     eprintln!("before Trice: {}", holder());
 
     let mut trice = Command::new(env!("CARGO_BIN_EXE_trice"))
@@ -63,7 +69,15 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
     eprintln!("Notepad reads: {landed:?}");
 
     // The user changes a word, then presses the key in the same field.
-    let edited = landed.trim().replacen("weekly", "monthly", 1);
+    let edited = landed
+        .trim()
+        .split(' ')
+        .map(|word| match word.eq_ignore_ascii_case("weekly") {
+            true => "monthly",
+            false => word,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
     keys.key(Key::Control, Direction::Press).unwrap();
     keys.key(Key::A, Direction::Click).unwrap();
     keys.key(Key::Control, Direction::Release).unwrap();

@@ -118,6 +118,7 @@ pub fn run(paths: &Paths) -> Result {
         hotkey,
         reactions,
         conventions,
+        learning: 0,
         log_path: paths.log.clone(),
         microphone: Microphone::new(),
         inserter: Inserter::new()?,
@@ -186,6 +187,11 @@ enum Event {
         episode: u64,
         reaction: Reaction,
     },
+    /// The conventions learned again, by learning number `generation`.
+    Learned {
+        generation: u64,
+        conventions: Conventions,
+    },
 }
 
 /// The key is down.
@@ -239,6 +245,8 @@ struct Gesture {
     inserter: Inserter,
     reactions: Reactions,
     conventions: Conventions,
+    /// How many times the conventions were learned again since start.
+    learning: u64,
     log_path: PathBuf,
     transcriber: mpsc::Sender<Job>,
     proxy: EventLoopProxy<Event>,
@@ -267,6 +275,10 @@ impl Gesture {
             } => self.answered(generation, text, done),
             Event::AnswerFailed { generation, why } => self.answer_failed(generation, why),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
+            Event::Learned {
+                generation,
+                conventions,
+            } => self.learned(generation, conventions),
         }
     }
 
@@ -625,25 +637,43 @@ impl Gesture {
     }
 
     fn reacted(&mut self, episode: u64, reaction: &Reaction) {
+        if let Err(e) = self.log.react(episode, reaction) {
+            eprintln!("trice: the log could not be written: {e}");
+        }
         match reaction {
             Reaction::Accepted => println!("  the earlier text was kept"),
             Reaction::Edited { to } => println!("  the earlier text became: {to}"),
             Reaction::Undone => println!("  the earlier text was removed"),
         }
-        if let Err(e) = self.log.react(episode, reaction) {
-            eprintln!("trice: the log could not be written: {e}");
-        }
         self.relearn();
     }
 
     /// Learns the conventions again from the log, which just gained a
-    /// reaction.
+    /// reaction. The log grows for months, so this runs off the event loop
+    /// and never holds up a gesture.
     fn relearn(&mut self) {
-        let episodes = match Log::read(&self.log_path) {
-            Ok(episodes) => episodes,
-            Err(e) => return eprintln!("trice: the log could not be read: {e}"),
-        };
-        let learned = Conventions::learn(&episodes, unix_ms());
+        self.learning += 1;
+        let generation = self.learning;
+        let path = self.log_path.clone();
+        let proxy = self.proxy.clone();
+        thread::spawn(move || match Log::read(&path) {
+            Ok(episodes) => {
+                let conventions = Conventions::learn(&episodes, unix_ms());
+                let _ = proxy.send_event(Event::Learned {
+                    generation,
+                    conventions,
+                });
+            }
+            Err(e) => eprintln!("trice: the log could not be read: {e}"),
+        });
+    }
+
+    /// Takes the conventions learned by learning number `generation`,
+    /// unless a later learning has started since.
+    fn learned(&mut self, generation: u64, learned: Conventions) {
+        if generation != self.learning {
+            return;
+        }
         for convention in learned.iter() {
             if !self.conventions.iter().any(|c| c.said == convention.said) {
                 println!(

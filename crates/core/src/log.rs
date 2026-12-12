@@ -1,5 +1,5 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,8 @@ use crate::{Episode, Reaction};
 /// The local record of every episode, one JSON object per line.
 ///
 /// Lines are only ever appended, so the file survives a crash mid-write with
-/// at most its last line damaged; `read` skips such a line. A reaction,
+/// at most its last line damaged: `read` skips such a line, and `open`
+/// ends it so the next line starts clean. A reaction,
 /// learned later than its episode, gets a line of its own.
 pub struct Log {
     file: File,
@@ -21,7 +22,18 @@ impl Log {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .append(true)
+            .open(path)?;
+        let mut last = [0u8];
+        if file.seek(SeekFrom::End(-1)).is_ok() {
+            file.read_exact(&mut last)?;
+            if last != *b"\n" {
+                file.write_all(b"\n")?;
+            }
+        }
         Ok(Self { file })
     }
 
@@ -55,8 +67,8 @@ impl Log {
             Err(e) => return Err(e),
         };
         let mut episodes = Vec::new();
-        for line in BufReader::new(file).lines() {
-            match serde_json::from_str(&line?) {
+        for line in BufReader::new(file).split(b'\n') {
+            match serde_json::from_slice(&line?) {
                 Ok(Line::Episode(episode)) => episodes.push(episode),
                 Ok(Line::Reacted(Reacted {
                     reaction_to,
@@ -168,8 +180,12 @@ mod tests {
         let kept = episode("hello", Outcome::Inserted("hello".into()));
         let mut log = Log::open(&path).unwrap();
         log.append(&kept).unwrap();
-        log.file.write_all(b"{\"started_at_ms\":17").unwrap();
+        // A crash in the middle of a line, cut inside a character.
+        log.file.write_all(b"{\"text\":\"caf\xc3").unwrap();
+        drop(log);
+        let after = episode("again", Outcome::Inserted("again".into()));
+        Log::open(&path).unwrap().append(&after).unwrap();
 
-        assert_eq!(Log::read(&path).unwrap(), vec![kept]);
+        assert_eq!(Log::read(&path).unwrap(), vec![kept, after]);
     }
 }

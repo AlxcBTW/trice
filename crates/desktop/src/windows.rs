@@ -237,13 +237,15 @@ pub(crate) fn focused_field() -> Option<Field> {
 
 impl Field {
     pub(crate) fn text(&self) -> Option<String> {
-        let limit = i32::try_from(crate::FIELD_TEXT_LIMIT).unwrap_or(i32::MAX);
+        // One unit past the limit tells a text that is too long from one
+        // that just fits; Field::text turns it away.
+        let limit = i32::try_from(crate::FIELD_TEXT_LIMIT + 1).unwrap_or(i32::MAX);
         // SAFETY: calls on COM objects made on this thread.
         unsafe {
             if let Some(pattern) = self.text_pattern()
                 && let Ok(text) = pattern.DocumentRange().and_then(|all| all.GetText(limit))
             {
-                return Some(text.to_string());
+                return (text.len() <= crate::FIELD_TEXT_LIMIT).then(|| text.to_string());
             }
             Some(self.value_pattern()?.CurrentValue().ok()?.to_string())
         }

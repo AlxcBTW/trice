@@ -7,6 +7,7 @@
 
 use std::sync::mpsc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use trice_core::{Reaction, judge};
 use trice_desktop::Field;
@@ -14,9 +15,13 @@ use trice_desktop::Field;
 /// Fields waiting for their next press; past this the oldest is dropped.
 const WAITING: usize = 16;
 
+/// A note handled later than this is dropped: the field that has the
+/// keyboard by then may not be the one the note is about.
+const STALE: Duration = Duration::from_millis(500);
+
 /// The thread that watches for reactions.
 pub struct Reactions {
-    notes: mpsc::Sender<Note>,
+    notes: mpsc::Sender<Sent>,
 }
 
 enum Note {
@@ -25,6 +30,9 @@ enum Note {
     /// The key went down.
     Pressed,
 }
+
+/// A note and when it was sent.
+struct Sent(Note, Instant);
 
 impl Reactions {
     /// Starts watching. `found` gets each reaction, with the start of the
@@ -42,18 +50,23 @@ impl Reactions {
     /// focused field.
     pub fn inserted(&self, episode: u64, text: &str) {
         let text = text.to_owned();
-        let _ = self.notes.send(Note::Inserted { episode, text });
+        let _ = self
+            .notes
+            .send(Sent(Note::Inserted { episode, text }, Instant::now()));
     }
 
     /// The key went down outside the panel.
     pub fn pressed(&self) {
-        let _ = self.notes.send(Note::Pressed);
+        let _ = self.notes.send(Sent(Note::Pressed, Instant::now()));
     }
 }
 
-fn watch(inbox: &mpsc::Receiver<Note>, found: &impl Fn(u64, Reaction)) {
+fn watch(inbox: &mpsc::Receiver<Sent>, found: &impl Fn(u64, Reaction)) {
     let mut waiting: Vec<(Field, u64, String)> = Vec::new();
-    for note in inbox {
+    for Sent(note, at) in inbox {
+        if at.elapsed() > STALE {
+            continue;
+        }
         let Some(field) = Field::focused() else {
             continue;
         };
