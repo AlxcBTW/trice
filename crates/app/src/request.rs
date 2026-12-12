@@ -9,13 +9,14 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use trice_core::{Episode, Log, Outcome, Verdict};
+use trice_core::{Episode, Log, Outcome, Trail, Verdict};
 use trice_verbs::{Ask, Consent, Contract, Verbs};
 
 use crate::Paths;
 use crate::answer::{Line, Provider, Question, Reply, Run, Step};
 use crate::gesture::{Chore, Desktop, Hands, Keys};
 use crate::insert::Inserter;
+use crate::learned;
 use crate::settings;
 
 /// What the request comes from, as the model hears it.
@@ -24,7 +25,7 @@ const FROM: &str = "Trice's command line";
 /// What the main thread, which types, is sent while the request runs.
 enum Message {
     Chore(Chore),
-    Done(Reply, bool),
+    Done(Box<Reply>, bool, Trail),
 }
 
 /// Does what `text` asks, and says whether it was done.
@@ -71,15 +72,16 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
                 || reply.actions.iter().any(|action| {
                     action.done && verbs.contract(&action.verb).is_some_and(Contract::acts)
                 });
-            let _ = send.send(Message::Done(reply, acted));
+            let trail = learned::trail(Some(&verbs), &request, "", &reply.actions);
+            let _ = send.send(Message::Done(Box::new(reply), acted, trail));
         })
         .map_err(|e| format!("the answer could not start: {e}"))?;
     // Keys go out from this thread, which on macOS has to be the main one.
     let mut inserter = None;
-    let (reply, acted) = loop {
+    let (reply, acted, trail) = loop {
         match messages.recv() {
             Ok(Message::Chore(chore)) => chore_for(&mut inserter, chore),
-            Ok(Message::Done(reply, acted)) => break (reply, acted),
+            Ok(Message::Done(reply, acted, trail)) => break (*reply, acted, trail),
             Err(_) => return Err("Trice stopped before it was done.".into()),
         }
     };
@@ -118,6 +120,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         reaction: None,
         check: reply.check,
         tokens: reply.tokens,
+        trail,
     };
     if let Err(e) = log.append(&episode) {
         eprintln!("trice: the log could not be written: {e}");

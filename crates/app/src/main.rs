@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use trice_core::{Conventions, Log, Summary};
+use trice_core::{Conventions, Curve, Ledger, Log, Summary};
 use trice_voice::{Audio, MODEL_NAME, Transcriber, ensure_model, missing_model_files};
 
 mod answer;
@@ -19,6 +19,7 @@ mod doctor;
 mod gesture;
 mod insert;
 mod island;
+mod learned;
 mod onboard;
 mod reaction;
 mod reminders;
@@ -40,6 +41,7 @@ usage: trice [command]
   config       show the settings; config set NAME [VALUE], config unset NAME
   uninstall    stop Trice and no longer start it at login
   report       summarise the local log
+  learned      list what Trice learned; learned forget NUMBER forgets one
   transcribe   time speech recognition on a .wav file
   run          run Trice in this terminal instead of the background";
 
@@ -57,6 +59,8 @@ pub struct Paths {
     settings: PathBuf,
     /// Reminders that wait.
     reminders: PathBuf,
+    /// What Trice learned, used and forgot.
+    ledger: PathBuf,
 }
 
 impl Paths {
@@ -69,6 +73,7 @@ impl Paths {
             failure: root.join("failure.txt"),
             settings: root.join("settings.json"),
             reminders: root.join("reminders.json"),
+            ledger: root.join("learned.jsonl"),
         }
     }
 }
@@ -96,6 +101,8 @@ fn main() -> ExitCode {
             request::run(&paths, &words.join(" ")).map_err(Into::into)
         }
         ["report"] => report(&paths),
+        ["learned"] => learned::list(&paths).map_err(Into::into),
+        ["learned", "forget", n] => learned::forget(&paths, n).map_err(Into::into),
         ["transcribe", file] => transcribe(&paths, Path::new(file)),
         [command] if *command == background::RUN => run(&paths),
         ["help" | "--help" | "-h"] => {
@@ -241,6 +248,11 @@ fn load_model(folder: &Path) -> std::result::Result<Transcriber, String> {
 fn report(paths: &Paths) -> Result {
     let episodes = Log::read(&paths.log)?;
     println!("{}", Summary::of(&episodes));
+    let entries = Ledger::read(&paths.ledger)?;
+    let curve = Curve::of(&episodes, &entries);
+    if !curve.is_empty() {
+        println!("\n{curve}\n");
+    }
     let conventions = Conventions::learn(&episodes, gesture::unix_ms());
     if conventions.is_empty() {
         println!(
@@ -274,6 +286,7 @@ fn report(paths: &Paths) -> Result {
             );
         }
     }
+    println!("Learned paths: trice learned");
     println!("Log: {}", paths.log.display());
     Ok(())
 }

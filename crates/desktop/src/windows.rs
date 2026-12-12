@@ -92,11 +92,11 @@ pub(crate) fn focus() -> Option<Focus> {
     if window.is_null() {
         return None;
     }
+    let path = process_path(window);
     Some(Focus {
-        app: process_path(window)
-            .map(|path| app_name_from_path(&path))
-            .unwrap_or_default(),
+        app: path.as_deref().map(app_name_from_path).unwrap_or_default(),
         title: window_title(window),
+        build: path.unwrap_or_default(),
         target: Target(window as isize),
     })
 }

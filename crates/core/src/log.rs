@@ -69,7 +69,7 @@ impl Log {
         let mut episodes = Vec::new();
         for line in BufReader::new(file).split(b'\n') {
             match serde_json::from_slice(&line?) {
-                Ok(Line::Episode(episode)) => episodes.push(episode),
+                Ok(Line::Episode(episode)) => episodes.push(*episode),
                 Ok(Line::Reacted(Reacted {
                     reaction_to,
                     reaction,
@@ -99,7 +99,7 @@ struct Reacted {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Line {
-    Episode(Episode),
+    Episode(Box<Episode>),
     Reacted(Reacted),
 }
 
@@ -122,6 +122,7 @@ mod tests {
             reaction: None,
             check: None,
             tokens: crate::Tokens::default(),
+            trail: crate::Trail::default(),
         }
     }
 

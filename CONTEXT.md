@@ -112,6 +112,18 @@ _Avoid_: marketplace, store, hub
 A learned, scoped mapping from what the user says to what Trice does. It has an expiry and stays only while replay shows it saves effort. One kind writes dictated words the way the user keeps correcting them; an action convention runs, without the model, the actions the model always chose for the same ask.
 _Avoid_: shortcut, skill, memory, rule, habit, macro
 
+**Path**:
+Several steps the model chose for requests of one shape, learned from its own checked runs and later run without it. Each step is a verb with an input made of constants and slots, which are words the user says. It starts as a candidate, watches the model in shadow, and runs on its own only after enough agreement. Nothing an app, a page or a file wrote is ever part of it.
+_Avoid_: skill, macro, script, workflow
+
+**Taint**:
+The mark on an episode that read text from outside Trice, which could carry instructions that are not the user's. A tainted episode never teaches Trice anything.
+_Avoid_: risk flag, untrusted
+
+**Ledger**:
+The append-only record of what Trice learned, promoted, used, demoted and forgot, with the episodes each came from. The user can read it and forget from it.
+_Avoid_: history, audit trail
+
 **Replay**:
 Re-running past episodes to test whether a convention saves effort without making any other episode worse.
 _Avoid_: eval, backtest

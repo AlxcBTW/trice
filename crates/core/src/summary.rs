@@ -202,6 +202,7 @@ mod tests {
             reaction: None,
             check: None,
             tokens: crate::Tokens::default(),
+            trail: crate::Trail::default(),
         }
     }
 

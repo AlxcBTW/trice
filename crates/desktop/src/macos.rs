@@ -358,6 +358,7 @@ pub(crate) fn focus() -> Option<Focus> {
         // Window titles need the Accessibility permission; the app name is
         // enough to say where a result goes.
         title: String::new(),
+        build: String::new(),
         target: Target(app.processIdentifier()),
     })
 }

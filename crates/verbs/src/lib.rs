@@ -689,6 +689,31 @@ impl Contract {
         })
     }
 
+    /// Whether what it reports can be text from outside Trice, which may
+    /// carry instructions: a page, an app's window, a command's output,
+    /// what other apps play. Only a verb whose permissions are all known
+    /// to report Trice's own state counts as not reading it, so a new
+    /// permission reads from outside until someone says otherwise (ADR
+    /// 0026).
+    pub fn reads_outside(&self) -> bool {
+        !self.permissions.iter().all(|permission| {
+            matches!(
+                permission,
+                Permission::OpenLink
+                    | Permission::OpenApp
+                    | Permission::OpenFolder
+                    | Permission::ComposeMail
+                    | Permission::Remind
+                    | Permission::ForgetReminder
+                    | Permission::Clock
+                    | Permission::EmptyTrash
+                    | Permission::Volume
+                    | Permission::Appearance
+                    | Permission::Write
+            )
+        })
+    }
+
     /// Why the contract cannot be run as written, if it cannot.
     fn fault(&self) -> Option<String> {
         let name = &self.name;
