@@ -1844,8 +1844,9 @@ mod tests {
     #[test]
     #[ignore = "a measurement"]
     fn how_long_loading_and_running_take() {
+        // Compiled here, not taken from the other tests.
         let started = Instant::now();
-        let (verbs, _) = builtin();
+        let verbs = Verbs::builtin(Arc::new(Recorder::default())).unwrap();
         println!("loading the builtin verbs: {:?}", started.elapsed());
         let mut runs: Vec<_> = (0..200)
             .map(|_| {
