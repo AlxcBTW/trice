@@ -1,0 +1,119 @@
+name: release
+
+# Builds Trice for each system, tests the install scripts against those
+# builds, and on a version tag publishes them as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: trice-windows-x64.zip
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: trice-macos-arm64.tar.gz
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            asset: trice-macos-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked -p trice --target ${{ matrix.target }}
+
+      # ONNX Runtime needs the Visual C++ runtime and DirectML. Both ship
+      # next to trice.exe, so a fresh Windows needs no installer.
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = "target/${{ matrix.target }}/release"
+          $stage = New-Item -ItemType Directory -Force package
+          Copy-Item "$out/trice.exe", "$out/DirectML.dll" $stage
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $crt = & $vswhere -latest -products * -find "VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" | Select-Object -First 1
+          if (-not $crt) { throw "Visual C++ runtime not found" }
+          foreach ($dll in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            Copy-Item (Join-Path $crt $dll) $stage
+          }
+          Compress-Archive -Path "$stage/*" -DestinationPath "${{ matrix.asset }}"
+          $hash = (Get-FileHash "${{ matrix.asset }}" -Algorithm SHA256).Hash.ToLower()
+          Set-Content "${{ matrix.asset }}.sha256" "$hash  ${{ matrix.asset }}" -NoNewline
+
+      - name: Package for macOS
+        if: runner.os == 'macOS'
+        run: |
+          out="target/${{ matrix.target }}/release"
+          otool -L "$out/trice"
+          tar -czf "${{ matrix.asset }}" -C "$out" trice
+          shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}*
+
+  # Installs each build the way a user would, from the packages above.
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Install on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TRICE_RELEASE: ${{ github.workspace }}/dist
+          TRICE_NO_ONBOARD: "1"
+        run: |
+          ./install.ps1
+          $trice = Join-Path $env:LOCALAPPDATA "Programs\Trice\trice.exe"
+          & $trice help
+          & $trice status
+      - name: Install on macOS
+        if: runner.os == 'macOS'
+        env:
+          TRICE_RELEASE: ${{ github.workspace }}/dist
+          TRICE_NO_ONBOARD: "1"
+        run: |
+          sh install.sh
+          "$HOME/.local/bin/trice" help
+          "$HOME/.local/bin/trice" status
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, install]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --prerelease
