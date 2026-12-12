@@ -65,6 +65,13 @@ const ACT: usize = 24;
 /// What the desktop says where it cannot read or operate apps.
 const NO_APPS: &str = "Trice cannot read or operate apps here.";
 
+/// The longest command, in characters: short enough to read whole before
+/// saying yes.
+const COMMAND: usize = 2_000;
+
+/// The most characters of what a command printed that the model reads.
+const PRINTED: usize = 6_000;
+
 /// How far ahead a reminder may be set, in milliseconds: a year.
 const AHEAD_MS: i64 = 366 * 24 * 60 * 60 * 1000;
 
@@ -168,6 +175,18 @@ pub trait Desktop: Send + Sync {
         Err(NO_APPS.into())
     }
 
+    /// The shell commands run in, such as PowerShell; none where Trice
+    /// runs no commands.
+    fn shell(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Runs `command` in the shell; the user has said yes to it.
+    fn run_command(&self, command: &str) -> Result<Printed, String> {
+        let _ = command;
+        Err("Trice cannot run commands here.".into())
+    }
+
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
     fn fetch(&self, url: &str) -> Result<String, String> {
@@ -227,6 +246,20 @@ pub struct Consent {
     /// How far the effect reaches, which decides whether the user is asked
     /// at all.
     pub class: ActionClass,
+    /// What will run, exactly as it runs, such as a command: shown as it
+    /// is, so nothing in it can hide.
+    pub exact: Option<String>,
+}
+
+/// What a command printed, and how it ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Printed {
+    /// Its exit code; none when it was stopped for taking too long.
+    pub code: Option<i32>,
+    /// What it printed.
+    pub out: String,
+    /// What it printed as errors.
+    pub err: String,
 }
 
 /// Asks the user for consent and says whether they gave it.
@@ -545,6 +578,8 @@ pub enum Permission {
     Type,
     /// Press keys in apps.
     Keys,
+    /// Run commands in the computer's own shell.
+    Command,
 }
 
 impl Permission {
@@ -567,6 +602,7 @@ impl Permission {
             Self::Click => "click in your apps",
             Self::Type => "type into fields of your apps",
             Self::Keys => "press keys in your apps",
+            Self::Command => "run commands in your shell",
         }
     }
 
@@ -575,7 +611,10 @@ impl Permission {
         match self {
             // What a click or keys do is judged from the app's own words at
             // the effect, so they may reach as far as anything can.
-            Self::EmptyTrash | Self::Click | Self::Keys => ActionClass::Irreversible,
+            // A command may do anything the user may.
+            Self::EmptyTrash | Self::Click | Self::Keys | Self::Command => {
+                ActionClass::Irreversible
+            }
             _ => ActionClass::Reversible,
         }
     }
@@ -597,7 +636,8 @@ impl Permission {
             | Self::Write
             | Self::Click
             | Self::Type
-            | Self::Keys => true,
+            | Self::Keys
+            | Self::Command => true,
             Self::Fetch | Self::Clock | Self::Look => false,
         }
     }
@@ -1018,6 +1058,21 @@ fn cut(text: &str, most: usize) -> String {
 }
 
 /// `text` with its first letter in capitals.
+/// `text` cut to at most `most` characters, keeping its beginning and
+/// its end, which say the most, and saying how much was left out.
+fn excerpt(text: &str, most: usize) -> String {
+    let count = text.chars().count();
+    if count <= most {
+        return text.to_owned();
+    }
+    let head: String = text.chars().take(most * 2 / 3).collect();
+    let tail: String = text.chars().skip(count - most / 3).collect();
+    format!(
+        "{head}\n… {} characters left out …\n{tail}",
+        count - head.chars().count() - tail.chars().count()
+    )
+}
+
 fn capitalise(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -1119,6 +1174,7 @@ impl Run {
             consequence,
             act: act.into(),
             class: reach.class(),
+            exact: None,
         };
         if (self.ask)(&consent) {
             Ok(())
@@ -1234,6 +1290,50 @@ impl bindings::trice::verb::desktop::Host for Run {
         Ok(format!("Pressed {keys} in {}.", now.app))
     }
 
+    fn run_command(&mut self, command: String) -> Result<String, String> {
+        self.may(Permission::Command)?;
+        let shell = self
+            .desktop
+            .shell()
+            .ok_or("Trice cannot run commands here.")?;
+        let command = command.trim();
+        if command.is_empty() || command.chars().count() > COMMAND {
+            return Err(format!(
+                "Give one command of 1 to {COMMAND} characters, short enough for the user to read."
+            ));
+        }
+        // Every command is shown and asked, under any autonomy: what it
+        // does cannot be told from its words (ADR 0020).
+        let consent = Consent {
+            question: format!("Run this in {shell}?"),
+            consequence: "It runs with your rights, so it may change or delete files, \
+                          or reach other people."
+                .into(),
+            act: "Run command".into(),
+            class: ActionClass::Irreversible,
+            exact: Some(command.to_owned()),
+        };
+        if !(self.ask)(&consent) {
+            return Err("The user chose not to run the command, so Trice ran nothing.".into());
+        }
+        let printed = self.desktop.run_command(command)?;
+        let ended = match printed.code {
+            Some(0) => format!("Ran it in {shell}."),
+            Some(code) => format!("Ran it in {shell}; it ended with exit code {code}."),
+            None => format!("It ran too long in {shell} and was stopped."),
+        };
+        let mut report = ended;
+        for (what, text) in [("It printed", &printed.out), ("Errors", &printed.err)] {
+            if !text.trim().is_empty() {
+                report.push_str(&format!("\n{what}:\n{}", excerpt(text, PRINTED)));
+            }
+        }
+        if printed.out.trim().is_empty() && printed.err.trim().is_empty() {
+            report.push_str(" It printed nothing.");
+        }
+        Ok(report)
+    }
+
     fn open_folder(&mut self, folder: Place) -> Result<(), String> {
         self.may(Permission::OpenFolder)?;
         self.desktop.open_folder(folder.into())
@@ -1301,6 +1401,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             consequence: format!("{contents} will be deleted for good."),
             act: format!("Empty {name}"),
             class: ActionClass::Irreversible,
+            exact: None,
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -1618,6 +1719,31 @@ mod tests {
             Ok(())
         }
 
+        fn shell(&self) -> Option<&'static str> {
+            Some("PowerShell")
+        }
+
+        fn run_command(&self, command: &str) -> Result<Printed, String> {
+            self.note(format!("command {command}"));
+            Ok(match command {
+                "Get-ChildItem -Name" => Printed {
+                    code: Some(0),
+                    out: "notes.txt\nreport.pdf".into(),
+                    err: String::new(),
+                },
+                "Get-Content huge.log" => Printed {
+                    code: Some(0),
+                    out: "x".repeat(10_000),
+                    err: String::new(),
+                },
+                _ => Printed {
+                    code: Some(1),
+                    out: String::new(),
+                    err: "Something went wrong.".into(),
+                },
+            })
+        }
+
         fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String> {
             self.note(format!("forget {about}"));
             let in_an_hour = Timestamp::now().as_millisecond() + 3_600_000;
@@ -1671,6 +1797,7 @@ mod tests {
                 "open-link",
                 "press-keys",
                 "remind",
+                "run-command",
                 "type-into",
                 "volume",
                 "weather",
@@ -1678,8 +1805,8 @@ mod tests {
             ]
         );
         for contract in verbs.contracts() {
-            let irreversible =
-                ["empty-trash", "click", "press-keys"].contains(&contract.name.as_str());
+            let irreversible = ["empty-trash", "click", "press-keys", "run-command"]
+                .contains(&contract.name.as_str());
             assert_eq!(contract.class == ActionClass::Irreversible, irreversible);
             assert_eq!(contract.input["type"], "object");
             assert!(contract.does.contains("Use it "));
@@ -2316,6 +2443,71 @@ mod tests {
     }
 
     #[test]
+    fn a_command_runs_only_as_shown_and_says_what_it_printed() {
+        let (verbs, desktop) = builtin();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answer = |yes: bool| -> Ask {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |consent: &Consent| {
+                asked.lock().unwrap().push(consent.clone());
+                yes
+            })
+        };
+        let input = r#"{"command":"  Get-ChildItem -Name "}"#;
+
+        let no = verbs.run_asking("run-command", input, answer(false));
+        assert_eq!(
+            no.said.unwrap_err(),
+            "The user chose not to run the command, so Trice ran nothing."
+        );
+        assert!(
+            desktop
+                .asked()
+                .iter()
+                .all(|done| !done.starts_with("command"))
+        );
+        let consent = asked.lock().unwrap()[0].clone();
+        assert_eq!(consent.question, "Run this in PowerShell?");
+        assert_eq!(consent.exact.as_deref(), Some("Get-ChildItem -Name"));
+        assert_eq!(consent.class, ActionClass::Irreversible);
+
+        let yes = verbs.run_asking("run-command", input, answer(true));
+        assert_eq!(
+            yes.said.unwrap(),
+            "Ran it in PowerShell.\nIt printed:\nnotes.txt\nreport.pdf"
+        );
+        let failed = verbs.run_asking(
+            "run-command",
+            r#"{"command":"Remove-Item x"}"#,
+            answer(true),
+        );
+        assert_eq!(
+            failed.said.unwrap(),
+            "Ran it in PowerShell; it ended with exit code 1.\nErrors:\nSomething went wrong."
+        );
+        let huge = verbs
+            .run_asking(
+                "run-command",
+                r#"{"command":"Get-Content huge.log"}"#,
+                answer(true),
+            )
+            .said
+            .unwrap();
+        assert!(huge.contains("\n… 4000 characters left out …\n"), "{huge}");
+        assert!(huge.chars().count() < PRINTED + 100);
+
+        let empty = verbs.run_asking("run-command", r#"{"command":" "}"#, answer(true));
+        assert!(empty.said.unwrap_err().starts_with("Give one command"));
+        let long = format!(r#"{{"command":"{}"}}"#, "a".repeat(COMMAND + 1));
+        assert!(
+            verbs
+                .run_asking("run-command", &long, answer(true))
+                .said
+                .is_err()
+        );
+    }
+
+    #[test]
     fn clicks_and_keys_that_may_reach_beyond_the_user_wait_for_a_yes() {
         let (verbs, desktop) = builtin();
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -2356,6 +2548,7 @@ mod tests {
                     .into(),
                 act: "Click Send".into(),
                 class: ActionClass::Shared,
+                exact: None,
             }
         );
         assert_eq!(
@@ -2510,6 +2703,7 @@ mod tests {
                 consequence: "23 items (1.2 GB) will be deleted for good.".into(),
                 act: "Empty Recycle Bin".into(),
                 class: ActionClass::Irreversible,
+                exact: None,
             }
         );
         assert_eq!(

@@ -70,6 +70,9 @@ pub enum View<'a> {
     Consent {
         id: u64,
         question: &'a str,
+        /// What will run, exactly as it runs, such as a command.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        exact: Option<&'a str>,
         consequence: &'a str,
         act: &'a str,
     },

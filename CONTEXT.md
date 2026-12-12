@@ -86,6 +86,10 @@ _Avoid_: approval, confirmation, permission (a Permission is what a verb may ask
 Trice looking, on its own and without the model's words about the result, at what a run left in the apps, and judging whether the task was done, not done, or cannot be told.
 _Avoid_: verification, validation, review, eval
 
+**Command**:
+What Trice gives the computer's own shell to do, carried out only after the user has seen it exactly as written and said yes.
+_Avoid_: script, terminal, shell (the shell is what runs it)
+
 **Look**:
 What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name.
 _Avoid_: screenshot, snapshot, tree, DOM

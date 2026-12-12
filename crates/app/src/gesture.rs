@@ -777,6 +777,7 @@ impl Gesture {
         self.island.show(&View::Consent {
             id,
             question: &consent.question,
+            exact: consent.exact.as_deref(),
             consequence: &consent.consequence,
             act: &consent.act,
         });
@@ -1603,6 +1604,9 @@ const FORWARD: Duration = Duration::from_millis(200);
 /// How long an app just opened gets to show its window.
 const OPENING: Duration = Duration::from_secs(5);
 
+/// How long a command may run before it is stopped.
+const COMMAND: Duration = Duration::from_secs(60);
+
 /// What clicking and typing say before any look.
 const LOOK_FIRST: &str = "Look at the app first.";
 
@@ -1731,6 +1735,19 @@ impl trice_verbs::Desktop for Desktop {
         self.in_front(|_| {
             let keys = Keys::Chord(keys.to_owned());
             self.chore(|reply| Chore::Keys { keys, reply })?
+        })
+    }
+
+    fn shell(&self) -> Option<&'static str> {
+        Some(trice_desktop::SHELL)
+    }
+
+    fn run_command(&self, command: &str) -> std::result::Result<trice_verbs::Printed, String> {
+        let printed = trice_desktop::run_command(command, COMMAND)?;
+        Ok(trice_verbs::Printed {
+            code: printed.code,
+            out: printed.out,
+            err: printed.err,
         })
     }
 

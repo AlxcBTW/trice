@@ -163,9 +163,13 @@ fn show(run: &Run, from: usize, over: bool, out: &mut impl Write) -> usize {
 fn asked(consent: &Consent) -> bool {
     {
         let mut out = std::io::stdout().lock();
+        let exact = match &consent.exact {
+            Some(exact) => format!("\n    {}\n", exact.replace('\n', "\n    ")),
+            None => " ".into(),
+        };
         let _ = write!(
             out,
-            "{} {}\n{}? Type yes to go ahead: ",
+            "{}{exact}{}\n{}? Type yes to go ahead: ",
             consent.question, consent.consequence, consent.act
         );
         let _ = out.flush();

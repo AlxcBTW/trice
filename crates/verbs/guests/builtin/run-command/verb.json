@@ -1,0 +1,21 @@
+{
+  "name": "run-command",
+  "does": "Runs a command in the computer's own shell, Windows PowerShell on Windows and zsh on macOS, in the user's home folder, and returns what it printed and its exit code. Use it for files and folders, for facts about the computer, and for work no window shows, such as renaming many files, counting lines or finding a document. The user sees the command exactly as written and says yes or no first, so keep it short and readable, and do the whole job in one command where you can. It cannot answer prompts and is stopped after a minute.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string",
+        "description": "The command, in the language of that shell"
+      }
+    },
+    "required": [
+      "command"
+    ],
+    "additionalProperties": false
+  },
+  "class": "irreversible",
+  "permissions": [
+    "command"
+  ]
+}

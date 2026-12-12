@@ -113,6 +113,12 @@
   .consent p { margin: 0; }
   .consent .question { font-weight: 500; }
   .consent .consequence { color: var(--ink-2); }
+  /* What will run, exactly as it runs: set apart in its own box, whole, so nothing in it hides. */
+  .consent .exact {
+    margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--fill); color: var(--ink);
+    font: 13px/1.5 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto;
+  }
   .choices { display: flex; gap: 12px; }
   .choices button { padding: 0 12px; }
   .choices[hidden] { display: none; }
@@ -367,7 +373,14 @@ const island = {
         const consequence = document.createElement("p");
         consequence.className = "consequence";
         consequence.textContent = state.consequence;
-        box.append(question, consequence);
+        box.append(question);
+        if (state.exact) {
+          const exact = document.createElement("pre");
+          exact.className = "exact";
+          exact.textContent = state.exact;
+          box.append(exact);
+        }
+        box.append(consequence);
         this.setAnswer(box);
         $("consent").textContent = state.act;
         $("choices").dataset.id = state.id;
@@ -376,7 +389,7 @@ const island = {
         // The least harmful choice has the keyboard, so an Enter meant for
         // the question never says yes.
         $("decline").focus();
-        this.say(`${state.question} ${state.consequence}`);
+        this.say([state.question, state.exact, state.consequence].filter(Boolean).join(" "));
         send({ type: "asking", id: state.id });
         return;
       }

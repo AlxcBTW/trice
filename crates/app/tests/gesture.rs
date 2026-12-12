@@ -426,6 +426,61 @@ fn a_request_on_the_command_line_is_done_checked_and_logged() {
 }
 
 #[test]
+#[ignore = "writes to the user's log; CI runs it with TRICE_E2E_WAV set"]
+fn a_command_runs_once_the_user_has_seen_it_and_said_yes() {
+    if wav().is_none() {
+        return;
+    }
+    const ASKED: &str = "What is six times seven?";
+    const COMMAND: &str = "$n = 6 * 7\nWrite-Output \"Grüße: $n\"";
+    // The model works it out in the shell and answers from what it printed.
+    let (address, requests) = model_service(|_, turn, request| match turn {
+        0 => vec![
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_0", "type": "function", "function": {"name": "run-command", "arguments": json!({"command": COMMAND}).to_string()}}]}, "finish_reason": "tool_calls"}]}),
+        ],
+        _ => match request.to_string().contains("Grüße: 42") {
+            true => vec![said_piece("It is 42.")],
+            false => vec![said_piece("The command printed something else.")],
+        },
+    });
+    let mut trice = Command::new(env!("CARGO_BIN_EXE_trice"))
+        .args(["do", ASKED])
+        .env("OPENAI_BASE_URL", &address)
+        .env("TRICE_MODEL", "stand-in")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("trice do starts");
+    trice.stdin.take().unwrap().write_all(b"yes\n").unwrap();
+    let done = trice.wait_with_output().expect("trice do ends");
+    let out = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        done.status.success(),
+        "trice do failed: {out}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    // Nothing clicked or typed, so nothing is checked: the command's own
+    // output confirmed it.
+    assert_eq!(requests.try_iter().count(), 2, "{out}");
+    for line in [
+        "Run this in PowerShell?",
+        "    $n = 6 * 7",
+        "    Write-Output \"Grüße: $n\"",
+        "It is 42.",
+    ] {
+        assert!(
+            out.lines().any(|shown| shown.ends_with(line)),
+            "{line:?} not in {out}"
+        );
+    }
+    let episode = last(|e| e.text == ASKED).expect("the request was logged");
+    assert_eq!(episode.outcome, Outcome::Acted);
+    assert_eq!(episode.actions[0].verb, "run-command");
+    assert!(episode.check.is_none());
+}
+
+#[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
 fn an_ask_the_model_always_answered_alike_runs_without_it() {
     let Some(wav) = wav() else { return };

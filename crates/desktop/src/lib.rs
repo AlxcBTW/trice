@@ -22,7 +22,9 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 use other as platform;
 
+mod shell;
 mod window;
+pub use shell::{Printed, SHELL, run_command};
 pub use window::{Typed, Window};
 
 /// The app that had the keyboard at one moment.

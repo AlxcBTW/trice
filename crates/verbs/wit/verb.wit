@@ -94,6 +94,11 @@ interface desktop {
     /// latest look, or where the user was working, once the user has said
     /// yes where they may reach beyond them, and says where.
     press: func(keys: string) -> result<string, string>;
+
+    /// Runs `command` in the computer's own shell, once the user has said
+    /// yes to it exactly as it is, and returns what it printed and how it
+    /// ended.
+    run-command: func(command: string) -> result<string, string>;
 }
 
 /// What a verb may ask of the web. Each function needs the permission of
