@@ -662,6 +662,14 @@ fn notepad() -> (Running, Field) {
                 holder()
             )
         });
+    // Notepad on Windows 11 opens the last session's tabs, with the user's
+    // own text: nothing is typed unless the field is empty. The text is
+    // the user's, so it is not shown.
+    if field.text().is_some_and(|text| !text.is_empty()) {
+        panic!(
+            "Notepad opened with text in it, so the test types nothing; it needs an empty Notepad"
+        );
+    }
     (notepad, field)
 }
 
