@@ -117,11 +117,23 @@ A result is quoted with: the commit, the task count, the runs and how they are c
 
 The first run used the smallest free model the runner can serve, to test the harness rather than to rank anything. It passed the tasks that take one verb (percent, weekday, dark mode, looking only) and typing a line into Notepad, and failed most edits of existing text and saving.
 
+## WindowsAgentArena
+
+[WindowsAgentArena](https://github.com/microsoft/WindowsAgentArena) (WAA, 154 tasks, 11 Windows apps, commit `6d39ed88`) runs Windows 11 in a QEMU VM inside a Docker container and scores every task with its own evaluators. It runs here for free on GitHub-hosted runners (4 vCPU, 16 GB, `/dev/kvm`), with Trice inside the VM and `trice do` as the whole agent interface. How it works, the protocol and the secret handling are in [bench/waa/README.md](../bench/waa/README.md).
+
+To run it, start the **waa** workflow under Actions. **tasks** is `all` (the 154 of the headline number), `small` (WAA's own six), `smoke` (three cheap tasks that prove the pipeline), `spread:N`, a domain, or domains and task ids separated by commas. **shards** splits the tasks over that many runners; each prepares its own Windows image first (20 to 40 minutes). **dry** runs WAA's setup and evaluators without Trice. A push to the branch `waa` runs `smoke`. Each task runs once, with at most 50 steps and a per-task time cap; the `waa-results` artifact holds `results.json` and `results.md` with the commit, model, date, step limit, and the success rate per domain and overall, where a task that crashed or never started counts as a failure.
+
+Results are listed by subset and date, never as one number without them.
+
+### WindowsAgentArena results
+
+RESULTS_PLACEHOLDER
+
 ## Public benchmarks
 
 The in-house tasks show whether a change helps. Public benchmarks place Trice next to other agents.
 
-- **WindowsAgentArena** (154 tasks, 11 Windows apps) is the first target. Its harness runs a Windows VM and judges each task with its own scripts. Trice runs inside the VM, and `trice do "<task>"` is the whole agent interface. A full run needs a VM host with nested virtualization, such as an Azure `Standard_D8s_v3`. It costs about $30 to $70 per model, VM included, and takes a few hours on one VM. The score belongs on the accessibility track, beside agents that also read the accessibility tree.
+- **WindowsAgentArena** is the first target and runs as described [above](#windowsagentarena).
 - **macOSWorld** or **MacArena** come once the macOS set exists. Both need a Mac host or AWS `mac2.metal`.
 - **OSWorld** runs on Ubuntu, which Trice does not support.
 
