@@ -862,18 +862,15 @@ fn a_routine_that_came_due_while_trice_was_off_runs_once_at_start() {
         ("OPENAI_BASE_URL", address.as_str()),
         ("TRICE_MODEL", "stand-in"),
     ];
-    let (trice, lines) = trice(&wav, &model, &field);
+    let (trice, _lines) = trice(&wav, &model, &field);
 
     let asked = requests
         .recv_timeout(Duration::from_secs(60))
         .expect("the routine never reached the model");
     assert!(asked.contains("Say hello to the routine"), "{asked}");
     assert!(asked.contains("App: a routine"), "{asked}");
-    said(
-        &lines,
-        &["routine: Say hello to the routine"],
-        Duration::from_secs(30),
-    );
+    // The routine starts before the speech model has loaded, so its line on
+    // the terminal went by while trice() waited for that; the log shows it.
     let episode = wait(Duration::from_secs(30), || last(|e| e.by_routine)).expect("it was logged");
     assert_eq!(episode.text, "Say hello to the routine");
     assert_eq!(

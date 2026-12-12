@@ -16,8 +16,9 @@ struct ClickAt;
 
 impl Guest for ClickAt {
     fn run(input: String) -> Result<String, String> {
-        let Input { x, y, what } = serde_json::from_str(&input)
-            .map_err(|e| format!("Expected {{\"x\": a number, \"y\": a number, \"what\": text}}: {e}"))?;
+        let Input { x, y, what } = serde_json::from_str(&input).map_err(|e| {
+            format!("Expected {{\"x\": a number, \"y\": a number, \"what\": text}}: {e}")
+        })?;
         desktop::click_at(x, y, &what)
     }
 }
