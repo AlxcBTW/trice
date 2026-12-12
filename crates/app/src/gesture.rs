@@ -627,10 +627,10 @@ impl Gesture {
             outcome,
             reaction: None,
         };
-        println!("{}", describe(&episode));
         if let Err(e) = self.log.append(&episode) {
             eprintln!("trice: the log could not be written: {e}");
         }
+        println!("{}", describe(&episode));
         if let Outcome::Inserted(landed) = &episode.outcome {
             self.reactions.inserted(episode.started_at_ms, landed);
         }

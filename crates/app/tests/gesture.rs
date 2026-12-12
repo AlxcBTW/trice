@@ -1,67 +1,46 @@
-//! The whole gesture on a real desktop. Hold the key, and a sentence played
-//! from a WAV file lands in Notepad; edit it, press the key again, and the
-//! edit comes back as a reaction in the log.
+//! Whole gestures on a real desktop, with Notepad as the app the user
+//! works in.
 //!
-//! It presses keys and takes the foreground, so it runs only where
+//! Dictation: hold the key, and a sentence played from a WAV file lands in
+//! Notepad; edit it, press the key again, and the edit comes back as a
+//! reaction in the log. Asking: tap the key, type a question into the
+//! panel, and the answer, streamed by a stand-in model service, goes into
+//! Notepad on Enter.
+//!
+//! They press keys and take the foreground, so they run only where
 //! `TRICE_E2E_WAV` names the sentence: on a CI machine, never on a desktop
-//! someone is working at.
+//! someone is working at. They write to the user's Trice log.
 #![cfg(windows)]
 
-use std::io::{BufRead, BufReader};
-
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-use trice_core::{Log, Outcome, Reaction};
+use trice_core::{Episode, Log, Outcome, Reaction};
 use trice_desktop::{Field, Focus};
 
 /// Words the sentence in the WAV file contains.
 const HEARD: &str = "weekly report";
 
+/// One test at a time has the desktop.
+static DESKTOP: Mutex<()> = Mutex::new(());
+
+/// The question typed into the panel, and the stand-in model's answer.
+const QUESTION: &str = "Reply that I send the report on Friday";
+const ANSWER: [&str; 3] = ["I'll send ", "the weekly report ", "on Friday."];
+
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
 fn speech_lands_in_notepad_and_an_edit_comes_back() {
-    let Some(wav) = std::env::var_os("TRICE_E2E_WAV") else {
-        eprintln!("TRICE_E2E_WAV is not set, so the desktop is left alone");
-        return;
-    };
-    let notepad = Running(Command::new("notepad.exe").spawn().expect("Notepad starts"));
-    // Only Notepad's own field: another app may hold the keyboard until
-    // Notepad's window comes up.
-    let field = wait(Duration::from_secs(20), || {
-        Focus::current()
-            .filter(|focus| focus.app() == "Notepad")
-            .and_then(|_| Field::focused())
-    })
-    .expect("Notepad's text field never had the keyboard");
-    eprintln!("before Trice: {}", holder());
-
-    let mut trice = Command::new(env!("CARGO_BIN_EXE_trice"))
-        .arg("run")
-        .env("TRICE_REPLAY_WAV", &wav)
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("Trice starts");
-    let lines = lines_of(&mut trice);
-    let trice = Running(trice);
-    // The key works once Trice is ready; the model may load after that,
-    // and a gesture made meanwhile would wait for it and time the load.
-    said(
-        &lines,
-        &["Ready.", "Speech model loaded"],
-        Duration::from_secs(180),
-    );
-    let kept = wait(Duration::from_secs(5), || {
-        Field::focused().filter(|now| *now == field)
-    });
-    assert!(
-        kept.is_some(),
-        "Notepad lost the keyboard after Trice started; now: {}",
-        holder()
-    );
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    let (notepad, field) = notepad();
+    let (trice, lines) = trice(&wav, &[], &field);
 
     let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
     press_hotkey(&mut keys, Duration::from_millis(900));
@@ -100,14 +79,9 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
     );
     keys.key(Key::Escape, Direction::Click).unwrap();
 
-    let log = dirs::data_dir().unwrap().join("Trice").join("log.jsonl");
-    let episodes = Log::read(&log).expect("the log reads");
-    let episode = episodes
-        .iter()
-        .rev()
-        .find(|e| matches!(e.outcome, Outcome::Inserted(_)))
-        .expect("the gesture was logged");
+    let episode = last_inserted().expect("the gesture was logged");
     assert_eq!(episode.app.as_deref(), Some("Notepad"));
+    assert!(!episode.asked);
     match &episode.reaction {
         Some(Reaction::Edited { to }) => assert_eq!(to.trim(), edited),
         other => panic!("expected the edit as the reaction, got {other:?}"),
@@ -117,6 +91,181 @@ fn speech_lands_in_notepad_and_an_edit_comes_back() {
         episode.held_ms, episode.latency_ms
     );
     drop((trice, notepad));
+}
+
+#[test]
+#[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn a_question_is_answered_and_the_answer_goes_into_notepad() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    let (address, requests) = model_service(&ANSWER);
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+
+    // A tap opens the panel, which takes the keyboard to be typed into.
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    keys.text(QUESTION).unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+
+    let request = requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the question never reached the model");
+    assert!(
+        request.contains(QUESTION),
+        "the question was lost: {request}"
+    );
+    assert!(request.contains("App: Notepad"), "no context: {request}");
+
+    // Once the answer is shown, Enter sends it where the user came from.
+    thread::sleep(Duration::from_millis(1_000));
+    keys.key(Key::Return, Direction::Click).unwrap();
+    let answer = ANSWER.concat();
+    wait(Duration::from_secs(10), || {
+        field.text().filter(|text| text.trim() == answer)
+    })
+    .unwrap_or_else(|| panic!("the answer never showed up in Notepad: {:?}", field.text()));
+    said(&lines, &["inserted the answer"], Duration::from_secs(10));
+
+    let episode = last_inserted().expect("the question was logged");
+    assert!(episode.asked);
+    assert_eq!(episode.text, QUESTION);
+    assert_eq!(episode.app.as_deref(), Some("Notepad"));
+    assert_eq!(episode.outcome, Outcome::Inserted(answer));
+    assert!(requests.try_recv().is_err(), "the question was asked twice");
+    drop((trice, notepad));
+}
+
+/// The sentence to replay, or `None` on a desktop someone works at.
+fn wav() -> Option<PathBuf> {
+    let wav = std::env::var_os("TRICE_E2E_WAV").map(PathBuf::from);
+    if wav.is_none() {
+        eprintln!("TRICE_E2E_WAV is not set, so the desktop is left alone");
+    }
+    wav
+}
+
+/// Starts Notepad and returns its text field once it has the keyboard.
+fn notepad() -> (Running, Field) {
+    let notepad = Running(Command::new("notepad.exe").spawn().expect("Notepad starts"));
+    // Only Notepad's own field: another app may hold the keyboard until
+    // Notepad's window comes up.
+    let field = wait(Duration::from_secs(20), || {
+        Focus::current()
+            .filter(|focus| focus.app() == "Notepad")
+            .and_then(|_| Field::focused())
+    })
+    .expect("Notepad's text field never had the keyboard");
+    (notepad, field)
+}
+
+/// Starts Trice with the microphone replaced by `wav` and settings from
+/// `vars`, and waits until a gesture works at once, with `field` still
+/// holding the keyboard.
+fn trice(wav: &PathBuf, vars: &[(&str, &str)], field: &Field) -> (Running, mpsc::Receiver<String>) {
+    let mut trice = Command::new(env!("CARGO_BIN_EXE_trice"));
+    trice.arg("run").env("TRICE_REPLAY_WAV", wav);
+    for (name, value) in vars {
+        trice.env(name, value);
+    }
+    let mut trice = trice.stdout(Stdio::piped()).spawn().expect("Trice starts");
+    let lines = lines_of(&mut trice);
+    let trice = Running(trice);
+    // The key works once Trice is ready; the model may load after that,
+    // and a gesture made meanwhile would wait for it and time the load.
+    said(
+        &lines,
+        &["Ready.", "Speech model loaded"],
+        Duration::from_secs(180),
+    );
+    let kept = wait(Duration::from_secs(5), || {
+        Field::focused().filter(|now| now == field)
+    });
+    assert!(
+        kept.is_some(),
+        "Notepad lost the keyboard after Trice started; now: {}",
+        holder()
+    );
+    (trice, lines)
+}
+
+/// The latest episode in the log whose text landed.
+fn last_inserted() -> Option<Episode> {
+    let log = dirs::data_dir()?.join("Trice").join("log.jsonl");
+    Log::read(&log)
+        .expect("the log reads")
+        .into_iter()
+        .rev()
+        .find(|e| matches!(e.outcome, Outcome::Inserted(_)))
+}
+
+/// A stand-in for an OpenAI-style model service on this machine: it offers
+/// one model and streams `answer` in pieces. Returns its address and the
+/// body of every chat request, sent once its answer is complete.
+fn model_service(answer: &'static [&'static str]) -> (String, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
+    let address = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (send, requests) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let send = send.clone();
+            thread::spawn(move || serve(stream, answer, &send));
+        }
+    });
+    (address, requests)
+}
+
+fn serve(mut stream: TcpStream, answer: &[&str], requests: &mpsc::Sender<String>) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut start = String::new();
+    reader.read_line(&mut start).unwrap();
+    let mut length = 0;
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" {
+            break;
+        }
+        if let Some((name, value)) = header.split_once(':')
+            && name.eq_ignore_ascii_case("content-length")
+        {
+            length = value.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+
+    let head = |kind: &str| {
+        format!("HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\nconnection: close\r\n\r\n")
+    };
+    if start.starts_with("GET /v1/models") {
+        let list = r#"{"data":[{"id":"stand-in"}]}"#;
+        let _ = write!(stream, "{}{list}", head("application/json"));
+    } else if start.starts_with("POST /v1/chat/completions") {
+        let _ = write!(stream, "{}", head("text/event-stream"));
+        for piece in answer {
+            let chunk = serde_json::json!({"choices": [{"delta": {"content": piece}}]});
+            let _ = write!(stream, "data: {chunk}\n\n");
+            let _ = stream.flush();
+            thread::sleep(Duration::from_millis(100));
+        }
+        let _ = write!(stream, "data: [DONE]\n\n");
+        let _ = stream.flush();
+        let _ = requests.send(String::from_utf8_lossy(&body).into_owned());
+    } else {
+        let _ = write!(
+            stream,
+            "HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n"
+        );
+    }
 }
 
 /// Which app and field have the keyboard, for failure messages.
