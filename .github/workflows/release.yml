@@ -114,4 +114,11 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --prerelease
+        # The installers fetch the latest release, which GitHub never picks
+        # from prereleases, so only a tag such as v0.1.0-beta.1 is one.
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) pre=--prerelease ;;
+            *) pre= ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $pre
