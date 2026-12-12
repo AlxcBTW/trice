@@ -32,6 +32,7 @@ use bindings::trice::verb::desktop::{
     Day as Weekday, Folder as Place, Loudness, Playback as Act, Repeating,
 };
 
+mod grown;
 mod schedule;
 pub use schedule::{Day, FEWEST_MINUTES, MOST_MINUTES, Schedule};
 
@@ -890,6 +891,8 @@ enum How {
         name: String,
         tool: String,
     },
+    /// The steps of a learned path, which the model may call (ADR 0031).
+    Grown(Arc<trice_core::Grown>),
 }
 
 /// A remote server and the tools it listed, to become verbs.
@@ -1120,6 +1123,7 @@ impl Verbs {
             How::Tool { server, name, tool } => {
                 return call_tool(&verb.contract, server, name, tool, arguments, &ask);
             }
+            How::Grown(grown) => return self.run_grown(grown, input, &ask, changes, pictures),
         };
 
         let run = Run {
@@ -3789,6 +3793,130 @@ mod tests {
         let verbs = builtin().0.with_remotes(&[remote]);
         let why = verbs.run("down-x", "{}").unwrap_err();
         assert!(why.contains("could not be reached"), "{why}");
+    }
+
+    /// The verb grown from "open X and pause", which two checked runs
+    /// taught and three agreements promoted.
+    fn grown_from_open_and_pause(verbs: &Verbs) -> Verbs {
+        use trice_core::{
+            Action as Did, Entry, Episode, LearnedPaths, Outcome, Rules, Taint, Tokens, Trail, What,
+        };
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+        const NOW: u64 = 100 * DAY;
+        let run = |app: &str, days: u64| Episode {
+            started_at_ms: NOW - days * DAY,
+            held_ms: 0,
+            latency_ms: 1_000,
+            app: Some("Notes".into()),
+            asked: true,
+            text: format!("open {app} and pause"),
+            outcome: Outcome::Acted,
+            actions: [
+                ("open-app", format!(r#"{{"name":"{app}"}}"#)),
+                ("media", r#"{"act":"pause"}"#.to_owned()),
+            ]
+            .map(|(verb, input)| Did {
+                verb: verb.into(),
+                input,
+                report: "ok".into(),
+                done: true,
+            })
+            .to_vec(),
+            by_convention: false,
+            by_routine: false,
+            pace: Default::default(),
+            reaction: None,
+            check: None,
+            tokens: Tokens::default(),
+            trail: Trail {
+                taint: Some(Taint::Clean),
+                ..Trail::default()
+            },
+        };
+        let episodes = [run("Calculator", 20), run("Outlook", 19)];
+        let acts = |verb: &str| verbs.contract(verb).is_some_and(Contract::acts);
+        let rules = Rules {
+            acts: &acts,
+            alone: &acts,
+        };
+        let (paths, mut ledger) = LearnedPaths::learn(&episodes, &[], NOW - 10 * DAY, &rules);
+        let id = paths.get(1).unwrap().id();
+        let mut say = |what| {
+            ledger.push(Entry {
+                at_ms: NOW - 5 * DAY,
+                path: id,
+                what,
+            })
+        };
+        say(What::Shadowing);
+        (1..=3).for_each(|episode| say(What::Agreed { episode }));
+        say(What::Promoted);
+        let (paths, _) = LearnedPaths::learn(&episodes, &ledger, NOW, &rules);
+        let grown = paths.grown("open it and pause", Some("Notes"), None);
+        assert_eq!(grown.len(), 1);
+        verbs.with_grown(&grown)
+    }
+
+    #[test]
+    fn a_grown_verb_has_exactly_what_its_steps_may_do() {
+        let (verbs, _) = builtin();
+        let grown = grown_from_open_and_pause(&verbs);
+        let name = grown
+            .contracts()
+            .find(|c| c.name.starts_with("learned_open_and_pause_"))
+            .unwrap();
+        let (open, media) = (
+            verbs.contract("open-app").unwrap(),
+            verbs.contract("media").unwrap(),
+        );
+        assert_eq!(
+            name.permissions,
+            [open.permissions.clone(), media.permissions.clone()].concat()
+        );
+        assert_eq!(name.class, open.class.max(media.class));
+        assert!(name.inverse.is_none());
+        assert!(name.acts() && name.confirms_itself());
+        assert_eq!(
+            name.reads_outside(),
+            open.reads_outside() || media.reads_outside()
+        );
+        assert_eq!(name.input["required"], serde_json::json!(["name"]));
+        assert!(name.does.contains("open {name} and pause"), "{}", name.does);
+        // The builtin verbs are all still there, untouched.
+        assert_eq!(grown.contracts().count(), verbs.contracts().count() + 1);
+        assert!(verbs.contracts().all(|c| !c.name.starts_with("learned_")));
+    }
+
+    #[test]
+    fn a_grown_verb_runs_its_steps_and_keeps_what_they_changed_for_undo() {
+        let (verbs, desktop) = builtin();
+        let grown = grown_from_open_and_pause(&verbs);
+        let name = grown
+            .contracts()
+            .find(|c| c.name.starts_with("learned_"))
+            .unwrap()
+            .name
+            .clone();
+        *desktop.playing.lock().unwrap() = Some(Playing {
+            app: "Spotify".into(),
+            playing: true,
+            ..Playing::default()
+        });
+        let ran = grown.run_asking(&name, r#"{"name":"Outlook"}"#, Arc::new(|_| false));
+        let said = ran.said.unwrap();
+        assert!(said.starts_with("Opened Outlook."), "{said}");
+        assert!(!desktop.playing.lock().unwrap().as_ref().unwrap().playing);
+        assert_eq!(
+            grown.undo(&ran.undo).as_deref(),
+            Ok("Playing in Spotify again.")
+        );
+        // A step that fails ends it, and says what ran before it.
+        let failed = grown.run(&name, r#"{"name":"Nope"}"#).unwrap_err();
+        assert!(failed.contains("step 1 of 2"), "{failed}");
+        assert!(failed.contains("Do the rest yourself."), "{failed}");
+        // A call the path never learned is refused before anything runs.
+        assert!(grown.run(&name, r#"{"name":"a b c d e f"}"#).is_err());
+        assert!(grown.run(&name, "{}").is_err());
     }
 
     #[test]

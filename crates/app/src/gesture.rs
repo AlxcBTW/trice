@@ -1408,7 +1408,7 @@ impl Gesture {
             }
         };
         let verbs = match autonomy.acts() {
-            true => self.verbs.clone(),
+            true => self.offering(&text, timing.app.as_deref(), build.as_deref()),
             false => self
                 .verbs
                 .as_ref()
@@ -1489,6 +1489,19 @@ impl Gesture {
             .iter()
             .all(|(verb, _)| may(verb))
             .then(|| convention.runs.clone())
+    }
+
+    /// The verbs, and with them the grown verbs of learned paths that fit
+    /// `asked` (ADR 0031), unless the user has forgotten the path since.
+    fn offering(&self, asked: &str, app: Option<&str>, build: Option<&str>) -> Option<Arc<Verbs>> {
+        let verbs = self.verbs.as_ref()?;
+        let grown: Vec<_> = (self.learned.grown(asked, app, build).into_iter())
+            .filter(|g| !learned::forgotten(&self.paths, g.path()))
+            .collect();
+        Some(match grown.is_empty() {
+            true => Arc::clone(verbs),
+            false => Arc::new(verbs.with_grown(&grown)),
+        })
     }
 
     /// The verbs and inputs the active learned path for `asked` runs, and

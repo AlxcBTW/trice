@@ -143,6 +143,10 @@ _Avoid_: shortcut, skill, memory, rule, habit, macro
 Several steps the model chose for requests of one shape, learned from its own checked runs and later run without it. Each step is a verb with an input made of constants and slots, which are words the user says. It starts as a candidate, watches the model in shadow, and runs on its own only after enough agreement. Nothing an app, a page or a file wrote is ever part of it.
 _Avoid_: skill, macro, script, workflow
 
+**Grown verb**:
+A promoted path offered to the model as a verb inside larger jobs. Its permissions are those of its steps together, its class the highest of theirs, and it has a parameter only where the runs showed a slot. It loses its standing when the path does.
+_Avoid_: skill, macro, tool
+
 **Taint**:
 The mark on an episode that read text from outside Trice, which could carry instructions that are not the user's. A tainted episode never teaches Trice anything.
 _Avoid_: risk flag, untrusted
