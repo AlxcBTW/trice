@@ -12,7 +12,9 @@
 //! reminded, and the reminder comes back seconds later. Consent: ask to
 //! empty the Recycle Bin, say no, then yes, and only the yes empties it.
 //! Undo: ask for the other mode, then tap the key and press Ctrl+Z, and
-//! the mode is back.
+//! the mode is back. Apps: the stand-in model reads Notepad's window,
+//! types into its text field by the number the look gives it, and presses
+//! keys there.
 //!
 //! They press keys and take the foreground, and the last one ends the
 //! browsers, so they run only where `TRICE_E2E_WAV` names the sentence: on
@@ -47,6 +49,12 @@ static DESKTOP: Mutex<()> = Mutex::new(());
 const QUESTION: &str = "Reply that I send the report on Friday";
 const ANSWER: [&str; 3] = ["I'll send ", "the weekly report ", "on Friday."];
 
+/// What the user asks Trice to do in Notepad.
+const IN_APP: &str = "Type a line into Notepad and drop its last character";
+
+/// What the stand-in model types into Notepad.
+const TYPED: &str = "Typed by Trice!";
+
 /// What the user asks Trice to do, and the page the stand-in model opens.
 const ACT: &str = "Open my test page";
 const PAGE: &str = "/opened";
@@ -57,7 +65,7 @@ fn speech_becomes_action_and_an_edit_of_what_was_written_comes_back() {
     let Some(wav) = wav() else { return };
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
     // The model says what it will do, has Trice write, and says it is done.
-    let (address, requests) = model_service(|_, turn| match turn {
+    let (address, requests) = model_service(|_, turn, _| match turn {
         0 => {
             let input = json!({ "text": WRITTEN }).to_string();
             vec![
@@ -135,7 +143,7 @@ fn a_question_is_answered_and_the_answer_goes_into_notepad() {
     let Some(wav) = wav() else { return };
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
     let (address, requests) =
-        model_service(|_, _| ANSWER.iter().map(|piece| said_piece(piece)).collect());
+        model_service(|_, _, _| ANSWER.iter().map(|piece| said_piece(piece)).collect());
     let (notepad, field) = notepad();
     let model = [
         ("OPENAI_BASE_URL", address.as_str()),
@@ -190,7 +198,7 @@ fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
     // First the model calls open-link on a page the stand-in serves, then,
     // with the result in hand, it says so.
-    let (address, requests) = model_service(|root, turn| match turn {
+    let (address, requests) = model_service(|root, turn, _| match turn {
         0 => {
             let input = json!({"url": format!("{root}{PAGE}")}).to_string();
             vec![
@@ -269,11 +277,93 @@ fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
 
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn an_app_is_read_then_typed_into_and_given_keys() {
+    let Some(wav) = wav() else { return };
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // The model looks at the app the user was in, types into its text
+    // field by the number the look gives it, then goes to the end of the
+    // text and takes back the last character.
+    let (address, requests) = model_service(|_, turn, request| {
+        let call = |name: &str, input: Value| {
+            let input = input.to_string();
+            vec![
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("call_{turn}"), "type": "function", "function": {"name": name, "arguments": ""}}]}}]}),
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": input}}]}}]}),
+                json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+            ]
+        };
+        match turn {
+            0 => call("look-at-app", json!({})),
+            1 => {
+                let field = numbered(request, "document")
+                    .or_else(|| numbered(request, "field"))
+                    .unwrap_or(0);
+                call("type-into", json!({"control": field, "text": TYPED}))
+            }
+            2 => call("press-keys", json!({"keys": "ctrl+end"})),
+            3 => call("press-keys", json!({"keys": "backspace"})),
+            _ => vec![said_piece("Done.")],
+        }
+    });
+    let (notepad, field) = notepad();
+    let model = [
+        ("OPENAI_BASE_URL", address.as_str()),
+        ("TRICE_MODEL", "stand-in"),
+    ];
+    let (trice, lines) = trice(&wav, &model, &field);
+
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    press_hotkey(&mut keys, Duration::from_millis(60));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() != "Notepad")
+    })
+    .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
+    thread::sleep(Duration::from_millis(300));
+    keys.text(IN_APP).unwrap();
+    keys.key(Key::Return, Direction::Click).unwrap();
+
+    requests
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the request never reached the model");
+    let looked = requests
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the model never saw the look");
+    assert!(
+        numbered(&looked, "document")
+            .or_else(|| numbered(&looked, "field"))
+            .is_some(),
+        "the look shows no text field: {looked}"
+    );
+    let typed = TYPED.trim_end_matches('!');
+    wait(Duration::from_secs(30), || {
+        field.text().filter(|text| text.trim() == typed)
+    })
+    .unwrap_or_else(|| panic!("Notepad never came to {typed:?}: {:?}", field.text()));
+    said(&lines, &[IN_APP], Duration::from_secs(20));
+
+    let episode =
+        last(|e| e.outcome == Outcome::Acted && e.text == IN_APP).expect("the request was logged");
+    let verbs: Vec<&str> = episode.actions.iter().map(|a| a.verb.as_str()).collect();
+    assert_eq!(
+        verbs,
+        ["look-at-app", "type-into", "press-keys", "press-keys"]
+    );
+    assert!(
+        episode.actions.iter().all(|a| a.done),
+        "{:?}",
+        episode.actions
+    );
+    assert_eq!(episode.actions[3].report, "Pressed backspace in Notepad.");
+    drop((trice, notepad));
+}
+
+#[test]
+#[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
 fn an_ask_the_model_always_answered_alike_runs_without_it() {
     let Some(wav) = wav() else { return };
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
     // The model is not needed; if it is asked, it says so.
-    let (address, requests) = model_service(|_, _| vec![said_piece("The model was asked.")]);
+    let (address, requests) = model_service(|_, _, _| vec![said_piece("The model was asked.")]);
     let root = address.trim_end_matches("/v1").to_owned();
     // It answered these words twice before, in two apps, by opening a page.
     // The words are new in every run, as the page's address is.
@@ -362,11 +452,11 @@ fn an_action_is_undone_with_one_key() {
         ]
     }
     let script: Script = match was {
-        true => |_, turn| match turn {
+        true => |_, turn, _| match turn {
             0 => switch(false),
             _ => vec![said_piece("Switched.")],
         },
-        false => |_, turn| match turn {
+        false => |_, turn, _| match turn {
             0 => switch(true),
             _ => vec![said_piece("Switched.")],
         },
@@ -441,7 +531,7 @@ fn a_reminder_comes_back_when_it_is_due() {
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
     // The model sets the reminder six seconds ahead on the local clock, as
     // it would count from the time in the context, then says so.
-    let (address, requests) = model_service(|_, turn| match turn {
+    let (address, requests) = model_service(|_, turn, _| match turn {
         0 => {
             let at = jiff::ZonedDateTime::now()
                 .checked_add(jiff::SignedDuration::from_secs(6))
@@ -514,7 +604,7 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
             json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": "empty-trash", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]}),
         ]
     }
-    let (address, requests) = model_service(|_, turn| match turn {
+    let (address, requests) = model_service(|_, turn, _| match turn {
         0 | 2 | 4 => empty(&format!("call_{turn}")),
         5.. => vec![said_piece("Emptied it.")],
         _ => vec![said_piece("I left it as it is.")],
@@ -742,8 +832,9 @@ fn said_piece(text: &str) -> Value {
 }
 
 /// What the stand-in model streams for a chat request: given the
-/// service's own address and which request this is, counted from 0.
-type Script = fn(&str, usize) -> Vec<Value>;
+/// service's own address, which request this is, counted from 0, and the
+/// request's body.
+type Script = fn(&str, usize, &str) -> Vec<Value>;
 
 /// A stand-in for an OpenAI-style model service on this machine: it offers
 /// one model and streams what `script` says, and serves a page at
@@ -797,14 +888,15 @@ fn serve(
         let _ = write!(stream, "{}{list}", head("application/json"));
     } else if start.starts_with("POST /v1/chat/completions") {
         let _ = write!(stream, "{}", head("text/event-stream"));
-        for chunk in script(root, chats.fetch_add(1, Ordering::SeqCst)) {
+        let body = String::from_utf8_lossy(&body);
+        for chunk in script(root, chats.fetch_add(1, Ordering::SeqCst), &body) {
             let _ = write!(stream, "data: {chunk}\n\n");
             let _ = stream.flush();
             thread::sleep(Duration::from_millis(100));
         }
         let _ = write!(stream, "data: [DONE]\n\n");
         let _ = stream.flush();
-        let _ = requests.send(String::from_utf8_lossy(&body).into_owned());
+        let _ = requests.send(body.into_owned());
     } else if start.starts_with(&format!("GET {PAGE} ")) {
         let page = "<!doctype html><title>Opened</title><p>Opened by Trice.";
         let _ = write!(stream, "{}{page}", head("text/html"));
@@ -815,6 +907,14 @@ fn serve(
             "HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n"
         );
     }
+}
+
+/// The number a look quoted in `request` gives the first control of
+/// `kind`, such as "document".
+fn numbered(request: &str, kind: &str) -> Option<u32> {
+    let at = request.find(&format!("] {kind}"))?;
+    let open = request[..at].rfind('[')?;
+    request[open + 1..at].parse().ok()
 }
 
 /// Which app and field have the keyboard, for failure messages.
