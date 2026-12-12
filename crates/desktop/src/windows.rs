@@ -32,6 +32,11 @@ use crate::{Focus, app_name_from_path};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Target(isize);
 
+/// Any process may send keys to the apps of its user.
+pub(crate) fn may_type(_ask: bool) -> bool {
+    true
+}
+
 /// Trice's manifest asks Windows not to open a console unless one is
 /// inherited, so the background instance never shows a window.
 pub(crate) fn open_terminal() -> bool {

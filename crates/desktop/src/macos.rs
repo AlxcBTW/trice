@@ -18,6 +18,18 @@ use crate::Focus;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Target(i32);
 
+pub(crate) fn may_type(ask: bool) -> bool {
+    use objc2_application_services::{AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};
+    use objc2_core_foundation::{CFBoolean, CFDictionary, CFString};
+
+    // SAFETY: a constant string exported by ApplicationServices.
+    let key: &CFString = unsafe { kAXTrustedCheckOptionPrompt };
+    let options = CFDictionary::<CFString, CFBoolean>::from_slices(&[key], &[CFBoolean::new(ask)]);
+    let options: &CFDictionary = (*options).as_ref();
+    // SAFETY: the options map a CFString key to a CFBoolean, as documented.
+    unsafe { AXIsProcessTrustedWithOptions(Some(options)) }
+}
+
 /// A double-clicked program opens in Terminal, which stays open after it.
 pub(crate) fn open_terminal() -> bool {
     false

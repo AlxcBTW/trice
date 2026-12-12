@@ -52,6 +52,13 @@ impl Focus {
     }
 }
 
+/// Whether this process may type into other apps. macOS asks the user to
+/// allow that under Accessibility; elsewhere it is always allowed. With
+/// `ask`, macOS shows its prompt, which also lists Trice in the settings.
+pub fn may_type(ask: bool) -> bool {
+    platform::may_type(ask)
+}
+
 /// Makes sure the process has a terminal to talk in, and opens one when
 /// it was started without, as by a double click. Returns whether that
 /// terminal closes when this process ends, so the last words need a pause.

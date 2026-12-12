@@ -8,6 +8,11 @@ use crate::Focus;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Target;
 
+/// Any process may send keys to the apps of its user.
+pub(crate) fn may_type(_ask: bool) -> bool {
+    true
+}
+
 /// A double-clicked program opens in Terminal, which stays open after it.
 pub(crate) fn open_terminal() -> bool {
     false

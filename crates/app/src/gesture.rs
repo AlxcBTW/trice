@@ -84,6 +84,8 @@ pub fn run(paths: &Paths) -> Result {
         event_loop.set_activation_policy(ActivationPolicy::Accessory);
         event_loop.set_activate_ignoring_other_apps(false);
     }
+    // macOS lists Trice under Accessibility and asks the user to allow it.
+    trice_desktop::may_type(true);
     let hotkeys = GlobalHotKeyManager::new()?;
     hotkeys.register(hotkey)?;
     let proxy = event_loop.create_proxy();
@@ -360,7 +362,10 @@ impl Gesture {
                 Outcome::Failed(e),
                 View::Outcome {
                     mark: Mark::Failed,
-                    label: "Couldn't type into this app",
+                    label: match trice_desktop::may_type(false) {
+                        true => "Couldn't type into this app",
+                        false => "Allow Trice under Accessibility",
+                    },
                 },
             ),
         };

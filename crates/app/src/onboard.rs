@@ -65,6 +65,10 @@ pub fn run(paths: &Paths) -> Result {
         "Background",
         &Finding::ok(format!("running (process {pid})")),
     );
+    if cfg!(target_os = "macos") {
+        println!("\nmacOS asks whether Trice may control the computer. Allow it under");
+        println!("Accessibility so Trice can type, and allow the microphone when asked.");
+    }
 
     first_gesture(paths)
 }
