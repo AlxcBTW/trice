@@ -26,8 +26,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_RESTORE, SetCursorPos,
-    SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetCursorPos, WS_EX_TOOLWINDOW,
 };
 
 use trice_core::{Control, Found, Kind, State};
@@ -515,16 +514,7 @@ pub(crate) fn bring_forward(window: &WindowTarget) -> bool {
 }
 
 fn bring_to_front(window: HWND) -> bool {
-    // SAFETY: every call accepts any window handle.
-    unsafe {
-        if IsWindow(window) == 0 {
-            return false;
-        }
-        if IsIconic(window) != 0 {
-            ShowWindow(window, SW_RESTORE);
-        }
-        SetForegroundWindow(window) != 0
-    }
+    super::front::bring_to_front(window)
 }
 
 /// A left click at `x`, `y` on the screen.
@@ -570,8 +560,8 @@ mod tests {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW,
         ES_AUTOHSCROLL, GetMessageW, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-        SW_SHOWNOACTIVATE, SetWindowTextW, TranslateMessage, WM_CLOSE, WM_DESTROY, WNDCLASSW,
-        WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED, WS_VISIBLE,
+        SW_SHOWNOACTIVATE, SetWindowTextW, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY,
+        WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED, WS_VISIBLE,
     };
 
     use super::*;

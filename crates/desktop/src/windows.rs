@@ -49,8 +49,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, HWND_BROADCAST, IsWindow, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow,
+    GetWindowThreadProcessId, HWND_BROADCAST, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, WM_SETTINGCHANGE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
@@ -58,6 +58,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::{Focus, app_name_from_path};
 
 mod apps;
+mod front;
 mod sight;
 mod watch;
 pub(crate) use apps::{
@@ -108,8 +109,7 @@ pub(crate) fn focus() -> Option<Focus> {
 
 pub(crate) fn restore(target: &Target) -> bool {
     let window = target.0 as HWND;
-    // SAFETY: both calls accept any value; IsWindow rejects stale handles.
-    unsafe { IsWindow(window) != 0 && SetForegroundWindow(window) != 0 }
+    front::bring_to_front(window)
 }
 
 pub(crate) fn prepare(window: &impl HasWindowHandle) {
