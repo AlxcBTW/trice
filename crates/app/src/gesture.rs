@@ -33,7 +33,7 @@ use crate::island::{Due, Island, Mark, Message, View, escape};
 use crate::reaction::Reactions;
 use crate::reminders::{Reminder, Reminders};
 use crate::{Paths, Result, download_model, load_model};
-use crate::{background, settings};
+use crate::{background, servers, settings};
 
 /// The gesture key unless `TRICE_HOTKEY` names another, such as "ctrl+alt+space".
 const DEFAULT_HOTKEY: &str = "ctrl+shift+space";
@@ -137,7 +137,11 @@ pub fn run(paths: &Paths) -> Result {
     let hands: Hands = Box::new(move |chore| forward.send_event(Event::Chore(chore)).is_ok());
     let desktop = Desktop::new(Some(Arc::new(reminders)), Some(hands));
     let verbs = match Verbs::builtin(Arc::new(desktop)) {
-        Ok(verbs) => Some(Arc::new(verbs)),
+        Ok(verbs) => {
+            let remotes = servers::load(paths, &servers::System);
+            servers::refresh_later(paths, Arc::new(servers::System));
+            Some(Arc::new(verbs.with_remotes(&remotes)))
+        }
         Err(why) => {
             eprintln!("trice: the verbs could not be loaded, so answers only: {why}");
             None

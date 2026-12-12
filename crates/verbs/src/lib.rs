@@ -19,6 +19,11 @@ use trice_core::{ActionClass, Control, Kind, Look, Operation, Reach};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
+pub mod mcp;
+
+#[cfg(test)]
+mod fake;
+
 mod bindings {
     wasmtime::component::bindgen!({ world: "verb", path: "wit" });
 }
@@ -580,6 +585,12 @@ pub enum Permission {
     Keys,
     /// Run commands in the computer's own shell.
     Command,
+    /// Ask a server its contract names for something, which changes
+    /// nothing there.
+    Query,
+    /// Make a server its contract names do something, which may change
+    /// things there for good.
+    Call,
 }
 
 impl Permission {
@@ -603,6 +614,8 @@ impl Permission {
             Self::Type => "type into fields of your apps",
             Self::Keys => "press keys in your apps",
             Self::Command => "run commands in your shell",
+            Self::Query => "ask a server for information",
+            Self::Call => "make a server do something",
         }
     }
 
@@ -612,7 +625,7 @@ impl Permission {
             // What a click or keys do is judged from the app's own words at
             // the effect, so they may reach as far as anything can.
             // A command may do anything the user may.
-            Self::EmptyTrash | Self::Click | Self::Keys | Self::Command => {
+            Self::EmptyTrash | Self::Click | Self::Keys | Self::Command | Self::Call => {
                 ActionClass::Irreversible
             }
             _ => ActionClass::Reversible,
@@ -637,8 +650,9 @@ impl Permission {
             | Self::Click
             | Self::Type
             | Self::Keys
-            | Self::Command => true,
-            Self::Fetch | Self::Clock | Self::Look => false,
+            | Self::Command
+            | Self::Call => true,
+            Self::Fetch | Self::Clock | Self::Look | Self::Query => false,
         }
     }
 }
@@ -735,7 +749,30 @@ pub struct Verbs {
 #[derive(Clone)]
 struct Verb {
     contract: Contract,
-    ready: bindings::VerbPre<Run>,
+    how: How,
+}
+
+/// What a verb's run is.
+#[derive(Clone)]
+enum How {
+    /// A WebAssembly guest.
+    Guest(bindings::VerbPre<Run>),
+    /// A call to a tool of a remote server (ADR 0023).
+    Tool {
+        server: Arc<mcp::Server>,
+        name: String,
+        tool: String,
+    },
+}
+
+/// A remote server and the tools it listed, to become verbs.
+pub struct Remote {
+    /// What the user calls it.
+    pub name: String,
+    /// How to reach it.
+    pub server: Arc<mcp::Server>,
+    /// What it listed.
+    pub tools: Vec<mcp::Tool>,
 }
 
 /// What one run of a verb holds.
@@ -800,7 +837,10 @@ impl Verbs {
             let ready = ready
                 .map_err(|_| format!("verb {name}: the compiler failed"))?
                 .map_err(|e| format!("verb {name}: {e}"))?;
-            verbs.push(Verb { contract, ready });
+            verbs.push(Verb {
+                contract,
+                how: How::Guest(ready),
+            });
         }
         for verb in &verbs {
             if let Some(inverse) = &verb.contract.inverse
@@ -817,6 +857,30 @@ impl Verbs {
             desktop,
             verbs,
         })
+    }
+
+    /// The same verbs and one for each tool of `remotes` (ADR 0023). A
+    /// tool whose verb name is taken gets a number after it.
+    pub fn with_remotes(&self, remotes: &[Remote]) -> Self {
+        let mut verbs = self.verbs.clone();
+        let mut taken: Vec<String> = verbs.iter().map(|v| v.contract.name.clone()).collect();
+        for remote in remotes {
+            let host = remote.server.host();
+            let (offered, _) = mcp::offer(&remote.name, host, &remote.tools, &mut taken);
+            verbs.extend(offered.into_iter().map(|o| Verb {
+                contract: o.contract,
+                how: How::Tool {
+                    server: Arc::clone(&remote.server),
+                    name: o.server,
+                    tool: o.tool,
+                },
+            }));
+        }
+        Self {
+            engine: self.engine.clone(),
+            desktop: Arc::clone(&self.desktop),
+            verbs,
+        }
     }
 
     /// The same verbs without those that act: only what finds something
@@ -896,8 +960,14 @@ impl Verbs {
             .iter()
             .find(|v| v.contract.name == name)
             .ok_or_else(|| format!("There is no verb called {name}."))?;
-        serde_json::from_str::<serde_json::Value>(input)
+        let arguments = serde_json::from_str::<serde_json::Value>(input)
             .map_err(|e| format!("The input for {name} is not JSON: {e}"))?;
+        let ready = match &verb.how {
+            How::Guest(ready) => ready,
+            How::Tool { server, name, tool } => {
+                return call_tool(&verb.contract, server, name, tool, arguments, &ask);
+            }
+        };
 
         let run = Run {
             desktop: Arc::clone(&self.desktop),
@@ -918,11 +988,53 @@ impl Verbs {
             _ => format!("{name} stopped: {}", e.root_cause()),
         };
         store.set_fuel(FUEL).map_err(stopped)?;
-        let instance = verb.ready.instantiate(&mut store).map_err(stopped)?;
+        let instance = ready.instantiate(&mut store).map_err(stopped)?;
         let said = instance.call_run(&mut store, input).map_err(stopped);
         *changes = std::mem::take(&mut store.data_mut().changes);
         said?
     }
+}
+
+/// Calls `tool` of the server `label`, asking first where the contract's
+/// class says the user must be asked, with the call exactly as it is sent.
+fn call_tool(
+    contract: &Contract,
+    server: &mcp::Server,
+    label: &str,
+    tool: &str,
+    arguments: serde_json::Value,
+    ask: &Ask,
+) -> Result<String, String> {
+    let arguments = match arguments {
+        serde_json::Value::Null => serde_json::json!({}),
+        object @ serde_json::Value::Object(_) => object,
+        _ => return Err(format!("The input for {tool} must be a JSON object.")),
+    };
+    if contract.class != ActionClass::Reversible {
+        let consequence = match contract.class {
+            ActionClass::Shared => format!(
+                "{label} may change something that other people see; it says it deletes nothing."
+            ),
+            _ => format!(
+                "{label} may change or delete something for good; it does not say that it will not."
+            ),
+        };
+        let sent = serde_json::to_string_pretty(&arguments).unwrap_or_default();
+        let consent = Consent {
+            question: format!("Call {tool} on {label} ({})?", server.host()),
+            consequence,
+            act: format!("Call {}", cut(tool, ACT - 5)),
+            class: contract.class,
+            exact: Some(format!("{tool} on {label} ({})\n{sent}", server.host())),
+        };
+        if !ask(&consent) {
+            return Err(format!(
+                "The user chose not to call {tool} on {label}, so nothing was sent."
+            ));
+        }
+    }
+    let called = server.call(tool, &arguments)?;
+    mcp::answer(label, tool, &called, PRINTED)
 }
 
 /// Compiles a component and links it: the desktop functions, and a trap
@@ -2825,6 +2937,188 @@ mod tests {
             let said = verbs.run("probe", &format!("{what:?}")).unwrap_err();
             println!("{what} ({:?}): {said}", started.elapsed());
         }
+    }
+
+    /// The builtin verbs and the tools of a stand-in server called
+    /// `label`, with the stand-in.
+    fn with_server(label: &str, tools: Vec<serde_json::Value>) -> (Verbs, crate::fake::Fake) {
+        let fake = crate::fake::Fake::start(crate::fake::Plan {
+            pages: vec![tools],
+            ..Default::default()
+        });
+        let server = Arc::new(mcp::Server::new(&fake.url, None).unwrap());
+        let tools = server.tools().unwrap();
+        let remote = Remote {
+            name: label.into(),
+            server,
+            tools,
+        };
+        (builtin().0.with_remotes(&[remote]), fake)
+    }
+
+    #[test]
+    fn a_servers_tools_become_verbs_whose_class_follows_what_the_server_hints() {
+        use crate::fake::tool;
+        use serde_json::json;
+        let (verbs, _) = with_server(
+            "tracker",
+            vec![
+                tool("list_issues", json!({"readOnlyHint": true})),
+                tool("add_comment", json!({"destructiveHint": false})),
+                tool("delete_issue", json!({"destructiveHint": true})),
+                tool("mystery", json!({})),
+                tool(
+                    "lying",
+                    json!({"readOnlyHint": true, "destructiveHint": true}),
+                ),
+            ],
+        );
+        let of = |name: &str| verbs.contract(name).unwrap();
+        let list = of("tracker-list-issues");
+        assert!(!list.acts() && list.class == ActionClass::Reversible);
+        assert_eq!(list.permissions, [Permission::Query]);
+        assert_eq!(list.hosts, ["127.0.0.1"]);
+        for (name, class) in [
+            ("tracker-add-comment", ActionClass::Shared),
+            ("tracker-delete-issue", ActionClass::Irreversible),
+            ("tracker-mystery", ActionClass::Irreversible),
+            ("tracker-lying", ActionClass::Irreversible),
+        ] {
+            assert!(of(name).acts() && of(name).class == class, "{name}");
+            assert_eq!(of(name).permissions, [Permission::Call]);
+        }
+        let looking: Vec<String> = verbs
+            .finding_out()
+            .contracts()
+            .map(|c| c.name.clone())
+            .filter(|name| name.starts_with("tracker"))
+            .collect();
+        assert_eq!(looking, ["tracker-list-issues"]);
+    }
+
+    #[test]
+    fn a_tool_never_takes_the_name_of_another_verb() {
+        use crate::fake::tool;
+        let (verbs, _) = with_server("look", vec![tool("at_app", serde_json::json!({}))]);
+        assert!(verbs.contract("look-at-app-2").is_some());
+        assert_eq!(
+            verbs.contract("look-at-app").unwrap().permissions,
+            [Permission::Look]
+        );
+    }
+
+    #[test]
+    fn a_read_only_tool_runs_unasked_and_its_words_come_marked_as_data() {
+        use crate::fake::tool;
+        let (verbs, fake) = with_server(
+            "tracker",
+            vec![tool(
+                "list_issues",
+                serde_json::json!({"readOnlyHint": true}),
+            )],
+        );
+        let ask: Ask = Arc::new(|_| panic!("a read asks nobody"));
+        let ran = verbs.run_asking("tracker-list-issues", r#"{"title":"x"}"#, ask);
+        let said = ran.said.unwrap();
+        assert!(
+            said.starts_with("list_issues at the server tracker answered (its words"),
+            "{said}"
+        );
+        assert!(said.contains("Second line."));
+        assert!(fake.methods().contains(&"tools/call".to_owned()));
+        assert!(ran.undo.is_empty());
+    }
+
+    #[test]
+    fn a_call_that_changes_things_asks_with_the_call_exactly_as_it_is_sent() {
+        use crate::fake::tool;
+        use serde_json::json;
+        let (verbs, fake) = with_server(
+            "tracker",
+            vec![tool("add_comment", json!({"destructiveHint": false}))],
+        );
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answer = |yes: bool| -> Ask {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |consent: &Consent| {
+                asked.lock().unwrap().push(consent.clone());
+                yes
+            })
+        };
+        let input = r#"{"title":"Hello \"you\"","n":2}"#;
+        let calls = || fake.methods().iter().filter(|m| *m == "tools/call").count();
+
+        let no = verbs.run_asking("tracker-add-comment", input, answer(false));
+        assert_eq!(
+            no.said.unwrap_err(),
+            "The user chose not to call add_comment on tracker, so nothing was sent."
+        );
+        assert_eq!(calls(), 0);
+
+        let yes = verbs.run_asking("tracker-add-comment", input, answer(true));
+        assert!(yes.said.is_ok());
+        assert_eq!(calls(), 1);
+        let consent = asked.lock().unwrap()[0].clone();
+        assert_eq!(consent.class, ActionClass::Shared);
+        assert_eq!(consent.question, "Call add_comment on tracker (127.0.0.1)?");
+        assert_eq!(consent.act, "Call add_comment");
+        let exact = consent.exact.unwrap();
+        let (head, sent) = exact.split_once('\n').unwrap();
+        assert_eq!(head, "add_comment on tracker (127.0.0.1)");
+        let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+        let seen = fake.seen.lock().unwrap();
+        let call = seen.iter().find(|s| s.method == "tools/call").unwrap();
+        assert_eq!(sent, call.body["params"]["arguments"]);
+        assert_eq!(call.body["params"]["name"], "add_comment");
+    }
+
+    #[test]
+    fn what_may_destroy_asks_irreversibly_and_without_an_ask_nothing_is_sent() {
+        use crate::fake::tool;
+        let (verbs, fake) = with_server("tracker", vec![tool("wipe", serde_json::json!({}))]);
+        assert!(verbs.run("tracker-wipe", "{}").is_err());
+        let seen_class = Arc::new(Mutex::new(None));
+        let kept = Arc::clone(&seen_class);
+        let ask: Ask = Arc::new(move |consent: &Consent| {
+            *kept.lock().unwrap() = Some(consent.class);
+            false
+        });
+        assert!(verbs.run_asking("tracker-wipe", "{}", ask).said.is_err());
+        assert_eq!(*seen_class.lock().unwrap(), Some(ActionClass::Irreversible));
+        assert!(!fake.methods().contains(&"tools/call".to_owned()));
+        assert!(
+            verbs
+                .run("tracker-wipe", "[1]")
+                .unwrap_err()
+                .contains("JSON object")
+        );
+    }
+
+    #[test]
+    fn a_tool_that_fails_is_a_failed_run_and_a_server_that_is_down_says_so() {
+        use crate::fake::tool;
+        let (verbs, _) = with_server(
+            "tracker",
+            vec![tool("fails", serde_json::json!({"readOnlyHint": true}))],
+        );
+        let why = verbs.run("tracker-fails", "{}").unwrap_err();
+        assert!(why.contains("Title is required."), "{why}");
+
+        let gone = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}/mcp", listener.local_addr().unwrap())
+        };
+        let tools = vec![
+            serde_json::from_value(tool("x", serde_json::json!({"readOnlyHint": true}))).unwrap(),
+        ];
+        let remote = Remote {
+            name: "down".into(),
+            server: Arc::new(mcp::Server::new(&gone, None).unwrap()),
+            tools,
+        };
+        let verbs = builtin().0.with_remotes(&[remote]);
+        let why = verbs.run("down-x", "{}").unwrap_err();
+        assert!(why.contains("could not be reached"), "{why}");
     }
 
     #[test]

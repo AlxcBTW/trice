@@ -60,6 +60,16 @@ An environment variable of the same name overrides a saved setting. On macOS, al
 
 Trice then runs in the background and starts when you log in. `trice stop`, `trice start` and `trice status` control it, and `trice uninstall` removes it from login. `trice doctor` checks the model, the microphone, the hotkey, the answer service and the background instance, and says how to fix what fails; `trice doctor --fix` repairs what it can. `trice run` runs Trice in the terminal instead, for development. `trice do "turn on dark mode"` does one request from a terminal or a script: the steps print as they happen, consent is asked there, and the command fails when the task was not done. Every gesture is written to a local log, and so is what you did with its text: at your next press in the same field, Trice reads that field once and notes whether you kept, edited or removed it. `trice report` summarises the log, with how often Trice found its own work done and how many tokens a request took, and `trice transcribe <file.wav>` measures recognition speed on a recording.
 
+### Adding a server
+
+Trice operates the apps already on your computer. A service such as Linear, GitHub or Notion comes in from outside, when you add its remote MCP server:
+
+```
+trice add https://mcp.linear.app/mcp
+```
+
+Trice asks for an access token if the server takes one, typed unseen and kept in the system keychain, then lists the server's tools. Each becomes a verb named after the server, such as `linear-create-issue`. A tool that says it only reads runs when the model calls it; any other asks first, showing the server, the tool and the arguments exactly as they will be sent. The server's own descriptions reach the model quoted and marked as the server's. `trice config` lists your servers and `trice remove NAME` removes one with its token. Servers that need a browser sign-in (OAuth) do not work yet; use a personal access token where the service offers one. [ADR 0023](docs/adr/0023-remote-servers-are-optional-add-on-verbs.md) has the reasons.
+
 ## Speed
 
 Transcription time on an AMD Ryzen AI 9 365 laptop CPU, with the model loaded:

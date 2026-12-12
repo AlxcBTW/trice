@@ -102,6 +102,10 @@ _Avoid_: risk, impact, severity
 How much Trice does on its own, as the user set it: look only, ask first, or autopilot. It changes who answers a question for consent and how often, never whether an effect that cannot be undone asks.
 _Avoid_: mode, permission level, trust level
 
+**Server**:
+A remote MCP server the user added with `trice add`. Each of its tools becomes a verb that calls it, under the same consent as any verb; what it says about itself is untrusted.
+_Avoid_: integration, connector, plugin, service
+
 **Registry**:
 The open index where verbs are published with their contracts and replay cases.
 _Avoid_: marketplace, store, hub
