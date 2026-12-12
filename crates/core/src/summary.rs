@@ -42,6 +42,12 @@ pub struct Summary {
     pub checked_not_done: usize,
     /// Episodes whose check could not tell.
     pub checked_unsure: usize,
+    /// Median tokens the model read per episode that asked it.
+    pub input_median: Option<u64>,
+    /// Median tokens it wrote per such episode.
+    pub output_median: Option<u64>,
+    /// The share of all tokens read that came from the service's cache.
+    pub cached_share: Option<f64>,
 }
 
 impl Summary {
@@ -62,6 +68,14 @@ impl Summary {
             .map(|e| e.latency_ms)
             .collect();
         acting.sort_unstable();
+        let asked: Vec<&Episode> = episodes.iter().filter(|e| !e.tokens.is_empty()).collect();
+        let median = |count: fn(&Episode) -> u64| {
+            let mut counts: Vec<u64> = asked.iter().map(|e| count(e)).collect();
+            counts.sort_unstable();
+            percentile(&counts, 0.5)
+        };
+        let input: u64 = asked.iter().map(|e| e.tokens.input).sum();
+        let cached: u64 = asked.iter().map(|e| e.tokens.cached).sum();
         let checked = |wanted: Verdict| {
             episodes
                 .iter()
@@ -94,6 +108,9 @@ impl Summary {
             checked_done: checked(Verdict::Done),
             checked_not_done: checked(Verdict::NotDone),
             checked_unsure: checked(Verdict::Unsure),
+            input_median: median(|e| e.tokens.input),
+            output_median: median(|e| e.tokens.output),
+            cached_share: (input > 0).then(|| cached as f64 / input as f64),
         }
     }
 }
@@ -144,6 +161,14 @@ impl fmt::Display for Summary {
                 100.0 * self.checked_done as f64 / checked as f64
             )?;
         }
+        if let (Some(input), Some(output)) = (self.input_median, self.output_median) {
+            let cached = self.cached_share.unwrap_or_default();
+            writeln!(
+                f,
+                "Tokens per request: median {input} read ({:.0}% from the cache), {output} written",
+                100.0 * cached
+            )?;
+        }
         if let Some(words) = self.words_per_insert {
             writeln!(f, "Words per inserted episode: {words:.1}")?;
         }
@@ -176,6 +201,7 @@ mod tests {
             by_convention: false,
             reaction: None,
             check: None,
+            tokens: crate::Tokens::default(),
         }
     }
 
@@ -207,12 +233,17 @@ mod tests {
     }
 
     #[test]
-    fn checks_and_the_time_to_act_are_counted_apart() {
+    fn checks_time_and_tokens_are_counted_apart() {
         let checked = |latency_ms, verdict| Episode {
             check: Some(crate::Check {
                 verdict,
                 why: String::new(),
             }),
+            tokens: crate::Tokens {
+                input: latency_ms,
+                cached: latency_ms / 2,
+                output: 100,
+            },
             ..episode(latency_ms, "do it", Outcome::Acted)
         };
         let summary = Summary::of(&[
@@ -236,6 +267,10 @@ mod tests {
             shown.contains("Checked by Trice: done 2, not done 1, could not tell 0 (67% done)")
         );
         assert!(shown.contains("Request to done: median 5000 ms"));
+        assert!(
+            shown
+                .contains("Tokens per request: median 5000 read (50% from the cache), 100 written")
+        );
     }
 
     #[test]

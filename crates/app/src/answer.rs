@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Verdict, gate};
+use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Tokens, Verdict, gate};
 use trice_verbs::{Ask, Ran, Undo, Verbs};
 
 use crate::{Paths, settings};
@@ -185,6 +185,7 @@ impl Provider {
         let mut actions = Vec::new();
         let mut undo = Undo::default();
         let mut check = None;
+        let mut tokens = Tokens::default();
         let mut run = Run::default();
         let mut so_far = Progress {
             run: &mut run,
@@ -194,6 +195,7 @@ impl Provider {
             actions: &mut actions,
             undo: &mut undo,
             check: &mut check,
+            tokens: &mut tokens,
         };
         let text = self.converse(question, verbs, ask, &mut so_far, done);
         Reply {
@@ -201,6 +203,7 @@ impl Provider {
             actions,
             undo,
             check,
+            tokens,
             run,
         }
     }
@@ -217,6 +220,7 @@ impl Provider {
             actions,
             undo,
             check,
+            tokens,
         } = done;
         let agent = agent();
         // A window title is written by whatever the window shows, so it
@@ -259,6 +263,7 @@ impl Provider {
                 Err(Failure::Broken(why)) => return Err(why),
             };
             turns += 1;
+            *tokens += turn.tokens;
             if turn.calls.is_empty() {
                 // What clicks, typing and keys did only the apps show: Trice
                 // checks, and the model finishes what is missing (ADR 0019).
@@ -267,7 +272,7 @@ impl Provider {
                     && checks < CHECKS
                 {
                     checks += 1;
-                    *check = self.check_result(&agent, question, verbs, actions, so_far);
+                    *check = self.check_result(&agent, question, verbs, actions, so_far, tokens);
                     let missing = check
                         .as_ref()
                         .filter(|found| found.verdict == Verdict::NotDone && checks < CHECKS);
@@ -366,10 +371,11 @@ impl Provider {
         verbs: &Verbs,
         actions: &[Action],
         so_far: &mut Progress,
+        tokens: &mut Tokens,
     ) -> Option<Check> {
         let at = so_far.run.checking();
         so_far.show();
-        let found = self.inspect(agent, question, verbs, actions);
+        let found = self.inspect(agent, question, verbs, actions, tokens);
         so_far.run.checked(at, found.as_ref());
         so_far.show();
         found
@@ -381,6 +387,7 @@ impl Provider {
         question: &Question,
         verbs: &Verbs,
         actions: &[Action],
+        tokens: &mut Tokens,
     ) -> Option<Check> {
         let looking = verbs.finding_out();
         let tools = self.tools(&looking);
@@ -423,6 +430,7 @@ impl Provider {
             let turn = self
                 .turn(agent, CHECK, &messages, &tools, &mut quietly)
                 .ok()?;
+            *tokens += turn.tokens;
             if turn.calls.is_empty() {
                 return verdict(&turn.text);
             }
@@ -483,7 +491,13 @@ impl Provider {
                 (request, body, Box::<ClaudeTurn>::default())
             }
             Self::OpenAi { base, key, model } => {
-                let body = json!({"model": model, "stream": true, "messages": messages});
+                // The last event then says how many tokens the turn took.
+                let body = json!({
+                    "model": model,
+                    "stream": true,
+                    "stream_options": {"include_usage": true},
+                    "messages": messages,
+                });
                 let mut request = agent.post(format!("{base}/chat/completions"));
                 if let Some(key) = key {
                     request = request.header("authorization", format!("Bearer {key}"));
@@ -538,6 +552,8 @@ pub struct Reply {
     pub undo: Undo,
     /// What Trice found when it checked the result itself, where it did.
     pub check: Option<Check>,
+    /// What the model read and wrote for it, the check included.
+    pub tokens: Tokens,
     /// What the user saw of it.
     pub run: Run,
 }
@@ -547,6 +563,7 @@ struct Done<'a> {
     actions: &'a mut Vec<Action>,
     undo: &'a mut Undo,
     check: &'a mut Option<Check>,
+    tokens: &'a mut Tokens,
 }
 
 /// Whether `actions` did something only the apps can confirm.
@@ -868,6 +885,22 @@ struct Turn {
     /// The output limit ended the turn, so its calls may be incomplete.
     cut_off: bool,
     assistant: Value,
+    tokens: Tokens,
+}
+
+/// Takes the counts a Claude event carries: the input when the message
+/// starts, the output so far as it goes on.
+fn claude_usage(usage: &Value, tokens: &mut Tokens) {
+    let count = |key: &str| usage[key].as_u64();
+    if let Some(uncached) = count("input_tokens") {
+        let cached = count("cache_read_input_tokens").unwrap_or_default();
+        let written = count("cache_creation_input_tokens").unwrap_or_default();
+        tokens.input = uncached + cached + written;
+        tokens.cached = cached;
+    }
+    if let Some(output) = count("output_tokens") {
+        tokens.output = output;
+    }
 }
 
 /// Puts a turn together from its server-sent events.
@@ -884,6 +917,7 @@ struct ClaudeTurn {
     /// Each tool call's input JSON, as far as it has arrived.
     inputs: Vec<String>,
     cut_off: bool,
+    tokens: Tokens,
 }
 
 impl Collect for ClaudeTurn {
@@ -931,11 +965,15 @@ impl Collect for ClaudeTurn {
                     _ => {}
                 }
             }
-            Some("message_delta") => match event["delta"]["stop_reason"].as_str() {
-                Some("refusal") => return Err("the model declined to answer this".into()),
-                Some("max_tokens") => self.cut_off = true,
-                _ => {}
-            },
+            Some("message_start") => claude_usage(&event["message"]["usage"], &mut self.tokens),
+            Some("message_delta") => {
+                claude_usage(&event["usage"], &mut self.tokens);
+                match event["delta"]["stop_reason"].as_str() {
+                    Some("refusal") => return Err("the model declined to answer this".into()),
+                    Some("max_tokens") => self.cut_off = true,
+                    _ => {}
+                }
+            }
             Some("message_stop") => return Ok(Chunk::Done),
             Some("error") => return Err(error_message(&event)),
             _ => {}
@@ -948,6 +986,7 @@ impl Collect for ClaudeTurn {
             blocks,
             inputs,
             cut_off,
+            tokens,
         } = *self;
         // A fallback block ends a declined attempt: its thinking and its
         // calls are neither sent back nor run.
@@ -991,6 +1030,7 @@ impl Collect for ClaudeTurn {
             calls,
             cut_off,
             assistant: json!({"role": "assistant", "content": content}),
+            tokens,
         }
     }
 }
@@ -1001,6 +1041,7 @@ struct OpenAiTurn {
     text: String,
     calls: Vec<Call>,
     cut_off: bool,
+    tokens: Tokens,
 }
 
 impl Collect for OpenAiTurn {
@@ -1012,6 +1053,16 @@ impl Collect for OpenAiTurn {
             serde_json::from_str(data).map_err(|e| format!("unreadable event: {e}"))?;
         if event.get("error").is_some() {
             return Err(error_message(&event));
+        }
+        let usage = &event["usage"];
+        if let Some(input) = usage["prompt_tokens"].as_u64() {
+            self.tokens = Tokens {
+                input,
+                cached: usage["prompt_tokens_details"]["cached_tokens"]
+                    .as_u64()
+                    .unwrap_or_default(),
+                output: usage["completion_tokens"].as_u64().unwrap_or_default(),
+            };
         }
         let choice = &event["choices"][0];
         if choice["finish_reason"] == "length" {
@@ -1060,6 +1111,7 @@ impl Collect for OpenAiTurn {
             text,
             mut calls,
             cut_off,
+            tokens,
         } = *self;
         calls.retain(|call| !call.name.is_empty());
         for call in &mut calls {
@@ -1089,6 +1141,7 @@ impl Collect for OpenAiTurn {
             calls,
             cut_off,
             assistant,
+            tokens,
         }
     }
 }
@@ -1217,7 +1270,7 @@ mod tests {
         let (_, turn) = collect(
             Box::<ClaudeTurn>::default(),
             &[
-                r#"{"type":"message_start","message":{"id":"msg_1"}}"#,
+                r#"{"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":20,"cache_read_input_tokens":3000,"cache_creation_input_tokens":100,"output_tokens":1}}}"#,
                 r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
                 r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}"#,
                 r#"{"type":"content_block_stop","index":0}"#,
@@ -1228,11 +1281,19 @@ mod tests {
                 r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"mple.com\"}"}}"#,
                 r#"{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"toolu_2","name":"open-app","input":{}}}"#,
                 r#"{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"name\": \"Spo"}}"#,
-                r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#,
+                r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":85}}"#,
                 r#"{"type":"message_stop"}"#,
             ],
         );
         assert_eq!(turn.text, "Opening it.");
+        assert_eq!(
+            turn.tokens,
+            Tokens {
+                input: 3_120,
+                cached: 3_000,
+                output: 85
+            }
+        );
         assert_eq!(
             turn.calls,
             [
@@ -1736,8 +1797,12 @@ mod tests {
     fn what_only_the_app_shows_is_checked_without_the_models_words_and_finished() {
         let call = |id: &str, name: &str, input: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": name, "arguments": input}}]}, "finish_reason": "tool_calls"}]});
         let said = |text: &str| json!({"choices": [{"delta": {"content": text}}]});
+        let usage = |prompt: u64, cached: u64| json!({"choices": [], "usage": {"prompt_tokens": prompt, "completion_tokens": 40, "prompt_tokens_details": {"cached_tokens": cached}}});
         let replies = vec![
-            (200, stream(&[call("c1", "click", r#"{"control":1}"#)])),
+            (
+                200,
+                stream(&[call("c1", "click", r#"{"control":1}"#), usage(1_000, 0)]),
+            ),
             (200, stream(&[said("Made it bold.")])),
             // The check looks for itself, then finds something missing.
             (200, stream(&[call("k1", "look-at-app", "{}")])),
@@ -1749,7 +1814,10 @@ mod tests {
             (200, stream(&[said("Now the heading is bold.")])),
             (
                 200,
-                stream(&[said("**DONE**: Bold is on for the heading.")]),
+                stream(&[
+                    said("**DONE**: Bold is on for the heading."),
+                    usage(600, 500),
+                ]),
             ),
         ];
         let (provider, sent) = stand_in(replies);
@@ -1768,6 +1836,15 @@ mod tests {
             reply.actions.len(),
             2,
             "the check's looks are not the task's"
+        );
+        assert_eq!(
+            reply.tokens,
+            Tokens {
+                input: 1_600,
+                cached: 500,
+                output: 80
+            },
+            "the check costs too"
         );
         let steps: Vec<&Line> = reply
             .run
@@ -1802,6 +1879,7 @@ mod tests {
             .collect();
         assert!(tools.contains(&"look-at-app") && !tools.contains(&"click"));
         assert_eq!(check["messages"][0]["content"], CHECK);
+        assert_eq!(check["stream_options"]["include_usage"], true);
         let shown = check["messages"][1]["content"].as_str().unwrap();
         assert!(shown.contains("1. click {\"control\":1} -> Clicked button “Bold” in Editor."));
         assert!(

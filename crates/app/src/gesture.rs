@@ -20,8 +20,8 @@ use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use trice_core::Look;
 use trice_core::{
-    Action, Autonomy, Check, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, Verdict,
-    gate,
+    Action, Autonomy, Check, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, Tokens,
+    Verdict, gate,
 };
 use trice_desktop::{Focus, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
@@ -227,6 +227,7 @@ enum Event {
         text: String,
         actions: Vec<Action>,
         credit: Option<String>,
+        tokens: Tokens,
         run: Run,
     },
     AnswerFailed {
@@ -248,6 +249,8 @@ enum Event {
         ended: std::result::Result<String, String>,
         /// What Trice found when it checked the result itself.
         check: Option<Check>,
+        /// What the model read and wrote for it.
+        tokens: Tokens,
         /// What the user saw of it.
         run: Run,
     },
@@ -328,6 +331,8 @@ struct Panel {
     answer: Option<String>,
     /// What verbs looked up for the answer.
     actions: Vec<Action>,
+    /// What the model read and wrote for the answer.
+    tokens: Tokens,
     /// What the user has seen of the latest question so far.
     run: Run,
     /// What Trice asks consent for, if it does. Dropping it, as closing
@@ -382,6 +387,8 @@ struct Done {
     ended: std::result::Result<String, String>,
     /// What Trice found when it checked the result itself.
     check: Option<Check>,
+    /// What the model read and wrote for it.
+    tokens: Tokens,
     /// What the user saw of it.
     run: Run,
 }
@@ -441,8 +448,9 @@ impl Gesture {
                 text,
                 actions,
                 credit,
+                tokens,
                 run,
-            } => self.answered(generation, text, actions, credit.as_deref(), run),
+            } => self.answered(generation, text, actions, credit.as_deref(), tokens, run),
             Event::AnswerFailed { generation, why } => self.answer_failed(generation, why),
             Event::Acted {
                 generation,
@@ -453,6 +461,7 @@ impl Gesture {
                 undo,
                 ended,
                 check,
+                tokens,
                 run,
             } => {
                 let done = Done {
@@ -461,6 +470,7 @@ impl Gesture {
                     undo,
                     ended,
                     check,
+                    tokens,
                     run,
                 };
                 self.acted(generation, &timing, question, done);
@@ -668,6 +678,7 @@ impl Gesture {
             question: String::new(),
             answer: None,
             actions: Vec::new(),
+            tokens: Tokens::default(),
             run: Run::default(),
             consent: None,
         });
@@ -847,6 +858,7 @@ impl Gesture {
         };
         panel.answer = None;
         panel.actions.clear();
+        panel.tokens = Tokens::default();
         panel.run = Run::default();
         // A new question says no to what the last one asked consent for.
         panel.consent = None;
@@ -943,6 +955,7 @@ impl Gesture {
                         undo: reply.undo,
                         ended,
                         check: reply.check,
+                        tokens: reply.tokens,
                         run: reply.run,
                     },
                     Ok(text) => Event::Answered {
@@ -950,6 +963,7 @@ impl Gesture {
                         text,
                         credit: credit(verbs, &reply.actions),
                         actions: reply.actions,
+                        tokens: reply.tokens,
                         run: reply.run,
                     },
                     Err(why) => Event::AnswerFailed { generation, why },
@@ -1023,6 +1037,7 @@ impl Gesture {
                     undo,
                     ended: Ok(String::new()),
                     check: None,
+                    tokens: Tokens::default(),
                     run: Run::default(),
                 });
             })
@@ -1046,6 +1061,7 @@ impl Gesture {
             true,
         );
         episode.actions.clone_from(&panel.actions);
+        episode.tokens = panel.tokens;
         Some(episode)
     }
 
@@ -1077,6 +1093,7 @@ impl Gesture {
         text: String,
         actions: Vec<Action>,
         credit: Option<&str>,
+        tokens: Tokens,
         run: Run,
     ) {
         let Some(panel) = self.panel.as_mut().filter(|p| p.generation == generation) else {
@@ -1090,6 +1107,7 @@ impl Gesture {
         }
         panel.answer = Some(text);
         panel.actions = actions;
+        panel.tokens = tokens;
         panel.run = run;
         self.island.show(&View::Answer {
             lines: &panel.run.lines,
@@ -1124,6 +1142,7 @@ impl Gesture {
             undo,
             ended,
             check,
+            tokens,
             mut run,
         } = done;
         let failed: Vec<&str> = actions
@@ -1202,6 +1221,7 @@ impl Gesture {
         episode.actions = actions;
         episode.by_convention = by_convention;
         episode.check = check;
+        episode.tokens = tokens;
         let undoable = (!undo.is_empty()).then(|| Undoable {
             episode: episode.started_at_ms,
             said: undo.said(),
@@ -1240,6 +1260,7 @@ impl Gesture {
         };
         let mut episode = self.episode(&timing, panel.question, outcome, true);
         episode.actions = panel.actions;
+        episode.tokens = panel.tokens;
         self.log_episode(episode);
     }
 
@@ -1327,6 +1348,7 @@ impl Gesture {
             by_convention: false,
             reaction: None,
             check: None,
+            tokens: Tokens::default(),
         }
     }
 

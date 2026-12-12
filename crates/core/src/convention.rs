@@ -385,6 +385,7 @@ mod tests {
             by_convention: false,
             reaction: Some(reaction),
             check: None,
+            tokens: crate::Tokens::default(),
         }
     }
 

@@ -121,6 +121,7 @@ mod tests {
             by_convention: false,
             reaction: None,
             check: None,
+            tokens: crate::Tokens::default(),
         }
     }
 

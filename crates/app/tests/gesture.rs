@@ -397,6 +397,7 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
             by_convention: false,
             reaction: None,
             check: None,
+            tokens: trice_core::Tokens::default(),
         })
         .expect("the log takes an episode");
     }

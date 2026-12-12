@@ -60,6 +60,34 @@ pub enum Verdict {
     Unsure,
 }
 
+/// What the model read and wrote for an episode, in tokens, which is what
+/// it cost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tokens {
+    /// Tokens the model read, those from the service's cache included.
+    pub input: u64,
+    /// Of those, the ones read from the cache, which cost a fraction.
+    #[serde(default)]
+    pub cached: u64,
+    /// Tokens the model wrote, its thinking included.
+    pub output: u64,
+}
+
+impl Tokens {
+    /// Whether no model was asked, or the service did not say.
+    pub fn is_empty(&self) -> bool {
+        self.input == 0 && self.output == 0
+    }
+}
+
+impl std::ops::AddAssign for Tokens {
+    fn add_assign(&mut self, more: Self) {
+        self.input += more.input;
+        self.cached += more.cached;
+        self.output += more.output;
+    }
+}
+
 /// One gesture from key press to outcome, plus the user's reaction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Episode {
@@ -91,6 +119,9 @@ pub struct Episode {
     /// What Trice found when it checked the result itself, where it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
+    /// What the model read and wrote for the episode.
+    #[serde(default, skip_serializing_if = "Tokens::is_empty")]
+    pub tokens: Tokens,
 }
 
 impl Episode {
