@@ -54,6 +54,62 @@ fn cap(task: &Task) -> Duration {
     }
 }
 
+/// Where a run keeps what it saw, for the workflow to upload, if anywhere.
+fn evidence() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os("TRICE_BENCH_EVIDENCE")?);
+    fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// Keeps `text` as the evidence file `name` of a task.
+fn keep(name: &str, text: &str) {
+    if let Some(dir) = evidence() {
+        let _ = fs::write(dir.join(name), text);
+    }
+}
+
+/// What the desktop shows when a task hangs: a picture of the screen and
+/// the windows that have a title, to see which dialog nobody answered.
+fn snapshot(task: &Task) {
+    let Some(dir) = evidence() else {
+        return;
+    };
+    let shot = dir.join(format!("{}-hung.png", task.name));
+    let windows = dir.join(format!("{}-hung-windows.txt", task.name));
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
+         $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; \
+         $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; \
+         $g=[System.Drawing.Graphics]::FromImage($bmp); \
+         $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); \
+         $bmp.Save('{}'); \
+         Get-Process | Where-Object {{ $_.MainWindowTitle }} | \
+         Select-Object Name,Id,MainWindowTitle | Format-Table -AutoSize | \
+         Out-String -Width 300 | Set-Content -Path '{}'",
+        shot.display(),
+        windows.display()
+    );
+    let _ = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .output();
+}
+
+/// Keeps every episode Trice logged since `since_ms`, as lines of JSON.
+fn keep_episodes(task: &Task, since_ms: u64) {
+    let Some(log) = dirs::data_dir().map(|dir| dir.join("Trice").join("log.jsonl")) else {
+        return;
+    };
+    let Ok(episodes) = Log::read(&log) else {
+        return;
+    };
+    let lines: Vec<String> = episodes
+        .iter()
+        .filter(|e| e.started_at_ms >= since_ms)
+        .filter_map(|e| serde_json::to_string(e).ok())
+        .collect();
+    keep(&format!("{}-episodes.jsonl", task.name), &lines.join("\n"));
+}
+
 /// What a task expects to find afterwards.
 enum Expect {
     /// Notepad shows exactly this.
@@ -419,6 +475,9 @@ fn attempt(task: &Task, dir: &Path, dry: bool) -> Value {
         }
     };
     let seconds = started.elapsed().as_secs_f64();
+    if !dry {
+        keep_episodes(task, started_ms);
+    }
     let end = End {
         notepad: task.notepad.and_then(|_| notepad_text()),
         file: file.and_then(|file| fs::read_to_string(file).ok()),
@@ -428,8 +487,17 @@ fn attempt(task: &Task, dir: &Path, dry: bool) -> Value {
     let judged = match job.as_mut() {
         Some(job) => {
             job.settle();
-            let answer = match end.episode.as_ref().map(|e| &e.outcome) {
-                Some(Outcome::Answered(words)) => words.clone(),
+            // Trice prints its check after the model's last words, so the
+            // words are read from the episode, where it keeps them.
+            let answer = match end.episode.as_ref() {
+                Some(Episode {
+                    outcome: Outcome::Answered(words),
+                    ..
+                }) => words.clone(),
+                Some(Episode {
+                    answer: Some(words),
+                    ..
+                }) => words.clone(),
                 _ => final_words(&done.said),
             };
             let ctx = jobs::Ctx {
@@ -584,6 +652,7 @@ fn trice_do(task: &Task) -> Result<Done, String> {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() > deadline => {
+                snapshot(task);
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -595,6 +664,8 @@ fn trice_do(task: &Task) -> Result<Done, String> {
     let said = said.join().unwrap_or_default();
     let errors = errors.join().unwrap_or_default();
     let asked = said.matches("Type yes to go ahead").count();
+    keep(&format!("{}-trice-do.txt", task.name), &said);
+    keep(&format!("{}-trice-do-errors.txt", task.name), &errors);
     let unfinished = match status {
         None => Some(format!("it took longer than {} s", cap(task).as_secs())),
         Some(status) if status.success() => None,
