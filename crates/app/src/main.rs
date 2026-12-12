@@ -21,6 +21,7 @@ mod insert;
 mod island;
 mod learned;
 mod onboard;
+mod parts;
 mod reaction;
 mod reminders;
 mod request;

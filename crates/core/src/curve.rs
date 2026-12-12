@@ -80,7 +80,10 @@ fn family(episode: &Episode) -> Option<String> {
     if !episode.asked {
         return None;
     }
-    let verbs: Vec<&str> = episode.actions.iter().map(|a| a.verb.as_str()).collect();
+    let verbs: Vec<&str> = (episode.actions.iter())
+        .map(|a| a.verb.as_str())
+        .filter(|verb| !crate::part::is_marker(verb))
+        .collect();
     match (&episode.outcome, verbs.is_empty()) {
         (Outcome::Acted | Outcome::Failed(_), false) => Some(verbs.join(" > ")),
         (Outcome::Answered(_) | Outcome::Inserted(_), true) => Some("answer in words".into()),

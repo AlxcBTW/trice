@@ -18,10 +18,12 @@ use std::time::{Duration, Instant};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::Serialize;
 use serde_json::{Value, json};
+use trice_core::part::is_marker;
 use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Pace, Tokens, Verdict, gate};
 use trice_desktop::Selected;
 use trice_verbs::{Ask, Contract, Picture, Ran, Undo, Verbs};
 
+use crate::parts::{self, PartState, Parts};
 use crate::{Paths, settings};
 
 const CLAUDE_API: &str = "https://api.anthropic.com/v1";
@@ -106,6 +108,11 @@ The user holds a key and speaks, or types into a small panel at the top of the s
 what they say: on this computer, in any app, not only the one in front, and on the web.\n\
 - Before your first tool call, say in one short sentence what you are about to do, such as \
 \"Okay, I'll open Spotify and start your Focus playlist.\" Then do it without asking again.\n\
+- When the request holds several separate things to do, such as \"move my 3 pm, tell the team and \
+mute Slack until 4\", call parts first with each in the user's own words, naming in after the parts \
+whose result one needs, and call part with its number before the verbs of each part. Do the parts \
+in order; a part that fails or waits for the user's yes must not stop a part that does not need \
+it. In your last sentence say what came of each part. For one thing to do, never call parts.\n\
 - Do the whole task, however many steps it takes. Use tools rather than explaining how.\n\
 - When the user wants text where they are working (dictated words, a reply, a message, a \
 filled-in field), type it with the write tool, exactly as it should appear. When they only \
@@ -231,6 +238,10 @@ impl Provider {
             pace: &mut pace,
         };
         let text = self.converse(question, verbs, ask, &mut so_far, done);
+        // A request that was split says what did not finish, apart from
+        // what the model says of it.
+        let ended = run.parts.finish(&mut run.lines);
+        let text = text.map(|said| parts::outcome(&ended, &said));
         Reply {
             text,
             actions,
@@ -291,6 +302,9 @@ impl Provider {
             ],
         };
         let mut tools = verbs.map(|verbs| self.tools(verbs)).unwrap_or_default();
+        if verbs.is_some() {
+            tools.extend(parts::tools(matches!(self, Self::Claude { .. })));
+        }
         let mut turns = 0;
         let mut checks = 0;
         let mut course = Course::default();
@@ -799,6 +813,9 @@ fn verdict(text: &str) -> Option<Check> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Run {
     pub lines: Vec<Line>,
+    /// The parts of a request that holds several (ADR 0035).
+    #[serde(skip)]
+    pub parts: Parts,
 }
 
 /// One line of a run.
@@ -809,6 +826,8 @@ pub enum Line {
     Said { text: String },
     /// A verb: what it does while it runs, then what it did.
     Step { text: String, state: Step },
+    /// One part of a request that holds several, with how far it has come.
+    Part { text: String, state: PartState },
 }
 
 /// How far a step has come.
@@ -1052,6 +1071,8 @@ impl<'a> Streamed<'a> {
     /// Shows a verb as soon as it is named, and runs it once it is whole.
     fn arrive(&mut self, arrival: Arrival, so_far: &mut Progress) {
         match arrival {
+            // The calls that split a request are no step of the run.
+            Arrival::Named { name, .. } if is_marker(&name) => {}
             Arrival::Named { index, name } => {
                 let line = so_far.run.announce(&name);
                 so_far.show();
@@ -1061,6 +1082,22 @@ impl<'a> Streamed<'a> {
                     line,
                     used: false,
                 });
+            }
+            Arrival::Ready { call, .. } if is_marker(&call.name) => {
+                // Run in the order of the calls, so with the ones before it.
+                self.held = self.held || self.cautious;
+                if !self.held {
+                    let run = &mut *so_far.run;
+                    let action = run.parts.mark(&call.name, &call.input, &mut run.lines);
+                    so_far.show();
+                    self.done.push(Finished {
+                        call,
+                        action,
+                        changed: Undo::default(),
+                        pictures: Vec::new(),
+                        took: Duration::ZERO,
+                    });
+                }
             }
             Arrival::Ready { index, call } => {
                 let at = match self.steps.iter().position(|step| step.index == index) {
@@ -1109,7 +1146,17 @@ impl<'a> Streamed<'a> {
         so_far: &mut Progress,
     ) -> (Action, Undo, Vec<Picture>, Duration) {
         let began = Instant::now();
-        let (action, changed, pictures) = act(self.verbs, call, self.ask);
+        let (ask, declined) = parts::watching(self.ask);
+        let run = &mut *so_far.run;
+        let (action, changed, pictures) =
+            match run.parts.before(&call.name, &call.input, &mut run.lines) {
+                Some(left_out) => (left_out, Undo::default(), Vec::new()),
+                None => {
+                    let ran = act(self.verbs, call, &ask);
+                    run.parts.after(&ran.0, declined.said(), &mut run.lines);
+                    ran
+                }
+            };
         let took = began.elapsed();
         so_far.run.end(line, &action);
         so_far.show();
@@ -1132,6 +1179,17 @@ impl<'a> Streamed<'a> {
                 changed,
                 pictures,
                 took,
+            };
+        }
+        if is_marker(&call.name) {
+            let run = &mut *so_far.run;
+            let action = run.parts.mark(&call.name, &call.input, &mut run.lines);
+            so_far.show();
+            return Taken {
+                action,
+                changed: Undo::default(),
+                pictures: Vec::new(),
+                took: Duration::ZERO,
             };
         }
         let line = match self
@@ -2525,7 +2583,8 @@ mod tests {
         let first: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
         assert_eq!(
             first["tools"].as_array().unwrap().len(),
-            verbs.contracts().count()
+            // The verbs, and the two calls that split a request.
+            verbs.contracts().count() + 2
         );
         let second: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
         let messages = second["messages"].as_array().unwrap();
@@ -2533,6 +2592,84 @@ mod tests {
         assert_eq!(
             messages[3],
             json!({"role": "tool", "tool_call_id": "call_1", "content": "Opened example.com."})
+        );
+    }
+
+    #[test]
+    fn a_split_request_keeps_its_parts_apart_and_says_which_did_not_finish() {
+        let list = r#"{"parts":[{"words":"open example.com"},{"words":"open the odd one"},{"words":"open example.net after it","after":[2]},{"words":"open example.org"}]}"#;
+        let open = |url: &str| format!(r#"{{"url":"{url}"}}"#);
+        let calls = [
+            (trice_core::part::DECLARE, list.to_owned()),
+            (trice_core::part::BEGIN, r#"{"n":1}"#.into()),
+            ("open-link", open("https://example.com")),
+            (trice_core::part::BEGIN, r#"{"n":2}"#.into()),
+            ("open-link", open("ftp://odd.example")),
+            (trice_core::part::BEGIN, r#"{"n":3}"#.into()),
+            ("open-link", open("https://example.net")),
+            (trice_core::part::BEGIN, r#"{"n":4}"#.into()),
+            ("open-link", open("https://example.org")),
+        ];
+        let tool_calls: Vec<Value> = calls
+            .iter()
+            .enumerate()
+            .map(|(index, (name, input))| {
+                json!({"index": index, "id": format!("call_{index}"),
+                       "function": {"name": name, "arguments": input}})
+            })
+            .collect();
+        let turn = json!({"choices": [{"delta": {"tool_calls": tool_calls}, "finish_reason": "tool_calls"}]});
+        let said = json!({"choices": [{"delta": {"content": "Opened two of them."}}]});
+        let (provider, sent) = stand_in(vec![(200, stream(&[turn])), (200, stream(&[said]))]);
+        let verbs = verbs();
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
+        let states: Vec<_> = reply
+            .run
+            .lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Part { state, .. } => Some(*state),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            states,
+            [
+                PartState::Done,
+                PartState::Failed,
+                PartState::Failed,
+                PartState::Done
+            ]
+        );
+        let ran: Vec<_> = reply
+            .actions
+            .iter()
+            .filter(|action| !is_marker(&action.verb))
+            .map(|action| action.done)
+            .collect();
+        assert_eq!(ran, [true, false, false, true], "the third was never run");
+        assert!(
+            reply.actions[6]
+                .report
+                .starts_with("Not run: part 3 needs part 2")
+        );
+        let text = reply.text.unwrap();
+        assert!(text.starts_with("Opened two of them.\nNot finished: open the odd one ("));
+        assert!(
+            text.ends_with(
+                "open example.net after it (it needs \u{201c}open the odd one\u{201d})."
+            )
+        );
+        // No step of the run is one of the calls that split the request.
+        assert!(reply.run.lines.iter().all(|line| match line {
+            Line::Step { text, .. } => !text.starts_with("Part"),
+            _ => true,
+        }));
+        let _first = sent.recv().unwrap();
+        let second: Value = serde_json::from_str(&sent.recv().unwrap()).unwrap();
+        assert_eq!(
+            second["messages"].as_array().unwrap().len(),
+            2 + 1 + calls.len()
         );
     }
 

@@ -24,6 +24,10 @@ _Avoid_: transcript, trace, chat
 What the user wants from one gesture.
 _Avoid_: command, task, request
 
+**Part**:
+One of the separate things a single request asks for, such as "mute Slack until 4" in "move my 3 pm, tell the team and mute Slack until 4". The Island shows each with its own state. A part that needs another waits for it, and a part that fails or waits for the user's yes stops no part that does not need it. For learning, each part is a request of its own.
+_Avoid_: task, subtask, job
+
 **Episode**:
 One gesture from key press to outcome, together with the user's reaction to it.
 _Avoid_: interaction, turn, session

@@ -168,7 +168,7 @@ Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools 
 - [ ] Learns a job from watching you do it once
 - [ ] Browser sign-in for services that need it, such as Notion, Slack and Sentry
 - [ ] Services that run on your computer: local MCP servers, started and stopped by Trice
-- [ ] Several requests in one breath: "move my 3 pm, tell the team and mute Slack until 4"
+- [x] Several requests in one breath: "move my 3 pm, tell the team and mute Slack until 4"
 - [ ] Every job in [Hand over the whole job](#hand-over-the-whole-job) passing in the benchmark
 - [ ] One-line install for Mac and Windows
 - [ ] Public benchmark results for Trice with each major model

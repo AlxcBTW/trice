@@ -10,6 +10,7 @@ mod episode;
 mod ledger;
 mod log;
 mod look;
+pub mod part;
 mod path;
 mod reaction;
 mod summary;

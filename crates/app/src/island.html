@@ -102,8 +102,20 @@
   }
   .step svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
   .step.failed svg { color: var(--problem); }
-  .step .bars { width: 14px; height: 14px; gap: 2px; margin: 3px 0 0; justify-content: center; flex: none; }
-  .step .bars .bar, .run .next .bar { width: 2px; height: 12px; }
+  .step .bars, .part .bars { width: 14px; height: 14px; gap: 2px; margin: 3px 0 0; justify-content: center; flex: none; }
+  .step .bars .bar, .part .bars .bar, .run .next .bar { width: 2px; height: 12px; }
+  /* The parts of a request that holds several: a list above the steps, in the first ink, each with
+     how far it came. A part that has not begun is in the second ink; one that failed or waits for
+     the user says so in words, since colour alone is not enough. */
+  .part {
+    display: flex; align-items: flex-start; gap: 8px;
+    color: var(--ink); font-size: 13px; font-weight: 500; line-height: 20px; white-space: normal;
+  }
+  .part svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
+  .part.waiting { color: var(--ink-2); font-weight: 400; }
+  .part.failed svg, .part.needs-you svg { color: var(--problem); }
+  .part .state { margin-inline-start: 6px; color: var(--ink-2); font-weight: 400; }
+  .run .said + .part, .run .step + .part, .run .part + .step, .run .part + .said { margin-top: 4px; }
   .run .next { height: 14px; gap: 2px; margin: 4px 0 0; }
   /* What the latest action did, offered for undoing: past, so in the second ink. */
   .answer .done { margin: 0; color: var(--ink-2); }
@@ -491,6 +503,10 @@ const island = {
 };
 window.island = island;
 
+/** The mark of a part that is not running, and the words that say what holds a part up. */
+const PART_MARKS = { done: "inserted", waiting: "nothing" };
+const PART_STATES = { waiting: "Waiting", "needs-you": "Needs your yes", failed: "Failed" };
+
 /** What Trice says and does, in order: its words as text, each step as a row
  *  marked with how far it came. While Trice works between steps, a row of bars says so. */
 function run(lines, done) {
@@ -503,6 +519,18 @@ function run(lines, done) {
     if (line.kind === "said") {
       row.className = "said";
       row.textContent = text;
+    } else if (line.kind === "part") {
+      row.className = `part ${line.state}`;
+      const mark = line.state === "running" ? bars(3, true) : icon(PART_MARKS[line.state] ?? "failed");
+      const words = document.createElement("span");
+      words.append(text);
+      if (PART_STATES[line.state]) {
+        const state = document.createElement("span");
+        state.className = "state";
+        state.textContent = PART_STATES[line.state];
+        words.append(state);
+      }
+      row.append(mark, words);
     } else {
       row.className = `step ${line.state}`;
       const mark = line.state === "running" ? bars(3, true) : icon(line.state === "done" ? "inserted" : "failed");
@@ -511,7 +539,8 @@ function run(lines, done) {
     box.append(row);
   }
   const last = box.lastElementChild;
-  const between = !last || (last.classList.contains("step") && !last.classList.contains("running"));
+  const between =
+    !last || ((last.classList.contains("step") || last.classList.contains("part")) && !last.classList.contains("running"));
   if (!done && between) {
     const working = bars(5, true);
     working.classList.add("next");
