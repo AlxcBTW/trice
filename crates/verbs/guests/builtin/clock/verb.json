@@ -1,0 +1,14 @@
+{
+  "name": "clock",
+  "does": "Says what time and day it is now somewhere else, and how far ahead or behind the user's own clock that is. Use it when the user asks for the time or date in another city or country. The user's own time is already in the context.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "zone": { "type": "string", "description": "The IANA time zone of the place, such as Asia/Tokyo or America/New_York; for a city without its own zone, the zone it lies in" }
+    },
+    "required": ["zone"],
+    "additionalProperties": false
+  },
+  "class": "reversible",
+  "permissions": ["clock"]
+}

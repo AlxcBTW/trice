@@ -4,7 +4,7 @@
 
 Open-source personal AI for Mac and Windows. Hold a key, say what you want, and it happens in the app you're in.
 
-> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, opens websites, apps and your folders, sets the volume, switches to dark mode, drafts mail, keeps reminders, looks up the weather and exchange rates and, once you say yes, empties the trash. Trice is a working name.
+> Pre-alpha: Trice runs from source. It dictates, answers questions about the app you're in, opens websites, apps and your folders, sets the volume, switches to dark mode, drafts mail, keeps reminders, looks up the weather, exchange rates and the time elsewhere and, once you say yes, empties the trash. Trice is a working name.
 
 ## Principles
 
@@ -68,7 +68,7 @@ End to end, the 4.6 s recording was typed into a text field 231 ms after the key
 
 In the background, once the model has loaded (about 3 s after start), Trice uses no measurable CPU and its webview 0.4 % of one core. They hold about 840 MB of their own memory: 700 MB is the speech model, which stays loaded so the first word is never late, and 140 MB the webview. A dictation needs at most about 600 MB of working memory on top, however long it runs, and gives it back when it is done: speech over 30 s is recognised in pieces, so five minutes take 8 s. Learning conventions from 5 000 episodes takes 16 ms, and judging what the user did with inserted text in a 40 000-word document takes at most 71 ms, off the gesture's path.
 
-At start, Trice compiles its eleven verbs side by side in 0.17 s; compiled one after the other, six of them took 0.53 s. Running a verb, from its input to its report, takes about 40 µs, so what a verb costs an answer is the model's turn, not the verb.
+At start, Trice compiles its twelve verbs side by side in 0.17 s; compiled one after the other, six of them took 0.53 s. Running a verb, from its input to its report, takes about 40 µs, so what a verb costs an answer is the model's turn, not the verb.
 
 ## Develop
 

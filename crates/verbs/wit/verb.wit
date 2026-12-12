@@ -32,6 +32,10 @@ interface desktop {
     /// clock such as 2026-12-12T15:30, and returns when, in words.
     remind: func(at: string, text: string) -> result<string, string>;
 
+    /// What time it is now in `zone`, an IANA time zone such as
+    /// Asia/Tokyo, and how far that is from the user's clock, in words.
+    time-in: func(zone: string) -> result<string, string>;
+
     /// Forgets the waiting reminder whose text matches `about` best, and
     /// returns what it was and when.
     forget-reminder: func(about: string) -> result<string, string>;

@@ -284,6 +284,8 @@ pub enum Permission {
     Remind,
     /// Forget a reminder that waits.
     ForgetReminder,
+    /// Tell the time elsewhere.
+    Clock,
     /// Get a page from one of the hosts the contract names.
     Fetch,
     /// Empty the trash, with the user's consent.
@@ -303,6 +305,7 @@ impl Permission {
             Self::ComposeMail => "write mail",
             Self::Remind => "set reminders",
             Self::ForgetReminder => "forget reminders",
+            Self::Clock => "tell the time",
             Self::Fetch => "fetch from the web",
             Self::EmptyTrash => "empty the trash",
             Self::Volume => "change the volume",
@@ -331,7 +334,7 @@ impl Permission {
             | Self::EmptyTrash
             | Self::Volume
             | Self::Appearance => true,
-            Self::Fetch => false,
+            Self::Fetch | Self::Clock => false,
         }
     }
 }
@@ -637,6 +640,32 @@ fn when(at: Timestamp) -> String {
     }
 }
 
+/// The time `there`, in the zone named `zone`, against the time `here`:
+/// "In Tokyo it is 23:14 on Saturday, December 12, 8 hours ahead of you."
+fn time_in(zone: &str, there: &ZonedDateTime, here: &ZonedDateTime) -> String {
+    let place = zone.rsplit('/').next().unwrap_or(zone).replace('_', " ");
+    let lead = there.offset().seconds() - here.offset().seconds();
+    let (hours, minutes) = (lead.abs() / 3600, lead.abs() % 3600 / 60);
+    let apart = match (hours, minutes) {
+        (0, 0) => String::new(),
+        (1, 0) => "1 hour".to_owned(),
+        (hours, 0) => format!("{hours} hours"),
+        (0, minutes) => format!("{minutes} minutes"),
+        (1, minutes) => format!("1 hour {minutes} minutes"),
+        (hours, minutes) => format!("{hours} hours {minutes} minutes"),
+    };
+    let relation = match lead {
+        0 => "the same as your time".to_owned(),
+        1.. => format!("{apart} ahead of you"),
+        _ => format!("{apart} behind you"),
+    };
+    format!(
+        "In {place} it is {} on {}, {relation}.",
+        there.strftime("%H:%M"),
+        there.strftime("%A, %B %-d")
+    )
+}
+
 /// `text` on one line, without control characters and the space around it.
 fn one_line(text: &str) -> String {
     text.split(|c: char| c.is_control())
@@ -756,6 +785,19 @@ impl bindings::trice::verb::desktop::Host for Run {
         let at = ahead(&at)?;
         self.desktop.remind(at, &text)?;
         Ok(when(at))
+    }
+
+    fn time_in(&mut self, zone: String) -> Result<String, String> {
+        self.may(Permission::Clock)?;
+        let name = zone.trim();
+        let there = TimeZone::get(name)
+            .map_err(|_| format!("{name} is not a time zone; name one such as Asia/Tokyo."))?;
+        let now = Timestamp::now();
+        Ok(time_in(
+            name,
+            &now.to_zoned_datetime(there),
+            &now.to_zoned_datetime(TimeZone::system()),
+        ))
     }
 
     fn forget_reminder(&mut self, about: String) -> Result<String, String> {
@@ -979,6 +1021,7 @@ mod tests {
             names,
             [
                 "appearance",
+                "clock",
                 "compose-mail",
                 "empty-trash",
                 "exchange",
@@ -1019,6 +1062,45 @@ mod tests {
         "daily":{"time":["2026-12-12","2026-12-13"],"weather_code":[61,71],
             "temperature_2m_min":[1.6,-0.4],"temperature_2m_max":[6.2,2.0],
             "precipitation_probability_max":[60,null]}}"#;
+
+    #[test]
+    fn the_time_elsewhere_says_how_far_it_is_from_here() {
+        let at = |zone: &str| {
+            "2026-12-12T14:14:00Z"
+                .parse::<Timestamp>()
+                .unwrap()
+                .to_zoned_datetime(TimeZone::get(zone).unwrap())
+        };
+        let berlin = at("Europe/Berlin");
+        assert_eq!(
+            time_in("Asia/Tokyo", &at("Asia/Tokyo"), &berlin),
+            "In Tokyo it is 23:14 on Saturday, December 12, 8 hours ahead of you."
+        );
+        assert_eq!(
+            time_in("America/New_York", &at("America/New_York"), &berlin),
+            "In New York it is 09:14 on Saturday, December 12, 6 hours behind you."
+        );
+        assert_eq!(
+            time_in("Asia/Kolkata", &at("Asia/Kolkata"), &berlin),
+            "In Kolkata it is 19:44 on Saturday, December 12, 4 hours 30 minutes ahead of you."
+        );
+        assert_eq!(
+            time_in("Europe/Paris", &at("Europe/Paris"), &berlin),
+            "In Paris it is 15:14 on Saturday, December 12, the same as your time."
+        );
+
+        let (verbs, _) = builtin();
+        let said = verbs
+            .run("clock", r#"{"zone":"Pacific/Auckland"}"#)
+            .unwrap();
+        assert!(said.starts_with("In Auckland it is "), "{said}");
+        assert_eq!(
+            verbs
+                .run("clock", r#"{"zone":"Mars/Olympus"}"#)
+                .unwrap_err(),
+            "Mars/Olympus is not a time zone; name one such as Asia/Tokyo."
+        );
+    }
 
     #[test]
     fn only_the_users_own_folders_open() {
