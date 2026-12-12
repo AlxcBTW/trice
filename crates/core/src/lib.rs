@@ -25,7 +25,10 @@ pub use episode::{Check, Episode, Outcome, Pace, Reaction, Tokens, Verdict};
 pub use ledger::{Entry, Ledger, What, Why};
 pub use log::Log;
 pub use look::{Control, Found, Kind, Look, Operation, Reach, State, reach, shown};
-pub use path::{Evidence, LearnedPath, LearnedPaths, PROMOTE_AFTER, Plan, Rules, Status, excluded};
+pub use path::{
+    Evidence, Grown, LearnedPath, LearnedPaths, MOST_OFFERED, PROMOTE_AFTER, Plan, Rules, Status,
+    excluded,
+};
 pub use provenance::Provenance;
 pub use reaction::judge;
 pub use summary::Summary;

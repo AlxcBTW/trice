@@ -23,6 +23,10 @@ use crate::convention::ask_tokens;
 use crate::ledger::{Entry, What, Why};
 use crate::{Episode, Reaction, Verdict, fingerprint};
 
+mod grown;
+
+pub use grown::{Grown, MOST_OFFERED};
+
 /// A source episode must stand this long without an undo before the path
 /// starts to watch the model.
 const OBSERVE_MS: u64 = 24 * 60 * 60 * 1000;
@@ -236,6 +240,7 @@ impl LearnedPaths {
                     },
                 );
             }
+            let verb = path.verb();
             let newest = path.sources.iter().max().copied().unwrap_or_default();
             if state.status == Status::Candidate && now_ms >= newest + OBSERVE_MS {
                 record(&mut state, What::Shadowing);
@@ -249,14 +254,15 @@ impl LearnedPaths {
                 .and_then(|e| e.trail.build.clone());
             for e in episodes {
                 let at = e.started_at_ms;
-                if at <= state.learned_at
-                    || state.handled.contains(&at)
-                    || e.app != path.app
-                    || skip.contains(&at)
-                {
+                if at <= state.learned_at || state.handled.contains(&at) || skip.contains(&at) {
                     continue;
                 }
-                if let Some(now) = &e.trail.build {
+                // The model may call the path's verb in any app (ADR 0031).
+                let called = e.actions.iter().any(|a| a.verb == verb);
+                if e.app != path.app && !called {
+                    continue;
+                }
+                if let Some(now) = e.trail.build.as_ref().filter(|_| e.app == path.app) {
                     let moved = build.as_ref().is_some_and(|before| before != now);
                     if moved
                         && state.status != Status::Candidate
@@ -271,7 +277,7 @@ impl LearnedPaths {
                     }
                     build = Some(now.clone());
                 }
-                if e.trail.path == Some(id) {
+                if e.trail.path == Some(id) || called {
                     let done = e.verified();
                     record(&mut state, What::Used { episode: at, done });
                     if !done {
@@ -553,6 +559,9 @@ impl fmt::Display for LearnedPaths {
                 writeln!(f, "       step {}: {step}", i + 1)?;
             }
             writeln!(f, "       {}", path.standing())?;
+            if path.grows() {
+                writeln!(f, "       offered to the model as the verb {}", path.verb())?;
+            }
         }
         Ok(())
     }
