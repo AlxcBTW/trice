@@ -92,7 +92,12 @@ def run_task(env, agent, base_dir, domain, example_id, out_dir):
         save(os.path.join(out_dir, "trice-out.txt"), logs.get("out"))
         save(os.path.join(out_dir, "trice-err.txt"), logs.get("err"))
         save(os.path.join(out_dir, "trice-log.jsonl"), logs.get("trice_log"))
+        out_text = (logs.get("out") or "") + (logs.get("err") or "") + (logs.get("trice_log") or "")
         summary.update(
+            # Every consent prompt is answered yes from stdin; counted so a hidden one is seen.
+            consents_asked=(logs.get("out") or "").count("Type yes to go ahead"),
+            # Windows refusing to bring a window to the front: the harness case, not a Trice mistake.
+            activation_failure="could not be brought to the front" in out_text,
             final_action=final,
             reason=logs.get("reason"),
             trice_result=logs.get("result"),

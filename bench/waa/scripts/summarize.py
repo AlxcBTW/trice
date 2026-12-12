@@ -24,6 +24,8 @@ def category(s):
         return "over step limit", f"{s.get('steps')} steps"
     if s.get("score", 0) >= 1.0 - 1e-9:
         return "passed", s.get("reason") or ""
+    if s.get("activation_failure"):
+        return "failed: window activation refused", (s.get("reason") or "") + " (Windows refused to bring a window to the front)"
     r = (s.get("trice_result") or {})
     reason = s.get("reason") or ""
     if r.get("timed_out"):
@@ -64,6 +66,7 @@ def main():
                 "seconds": (s or {}).get("seconds"), "agent_seconds": (s or {}).get("agent_seconds"),
                 "steps": (s or {}).get("steps"), "tokens": tk,
                 "state_score_if_done": (s or {}).get("state_score_if_done"),
+                "consents_asked": (s or {}).get("consents_asked"), "activation_failure": (s or {}).get("activation_failure"),
             })
     n = len(rows)
     total = sum(r["score"] for r in rows)
