@@ -44,9 +44,6 @@ const ANSWER: [&str; 3] = ["I'll send ", "the weekly report ", "on Friday."];
 const ACT: &str = "Open my test page";
 const PAGE: &str = "/opened";
 
-/// What the user asks in the test of action conventions.
-const AGAIN: &str = "Open my page again";
-
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
 fn speech_lands_in_notepad_and_an_edit_comes_back() {
@@ -254,11 +251,13 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
     let (address, requests) = model_service(|_, _| vec![said_piece("The model was asked.")]);
     let root = address.trim_end_matches("/v1").to_owned();
     // It answered these words twice before, in two apps, by opening a page.
+    // The words are new in every run, as the page's address is.
     let input = json!({"url": format!("{root}{PAGE}")}).to_string();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
+    let again = format!("Open page {now}");
     let path = dirs::data_dir().unwrap().join("Trice").join("log.jsonl");
     let mut log = Log::open(&path).expect("the log opens");
     for (app, minutes_ago) in [("Code", 2), ("Chrome", 1)] {
@@ -268,7 +267,7 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
             latency_ms: 900,
             app: Some(app.into()),
             asked: true,
-            text: AGAIN.into(),
+            text: again.clone(),
             outcome: Outcome::Acted,
             actions: vec![Action {
                 verb: "open-link".into(),
@@ -296,7 +295,7 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
     })
     .unwrap_or_else(|| panic!("the panel never took the keyboard; now: {}", holder()));
     thread::sleep(Duration::from_millis(300));
-    let asked = AGAIN.to_lowercase();
+    let asked = again.to_lowercase();
     keys.text(&asked).unwrap();
     keys.key(Key::Return, Direction::Click).unwrap();
 

@@ -586,6 +586,9 @@ impl Gesture {
         let Some(panel) = self.panel.take() else {
             return;
         };
+        if let Some(episode) = self.read(&panel) {
+            self.log_episode(episode);
+        }
         self.rest();
         if let Some(focus) = &panel.focus {
             focus.restore();
@@ -672,6 +675,10 @@ impl Gesture {
     /// Asks the model on a thread of its own; the answer streams back as
     /// events.
     fn submit(&mut self, text: String) {
+        let read = self.panel.as_ref().and_then(|panel| self.read(panel));
+        if let Some(episode) = read {
+            self.log_episode(episode);
+        }
         let Some(panel) = &mut self.panel else {
             return;
         };
@@ -831,6 +838,26 @@ impl Gesture {
             .expect("the convention thread could not start");
     }
 
+    /// The episode of the panel's answer in words, which the user read and
+    /// is done with, not having inserted it; none if there is no answer.
+    fn read(&self, panel: &Panel) -> Option<Episode> {
+        let answer = panel.answer.clone()?;
+        let timing = Timing {
+            started_unix_ms: panel.started_unix_ms,
+            app: panel.focus.as_ref().map(|f| f.app().to_owned()),
+            held: Duration::ZERO,
+            released: panel.opened,
+        };
+        let mut episode = self.episode(
+            &timing,
+            panel.question.clone(),
+            Outcome::Answered(answer),
+            true,
+        );
+        episode.actions.clone_from(&panel.actions);
+        Some(episode)
+    }
+
     fn current(&mut self, generation: u64) -> Option<&mut Panel> {
         self.panel
             .as_mut()
@@ -915,9 +942,14 @@ impl Gesture {
                 .filter(|action| action.done)
                 .map(|action| action.report.as_str())
                 .collect();
-            let (mark, said) = match any_done {
-                true => (Mark::Inserted, reports.join(" ")),
-                false => (Mark::Failed, failed.join(" ")),
+            // A convention's actions stop at the first that fails, and no
+            // model explains it, so its report shows.
+            let all: Vec<&str> = actions.iter().map(|a| a.report.as_str()).collect();
+            let (mark, said) = match (any_done, failed.is_empty()) {
+                (true, true) => (Mark::Inserted, reports.join(" ")),
+                (true, false) if !by_convention => (Mark::Inserted, reports.join(" ")),
+                (true, false) => (Mark::Failed, all.join(" ")),
+                (false, _) => (Mark::Failed, failed.join(" ")),
             };
             self.island.show(&View::Outcome {
                 mark,
@@ -932,10 +964,6 @@ impl Gesture {
         episode.actions = actions;
         episode.by_convention = by_convention;
         self.log_episode(episode);
-        // What the model chose is evidence for an action convention.
-        if !by_convention {
-            self.relearn();
-        }
     }
 
     /// Sends the answer to the app the user came from.
@@ -1013,6 +1041,11 @@ impl Gesture {
         println!("{}", describe(&episode));
         if let Outcome::Inserted(landed) = &episode.outcome {
             self.reactions.inserted(episode.started_at_ms, landed);
+        }
+        // Every ask is evidence for or against an action convention, and
+        // moves the window its evidence comes from.
+        if episode.asked {
+            self.relearn();
         }
     }
 
@@ -1131,6 +1164,11 @@ fn describe(episode: &Episode) -> String {
                 reports.join(" ")
             )
         }
+        Outcome::Answered(answer) => format!(
+            "{timing}: {} \u{2192} answered: {}",
+            episode.text,
+            shorten(answer, LABEL)
+        ),
         Outcome::Empty => format!("{timing}: nothing recognised"),
         Outcome::Aborted => "too short, ignored".into(),
         Outcome::Failed(why) => format!("{timing}: failed, {why}"),

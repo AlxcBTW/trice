@@ -27,6 +27,9 @@ pub enum Outcome {
     /// Trice did what was asked with verbs; the episode's actions say
     /// which.
     Acted,
+    /// The model answered in words, and the user read the answer without
+    /// inserting it; the detail is the answer.
+    Answered(String),
     /// Nothing was recognised, so nothing happened.
     Empty,
     /// The key was let go too soon to be a gesture.

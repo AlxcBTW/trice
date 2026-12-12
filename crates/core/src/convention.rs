@@ -208,10 +208,10 @@ impl Conventions {
 /// Learns the action conventions that `recent` episodes support: asks
 /// with the same words, answered by the model with the same actions.
 fn acting<'a>(recent: impl Iterator<Item = &'a Episode>) -> Vec<ActionConvention> {
-    // What a convention answered is no evidence for one, or it would never
-    // expire.
+    // What a convention did is no evidence for one, or it would never
+    // expire; what it failed to do rules it out, so the model answers again.
     let mut asks: BTreeMap<String, Vec<&Episode>> = BTreeMap::new();
-    for e in recent.filter(|e| e.asked && !e.by_convention) {
+    for e in recent.filter(|e| e.asked && (!e.by_convention || done(e).is_none())) {
         let words = ask_words(&e.text);
         if !words.is_empty() {
             asks.entry(words).or_default().push(e);
@@ -276,13 +276,12 @@ fn done(episode: &Episode) -> Option<Vec<(&str, Value)>> {
 }
 
 /// The words of an ask as conventions compare them: lowercase, without
-/// the punctuation around them.
+/// the punctuation that ends a sentence or quotes a word. Signs such as
+/// the minus in "volume -10" are part of what was asked.
 fn ask_words(text: &str) -> String {
+    let around = |c: char| ".,;:!?¿¡…\"'“”‘’«»()[]".contains(c);
     text.split_whitespace()
-        .map(|w| {
-            w.trim_matches(|c: char| !c.is_alphanumeric())
-                .to_lowercase()
-        })
+        .map(|w| w.trim_matches(around).to_lowercase())
         .filter(|w| !w.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
@@ -526,6 +525,23 @@ mod tests {
     }
 
     #[test]
+    fn signs_are_part_of_an_ask() {
+        let lower = [("volume", r#"{"change":-10}"#)];
+        let episodes = [
+            acted("Code", "volume 10", &[("volume", r#"{"level":10}"#)], 2),
+            acted("Chrome", "Volume 10.", &[("volume", r#"{"level":10}"#)], 1),
+            acted("Code", "volume -10", &lower, 2),
+            acted("Chrome", "\u{201c}volume -10\u{201d}", &lower, 1),
+        ];
+        let conventions = Conventions::learn(&episodes, NOW);
+        assert_eq!(
+            runs(&conventions, "volume -10?"),
+            Some(vec![("volume".into(), lower[0].1.into())])
+        );
+        assert_eq!(runs(&conventions, "volume +10"), None);
+    }
+
+    #[test]
     fn an_ask_answered_in_one_app_only_may_have_read_the_app() {
         let episodes = [
             acted("Code", "next song", &NEXT, 2),
@@ -597,6 +613,38 @@ mod tests {
             ran.app = Some(format!("App {days_ago}"));
             episodes.push(ran);
         }
+        assert_eq!(runs(&Conventions::learn(&episodes, NOW), "next song"), None);
+    }
+
+    #[test]
+    fn a_convention_that_failed_gives_the_ask_back_to_the_model() {
+        let spotify = [("open-app", r#"{"name":"Spotify"}"#)];
+        let mut episodes = vec![
+            acted("Code", "open spotify", &spotify, 3),
+            acted("Chrome", "open spotify", &spotify, 2),
+        ];
+        let mut ran = acted("Mail", "Open Spotify", &spotify, 1);
+        ran.by_convention = true;
+        episodes.push(ran.clone());
+        assert!(runs(&Conventions::learn(&episodes, NOW), "open spotify").is_some());
+        ran.actions[0].done = false;
+        ran.outcome = Outcome::Failed("There is no app called Spotify.".into());
+        episodes.push(ran);
+        assert_eq!(
+            runs(&Conventions::learn(&episodes, NOW), "open spotify"),
+            None
+        );
+    }
+
+    #[test]
+    fn an_answer_in_words_rules_an_ask_out() {
+        let mut read = acted("Mail", "next song", &[], 1);
+        read.outcome = Outcome::Answered("Nothing is playing.".into());
+        let episodes = [
+            acted("Code", "next song", &NEXT, 3),
+            acted("Chrome", "next song", &NEXT, 2),
+            read,
+        ];
         assert_eq!(runs(&Conventions::learn(&episodes, NOW), "next song"), None);
     }
 

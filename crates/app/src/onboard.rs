@@ -211,6 +211,7 @@ fn first_words(outcome: &Outcome) -> String {
     match outcome {
         Outcome::Inserted(landed) => format!("✓ Typed \u{201c}{landed}\u{201d}"),
         Outcome::Acted => "✓ Done".into(),
+        Outcome::Answered(_) => "✓ Answered".into(),
         Outcome::Empty => "· Nothing recognised. Hold the key a moment longer and speak.".into(),
         Outcome::Aborted => "· That was a tap. Hold the key while you speak.".into(),
         Outcome::Failed(why) => format!("✗ That didn't work: {why}"),
