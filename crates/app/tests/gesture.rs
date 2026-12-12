@@ -897,8 +897,10 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     ));
     assert_ne!(recycle_bin(), 0, "the file never reached the Recycle Bin");
 
-    // The model asks to empty it three times; the user closes the panel,
-    // says no, then yes.
+    // The model asks to empty it three times, once in each gesture, and
+    // finishes its work first: Trice shows the plan at the end, and the
+    // user closes the panel, says no, then yes. The model is not asked
+    // again after the plan.
     fn empty(id: &str) -> Vec<Value> {
         vec![
             json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": "empty-trash", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]}),
@@ -906,8 +908,7 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     }
     let (address, requests) = model_service(|_, turn, _| match turn {
         0 | 2 | 4 => empty(&format!("call_{turn}")),
-        5.. => vec![said_piece("Emptied it.")],
-        _ => vec![said_piece("I left it as it is.")],
+        _ => vec![said_piece("It is ready once you say yes.")],
     });
     let (notepad, field) = notepad();
     let model = [
@@ -937,12 +938,15 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     let _first = requests
         .recv_timeout(Duration::from_secs(20))
         .expect("the model was asked");
-    let closed = requests
+    let waiting = requests
         .recv_timeout(Duration::from_secs(20))
-        .expect("closing the panel came back as a no");
-    assert!(
-        closed.contains("chose not to empty the Recycle Bin"),
-        "{closed}"
+        .expect("the model heard that the step waits for the plan");
+    assert!(waiting.contains("approval of the plan"), "{waiting}");
+    assert!(waiting.contains("Empty the Recycle Bin?"), "{waiting}");
+    assert_ne!(
+        recycle_bin(),
+        0,
+        "the step ran before the plan was approved"
     );
     assert_ne!(
         recycle_bin(),
@@ -974,13 +978,9 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     let _second = requests
         .recv_timeout(Duration::from_secs(20))
         .expect("the model was asked again");
-    let declined = requests
+    let _planned = requests
         .recv_timeout(Duration::from_secs(20))
-        .expect("the no came back");
-    assert!(
-        declined.contains("chose not to empty the Recycle Bin"),
-        "{declined}"
-    );
+        .expect("the model heard that the step waits");
     assert_ne!(recycle_bin(), 0, "a no emptied the Recycle Bin");
 
     // Asked again, the user moves to the button that empties it.
@@ -1002,11 +1002,14 @@ fn the_recycle_bin_is_emptied_only_once_the_user_says_yes() {
     let _third = requests
         .recv_timeout(Duration::from_secs(20))
         .expect("the model was asked a third time");
-    let emptied = requests
-        .recv_timeout(Duration::from_secs(20))
-        .expect("the yes came back");
-    assert!(emptied.contains("Emptied the Recycle Bin: "), "{emptied}");
-    assert_eq!(recycle_bin(), 0);
+    wait(Duration::from_secs(20), || {
+        (recycle_bin() == 0).then_some(())
+    })
+    .expect("the yes to the plan did not empty the Recycle Bin");
+    assert!(
+        requests.recv_timeout(Duration::from_secs(2)).is_ok(),
+        "the model finishes its words before the plan"
+    );
 
     let episode = last(|e| e.outcome == Outcome::Acted).expect("the action was logged");
     assert_eq!(episode.text, "Empty it after all");

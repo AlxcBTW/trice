@@ -120,6 +120,10 @@
     font: 13px/1.5 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace;
     white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto;
   }
+  /* A plan: the steps in the order they run, each with its own words; the gap between steps is wider than within one. */
+  .consent .steps { margin: 8px 0 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 12px; }
+  .consent .steps li::marker { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .consent .steps .exact { margin: 4px 0; }
   .choices { display: flex; gap: 12px; }
   .choices button { padding: 0 12px; }
   .choices[hidden] { display: none; }
@@ -374,20 +378,7 @@ const island = {
         const box = document.createElement("div");
         box.className = "consent";
         box.id = "consent-text";
-        const question = document.createElement("p");
-        question.className = "question";
-        question.textContent = state.question;
-        const consequence = document.createElement("p");
-        consequence.className = "consequence";
-        consequence.textContent = state.consequence;
-        box.append(question);
-        if (state.exact) {
-          const exact = document.createElement("pre");
-          exact.className = "exact";
-          exact.textContent = state.exact;
-          box.append(exact);
-        }
-        box.append(consequence);
+        box.append(...consentParts(state));
         this.setAnswer(box);
         $("consent").textContent = state.act;
         $("choices").dataset.id = state.id;
@@ -397,6 +388,40 @@ const island = {
         // the question never says yes.
         $("decline").focus();
         this.say([state.question, state.exact, state.consequence].filter(Boolean).join(" "));
+        send({ type: "asking", id: state.id });
+        return;
+      }
+      case "plan": {
+        this.panel();
+        this.meter = null;
+        $("ask-bars").hidden = true;
+        const box = document.createElement("div");
+        box.className = "consent";
+        box.id = "consent-text";
+        const [only] = state.steps;
+        if (state.steps.length === 1) {
+          box.append(...consentParts(only));
+        } else {
+          const lead = document.createElement("p");
+          lead.className = "question";
+          lead.textContent = `Run these ${state.steps.length} steps?`;
+          const list = document.createElement("ol");
+          list.className = "steps";
+          for (const step of state.steps) {
+            const item = document.createElement("li");
+            item.append(...consentParts(step));
+            list.append(item);
+          }
+          box.append(lead, list);
+        }
+        this.setAnswer(box);
+        $("consent").textContent = state.act;
+        $("choices").dataset.id = state.id;
+        $("choices").hidden = false;
+        $("escape").textContent = "cancel";
+        // As for one question: the least harmful choice has the keyboard.
+        $("decline").focus();
+        this.say(state.steps.map((step) => [step.question, step.exact, step.consequence].filter(Boolean).join(" ")).join(" "));
         send({ type: "asking", id: state.id });
         return;
       }
@@ -561,6 +586,25 @@ function undo() {
   send({ type: "undo" });
 }
 $("undo").addEventListener("click", undo);
+
+// What Trice says of one effect: the question, what runs exactly as it runs, what follows.
+function consentParts(step) {
+  const question = document.createElement("p");
+  question.className = "question";
+  question.textContent = step.question;
+  const parts = [question];
+  if (step.exact) {
+    const exact = document.createElement("pre");
+    exact.className = "exact";
+    exact.textContent = step.exact;
+    parts.push(exact);
+  }
+  const consequence = document.createElement("p");
+  consequence.className = "consequence";
+  consequence.textContent = step.consequence;
+  parts.push(consequence);
+  return parts;
+}
 
 function consent(given) {
   const choices = $("choices");
