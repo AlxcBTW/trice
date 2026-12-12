@@ -6,3 +6,8 @@ resolver = "3"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
+
+# Dependencies without debug info: their build takes a fraction of the
+# disk and links faster, and a backtrace still shows Trice's own lines.
+[profile.dev.package."*"]
+debug = false
