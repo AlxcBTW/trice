@@ -12,6 +12,7 @@ unsafe_code = "forbid"
 
 [dependencies]
 arboard = { version = "3", default-features = false }
+base64 = "0.23"
 dirs = "7"
 enigo = "0.6"
 global-hotkey = "0.11"

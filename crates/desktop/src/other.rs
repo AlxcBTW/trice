@@ -134,3 +134,15 @@ pub(crate) fn take_focus(_: &impl HasWindowHandle) -> bool {
 pub(crate) fn has_focus(_: &impl HasWindowHandle) -> bool {
     false
 }
+
+pub(crate) fn frame(_: &WindowTarget) -> Result<crate::picture::Frame, String> {
+    Err("Trice cannot see windows on this system yet.".into())
+}
+
+pub(crate) fn window_rect(_: &WindowTarget) -> Result<crate::picture::Rect, String> {
+    Err("Trice cannot see windows on this system yet.".into())
+}
+
+pub(crate) fn click_point(_: i32, _: i32) -> Result<(), String> {
+    Err("Trice cannot click at a point on this system yet.".into())
+}

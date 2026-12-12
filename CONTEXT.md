@@ -94,6 +94,10 @@ _Avoid_: script, terminal, shell (the shell is what runs it)
 What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name.
 _Avoid_: screenshot, snapshot, tree, DOM
 
+**Picture**:
+A picture of one app window at one moment, taken only when its look shows too little, scaled down for the model to read. The model points at a place in it, and Trice asks the user before it clicks there.
+_Avoid_: screenshot, snapshot, capture
+
 **Reach**:
 How far clicking a control or pressing keys in an app may go beyond the user, judged by Trice from the control's own name: it stays with the user, reaches other people, or changes something for good.
 _Avoid_: risk, impact, severity

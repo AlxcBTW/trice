@@ -23,7 +23,7 @@ use trice_core::{
     Action, Autonomy, Check, Conventions, Episode, Gate, Log, Origin, Outcome, Reaction, Tokens,
     Verdict, gate,
 };
-use trice_desktop::{Focus, Typed, Window};
+use trice_desktop::{Focus, Shot, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
@@ -1566,8 +1566,29 @@ pub(crate) struct Desktop {
     hands: Option<Hands>,
     /// The window Trice looked at last, whose numbers the model goes by.
     seen: Mutex<Option<Window>>,
+    /// The window Trice took a picture of last, with the picture, which
+    /// clicking at a point goes by.
+    sight: Mutex<Option<Sight>>,
     /// When Trice last clicked or pressed keys.
     acted: Mutex<Option<Instant>>,
+}
+
+/// A window and the picture Trice took of it.
+struct Sight {
+    window: Window,
+    shot: Shot,
+}
+
+impl Sight {
+    /// The picture, as verbs and the model have it.
+    fn picture(&self) -> trice_verbs::Picture {
+        trice_verbs::Picture {
+            app: self.shot.app.clone(),
+            png: self.shot.png.clone(),
+            width: self.shot.width,
+            height: self.shot.height,
+        }
+    }
 }
 
 /// Hands a chore to the event loop, which has the keyboard and knows the
@@ -1616,6 +1637,9 @@ const SETTLING: Duration = Duration::from_secs(3);
 /// What clicking and typing say before any look.
 const LOOK_FIRST: &str = "Look at the app first.";
 
+/// What click-at says before any picture.
+const SEE_FIRST: &str = "See the app first.";
+
 impl Desktop {
     /// The desktop, with `reminders` if Trice runs to deliver them, and
     /// `hands` if it runs to type and to know where the user was.
@@ -1624,6 +1648,7 @@ impl Desktop {
             reminders,
             hands,
             seen: Mutex::new(None),
+            sight: Mutex::new(None),
             acted: Mutex::new(None),
         }
     }
@@ -1663,6 +1688,13 @@ impl Desktop {
     /// The window Trice looked at last, locked for one use.
     fn seen(&self) -> std::sync::MutexGuard<'_, Option<Window>> {
         self.seen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The window Trice took a picture of last, locked for one use.
+    fn sight(&self) -> std::sync::MutexGuard<'_, Option<Sight>> {
+        self.sight
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -1750,6 +1782,36 @@ impl trice_verbs::Desktop for Desktop {
             let keys = Keys::Chord(keys.to_owned());
             self.chore(|reply| Chore::Keys { keys, reply })?
         })?;
+        self.acted();
+        Ok(())
+    }
+
+    fn see(&self, app: Option<&str>) -> std::result::Result<trice_verbs::Picture, String> {
+        let window = match app {
+            Some(app) => Window::of_app(app, OPENING)?,
+            // The window of the latest look, else the user's.
+            None => match self.seen().as_ref() {
+                Some(seen) => seen.again()?,
+                None => self.theirs()?,
+            },
+        };
+        let shot = window.see()?;
+        let sight = Sight { window, shot };
+        let picture = sight.picture();
+        *self.sight() = Some(sight);
+        Ok(picture)
+    }
+
+    fn latest_picture(&self) -> Option<trice_verbs::Picture> {
+        self.sight().as_ref().map(Sight::picture)
+    }
+
+    fn click_at(&self, x: u32, y: u32) -> std::result::Result<(), String> {
+        let sight = self.sight();
+        let sight = sight.as_ref().ok_or(SEE_FIRST)?;
+        sight
+            .window
+            .click_at(&sight.shot, x, y, || forward(&sight.window))?;
         self.acted();
         Ok(())
     }

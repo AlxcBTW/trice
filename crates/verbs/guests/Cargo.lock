@@ -33,6 +33,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "click-at"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "clock"
 version = "0.0.0"
 dependencies = [
@@ -255,6 +264,15 @@ dependencies = [
 
 [[package]]
 name = "run-command"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "see-app"
 version = "0.0.0"
 dependencies = [
  "serde",

@@ -50,7 +50,7 @@ thread_local! {
 
 /// A top-level window, kept as a number so a `Window` can cross threads.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WindowTarget(isize);
+pub(crate) struct WindowTarget(pub(super) isize);
 
 /// Whether the window is Chromium's, which describes its page only once
 /// UI Automation asks: Chrome, Edge, and apps built on Chromium such as
@@ -471,7 +471,7 @@ fn bring_to_front(window: HWND) -> bool {
 }
 
 /// A left click at `x`, `y` on the screen.
-fn mouse_click(x: i32, y: i32) -> Result<(), String> {
+pub(super) fn mouse_click(x: i32, y: i32) -> Result<(), String> {
     let button = |flags| INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -647,6 +647,19 @@ mod tests {
         let changed = read.type_into(number(Kind::CheckBox, Some("Keep")), "x");
         assert_eq!(changed, Err(CHANGED.to_owned()));
         assert!(read.type_into(99, "x").is_err());
+
+        // The window has a picture too, taken off the screen and never
+        // showing anything of the user's.
+        let shot = read.see().unwrap();
+        assert_eq!(&shot.png[..8], b"\x89PNG\r\n\x1a\n");
+        // About 300 by 200 pixels, more where the screen is scaled up.
+        assert!((200..=1568).contains(&shot.width), "{}", shot.width);
+        assert!((100..=1568).contains(&shot.height), "{}", shot.height);
+        // Clicking in it fails while nothing is in front, before any click.
+        let outside = read.click_at(&shot, shot.width, 0, || Ok(()));
+        assert!(outside.unwrap_err().contains("outside the picture"));
+        let refused = read.click_at(&shot, 1, 1, || Err("no front".into()));
+        assert_eq!(refused, Err("no front".to_owned()));
 
         // SAFETY: asks the window's own thread to close it.
         unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };

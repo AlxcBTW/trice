@@ -95,6 +95,16 @@ interface desktop {
     /// yes where they may reach beyond them, and says where.
     press: func(keys: string) -> result<string, string>;
 
+    /// Takes a picture of the front window of the app the user knows as
+    /// `app`, or of the app they were working in, and says what it is in
+    /// words. The picture itself goes to the model, not through here.
+    see: func(app: option<string>) -> result<string, string>;
+
+    /// Clicks the point (`x`, `y`) in the pixels of the latest picture, once
+    /// the user has said yes, and says where. `what` is the verb's word for
+    /// what is there.
+    click-at: func(x: u32, y: u32, what: string) -> result<string, string>;
+
     /// Runs `command` in the computer's own shell, once the user has said
     /// yes to it exactly as it is, and returns what it printed and how it
     /// ended.
