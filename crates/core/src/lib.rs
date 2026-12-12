@@ -14,6 +14,7 @@ mod path;
 mod reaction;
 mod summary;
 mod trail;
+mod watch;
 mod words;
 
 pub use action::{Action, ActionClass, Autonomy, Gate, Origin, gate};
@@ -28,3 +29,7 @@ pub use path::{Evidence, LearnedPath, LearnedPaths, PROMOTE_AFTER, Plan, Rules, 
 pub use reaction::judge;
 pub use summary::Summary;
 pub use trail::{Taint, Trail, fingerprint};
+pub use watch::{
+    Act, Anchor, Demonstration, Event as Watched, Mismatch, Missing, Planned, Refused, Slot, Step,
+    locate, rows,
+};

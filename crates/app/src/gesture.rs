@@ -37,6 +37,8 @@ use crate::routines::{Clock, Due as RoutineDue, Queue, Routines};
 use crate::{Paths, Result, download_model, load_model};
 use crate::{background, servers, settings};
 
+mod watched;
+
 /// The gesture key unless `TRICE_HOTKEY` names another, such as "ctrl+alt+space".
 const DEFAULT_HOTKEY: &str = "ctrl+shift+space";
 
@@ -198,6 +200,7 @@ pub fn run(paths: &Paths) -> Result {
         press: None,
         panel: None,
         replay,
+        watching: None,
     };
     if let Some(file) = &gesture.replay {
         println!("Replaying {} instead of the microphone.", file.display());
@@ -564,6 +567,8 @@ struct Gesture {
     press: Option<Press>,
     panel: Option<Panel>,
     replay: Option<PathBuf>,
+    /// The job the user is showing Trice, while they do (ADR 0034).
+    watching: Option<watched::Watching>,
 }
 
 impl Gesture {
@@ -693,6 +698,10 @@ impl Gesture {
         let audio = self.microphone.stop();
         let into_panel = self.panel.is_some();
 
+        // A tap while watching is the same key again: it stops.
+        if timing.held < MIN_HOLD && self.watching.is_some() {
+            return self.stop_watching(None);
+        }
         if timing.held < MIN_HOLD {
             return match into_panel {
                 true => self.close_panel(),
@@ -764,6 +773,9 @@ impl Gesture {
                 return self.conclude(&job.timing, ending, job.into_panel);
             }
         };
+        if self.watching.is_some() {
+            return self.heard_while_watching(&text);
+        }
         if job.into_panel && self.panel.is_none() {
             return;
         }
@@ -1020,6 +1032,9 @@ impl Gesture {
     /// The gesture is over: the Island shows the reminders that came due
     /// meanwhile, or hides.
     fn rest(&mut self) {
+        if self.watching.is_some() {
+            return self.island.show(&View::Watching);
+        }
         match self.due.is_empty() {
             true => self.island.hide(),
             false => self.remind(),
@@ -1334,6 +1349,9 @@ impl Gesture {
     /// Asks the model on a thread of its own; the answer streams back as
     /// events.
     fn submit(&mut self, text: String) {
+        if self.watched(&text) {
+            return;
+        }
         let read = self.panel.as_ref().and_then(|panel| self.read(panel));
         if let Some(episode) = read {
             self.log_episode(episode);

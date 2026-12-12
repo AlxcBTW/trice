@@ -59,10 +59,12 @@ use crate::{Focus, app_name_from_path};
 
 mod apps;
 mod sight;
+mod watch;
 pub(crate) use apps::{
     WindowTarget, bring_forward, describes_late, find_window, operate, read, window_at,
 };
 pub(crate) use sight::{click_point, frame, window_rect};
+pub(crate) use watch::{Watch, watch};
 
 /// A window handle kept as a number, so a `Focus` can cross threads. It is
 /// only ever handed back to the system, which checks it.
@@ -203,11 +205,16 @@ fn window_title(window: HWND) -> String {
 }
 
 fn process_path(window: HWND) -> Option<String> {
+    let mut pid = 0u32;
+    // SAFETY: any window value is checked by the system.
+    unsafe { GetWindowThreadProcessId(window, &mut pid) };
+    path_of_process(pid)
+}
+
+fn path_of_process(pid: u32) -> Option<String> {
     // SAFETY: the process handle is checked and closed; the buffer size is
     // passed in and the returned size bounds what is read.
     unsafe {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(window, &mut pid);
         if pid == 0 {
             return None;
         }

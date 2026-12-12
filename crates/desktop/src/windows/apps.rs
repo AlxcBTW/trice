@@ -304,7 +304,7 @@ unsafe fn describe(element: &IUIAutomationElement, depth: usize) -> Option<Found
 /// The kind of a UI Automation control type; `None` for scroll bars,
 /// their thumbs, separators and tooltips, which a look leaves out with
 /// everything in them.
-fn kind(control_type: UIA_CONTROLTYPE_ID) -> Option<Kind> {
+pub(super) fn kind(control_type: UIA_CONTROLTYPE_ID) -> Option<Kind> {
     Some(match control_type.0 {
         50000 | 50031 => Kind::Button,                // button, split button
         50004 => Kind::Field,                         // edit

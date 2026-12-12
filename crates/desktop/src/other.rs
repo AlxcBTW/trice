@@ -150,3 +150,12 @@ pub(crate) fn window_rect(_: &WindowTarget) -> Result<crate::picture::Rect, Stri
 pub(crate) fn click_point(_: i32, _: i32) -> Result<(), String> {
     Err("Trice cannot click at a point on this system yet.".into())
 }
+
+/// Nothing watches here yet.
+pub(crate) struct Watch;
+
+pub(crate) fn watch(
+    _: std::sync::Arc<std::sync::Mutex<Vec<trice_core::Watched>>>,
+) -> Result<Watch, String> {
+    Err("Watching works on Windows only for now.".into())
+}

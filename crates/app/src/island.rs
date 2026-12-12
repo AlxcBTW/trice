@@ -30,6 +30,8 @@ const TOP: f64 = 10.0;
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum View<'a> {
+    /// Trice is watching the user do a job once (ADR 0034).
+    Watching,
     /// The key is held: live loudness.
     Listening,
     /// Speech is being turned into text.

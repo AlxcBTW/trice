@@ -143,6 +143,14 @@ _Avoid_: shortcut, skill, memory, rule, habit, macro
 Several steps the model chose for requests of one shape, learned from its own checked runs and later run without it. Each step is a verb with an input made of constants and slots, which are words the user says. It starts as a candidate, watches the model in shadow, and runs on its own only after enough agreement. Nothing an app, a page or a file wrote is ever part of it.
 _Avoid_: skill, macro, script, workflow
 
+**Demonstration**:
+A job the user did once while Trice watched, kept as steps anchored to the controls they used, and slots for the values that change from row to row. Trice does it again for new values; the first time it shows the steps and asks. A password is never kept, and that step is left to the user.
+_Avoid_: recording, macro, skill, path (a Path is learned from the model's own runs)
+
+**Watching**:
+The time between the user's "Watch how I do this one" and the key tapped again or "done", in which Trice only listens to what the user does and says in their apps and acts on nothing. The Island says so the whole time.
+_Avoid_: recording session, capture, tracking
+
 **Taint**:
 The mark on an episode that read text from outside Trice, which could carry instructions that are not the user's. A tainted episode never teaches Trice anything.
 _Avoid_: risk flag, untrusted
