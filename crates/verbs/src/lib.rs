@@ -15,7 +15,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use serde::Deserialize;
-use trice_core::{ActionClass, Control, Kind, Look, Operation, Reach};
+use trice_core::{ActionClass, Autonomy, Control, Kind, Look, Operation, Reach};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
@@ -322,6 +322,17 @@ pub struct Consent {
     /// What will run, exactly as it runs, such as a command: shown as it
     /// is, so nothing in it can hide.
     pub exact: Option<String>,
+    /// A value in what will happen came from outside the user, such as a
+    /// page (ADR 0030), and the question says where from. Autopilot does
+    /// not answer such a question for an effect that reaches other people.
+    pub outside: bool,
+}
+
+impl Consent {
+    /// Whether the user has to answer it, at `autonomy` (ADR 0018, 0030).
+    pub fn asks(&self, autonomy: Autonomy) -> bool {
+        autonomy.asks(self.class) || (self.outside && self.class >= ActionClass::Shared)
+    }
 }
 
 /// What a command printed, and how it ended.
@@ -1215,6 +1226,7 @@ fn call_tool(
             act: format!("Call {}", cut(tool, ACT - 5)),
             class: contract.class,
             exact: Some(format!("{tool} on {label} ({})\n{sent}", server.host())),
+            outside: false,
         };
         if !ask(&consent) {
             return Err(format!(
@@ -1486,6 +1498,7 @@ impl Run {
             act: act.into(),
             class: reach.class(),
             exact: None,
+            outside: false,
         };
         if (self.ask)(&consent) {
             Ok(())
@@ -1678,6 +1691,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             act: format!("Click {}", cut(&what, ACT)),
             class: Reach::Unknown.class(),
             exact: None,
+            outside: false,
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -1734,6 +1748,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             act: "Run command".into(),
             class: ActionClass::Irreversible,
             exact: Some(command.to_owned()),
+            outside: false,
         };
         if !(self.ask)(&consent) {
             return Err("The user chose not to run the command, so Trice ran nothing.".into());
@@ -1852,6 +1867,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             act: format!("Empty {name}"),
             class: ActionClass::Irreversible,
             exact: None,
+            outside: false,
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -3274,6 +3290,7 @@ mod tests {
                 act: "Click Send".into(),
                 class: ActionClass::Shared,
                 exact: None,
+                outside: false,
             }
         );
         assert_eq!(
@@ -3370,6 +3387,7 @@ mod tests {
                 act: "Click the Play button".into(),
                 class: ActionClass::Irreversible,
                 exact: None,
+                outside: false,
             }
         );
         for autonomy in trice_core::Autonomy::ALL.map(|(_, autonomy)| autonomy) {
@@ -3649,6 +3667,7 @@ mod tests {
                 act: "Empty Recycle Bin".into(),
                 class: ActionClass::Irreversible,
                 exact: None,
+                outside: false,
             }
         );
         assert_eq!(

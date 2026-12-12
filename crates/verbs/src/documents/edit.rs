@@ -538,6 +538,7 @@ pub(crate) fn run(
                     act: "Replace file".into(),
                     class: ActionClass::Irreversible,
                     exact: None,
+                    outside: false,
                 };
                 if !ask(&consent) {
                     return Err(format!(

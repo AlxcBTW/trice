@@ -154,6 +154,10 @@ _Avoid_: skill, macro, script, workflow
 The mark on an episode that read text from outside Trice, which could carry instructions that are not the user's. A tainted episode never teaches Trice anything.
 _Avoid_: risk flag, untrusted
 
+**Provenance**:
+Where a value that an effect uses came from, when it came from outside the user: the page, mail, file, window or server whose text held it, matched exactly and named in the question for consent. Such a value is never answered for by autopilot.
+_Avoid_: origin (an Origin is how an intent reached a verb), source, lineage
+
 **Ledger**:
 The append-only record of what Trice learned, promoted, used, demoted and forgot, with the episodes each came from. The user can read it and forget from it.
 _Avoid_: history, audit trail

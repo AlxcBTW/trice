@@ -1108,7 +1108,7 @@ impl Gesture {
         // The user may be away: a question waits for them, and no answer
         // in time is no (ADR 0022).
         let ask: Ask = Arc::new(move |consent: &Consent| {
-            if !autonomy.asks(consent.class) {
+            if !consent.asks(autonomy) {
                 return true;
             }
             let (reply, answer) = mpsc::channel();
@@ -1374,7 +1374,7 @@ impl Gesture {
         let autonomy = self.autonomy();
         let forward = self.proxy.clone();
         let ask: Ask = Arc::new(move |consent: &Consent| {
-            if !autonomy.asks(consent.class) {
+            if !consent.asks(autonomy) {
                 return true;
             }
             let (reply, answer) = mpsc::channel();
