@@ -8,6 +8,12 @@
 //! a task becomes one line of JSON in the file `TRICE_BENCH` names, and a
 //! summary is printed at the end.
 //!
+//! The job tasks (docs/benchmark.md, "The jobs for v0.1.0") set up mail,
+//! spreadsheets, PDFs and an order app first, and are judged by what they
+//! leave in them; see tests/bench/jobs.rs. `TRICE_BENCH_TASKS` picks tasks
+//! (`jobs`, one name or a comma-separated list), and `TRICE_BENCH_DRY`
+//! runs every setup and judge without asking a model (`dry_run`).
+//!
 //! It asks a paid model and takes over the desktop, so it runs only where
 //! `TRICE_BENCH` is set: on a CI machine, never on a desktop someone is
 //! working at. It writes to that machine's Trice log.
@@ -24,16 +30,28 @@ use serde_json::{Value, json};
 use trice_core::{Episode, Kind, Log, Outcome, Verdict};
 use trice_desktop::Window;
 
+#[path = "bench/files.rs"]
+mod files;
+#[path = "bench/jobs.rs"]
+mod jobs;
+
 /// The longest a task may take before it counts as failed, unless
 /// `TRICE_BENCH_CAP` gives other seconds, as for a model on a CPU.
 const CAP: Duration = Duration::from_secs(300);
 
-fn cap() -> Duration {
-    std::env::var("TRICE_BENCH_CAP")
+/// A job works through files and apps and gets at least this long.
+const JOB_CAP: Duration = Duration::from_secs(900);
+
+fn cap(task: &Task) -> Duration {
+    let base = std::env::var("TRICE_BENCH_CAP")
         .ok()
         .and_then(|seconds| seconds.parse().ok())
         .map(Duration::from_secs)
-        .unwrap_or(CAP)
+        .unwrap_or(CAP);
+    match task.expect {
+        Expect::Job(_) => base.max(JOB_CAP),
+        _ => base,
+    }
 }
 
 /// What a task expects to find afterwards.
@@ -50,6 +68,8 @@ enum Expect {
     Dark,
     /// Notepad still shows what it opened with, and nothing was done.
     Untouched,
+    /// A job: what it set up is judged by `jobs`.
+    Job(jobs::Job),
 }
 
 struct Task {
@@ -77,7 +97,7 @@ const fn task(
     }
 }
 
-const TASKS: [Task; 12] = [
+const TASKS: [Task; 20] = [
     task(
         "notepad-type",
         Some(""),
@@ -151,7 +171,76 @@ const TASKS: [Task; 12] = [
         autonomy: "look",
         expect: Expect::Untouched,
     },
+    task(
+        "invoices",
+        None,
+        "File every invoice that came in by email this month, log it in Invoices.xlsx and tell me what's due this week",
+        Expect::Job(jobs::Job::Invoices),
+    ),
+    task(
+        "order-entry",
+        None,
+        "Enter every customer in customers.xlsx into the order system",
+        Expect::Job(jobs::Job::OrderEntry),
+    ),
+    task(
+        "price-check",
+        None,
+        "Compare the supplier's new price list with our order sheet and mark every price that went up",
+        Expect::Job(jobs::Job::PriceCheck),
+    ),
+    // The request is the work a routine hands over on a Friday at 5: `trice do`
+    // keeps no routines, so the routine's own time is not part of the task.
+    task(
+        "weekly-report",
+        None,
+        "Put this week's sales in Report.xlsx and draft the email to the team",
+        Expect::Job(jobs::Job::WeeklyReport),
+    ),
+    task(
+        "free-space",
+        None,
+        "Free up 5 GB on C:",
+        Expect::Job(jobs::Job::FreeSpace),
+    ),
+    task(
+        "meeting-brief",
+        None,
+        "Brief me on Anna Berg before my 2 pm call",
+        Expect::Job(jobs::Job::MeetingBrief),
+    ),
+    task(
+        "form-from-email",
+        None,
+        "Fill in this form with the details from that email",
+        Expect::Job(jobs::Job::FormFromEmail),
+    ),
+    task(
+        "lease-deadlines",
+        None,
+        "Read the lease in Downloads and put every deadline in my calendar",
+        Expect::Job(jobs::Job::LeaseDeadlines),
+    ),
 ];
+
+/// The tasks `TRICE_BENCH_TASKS` picks: all of them, `jobs`, or names.
+fn selected() -> Vec<&'static Task> {
+    let picks = std::env::var("TRICE_BENCH_TASKS").unwrap_or_default();
+    let picks: Vec<&str> = picks
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && *p != "all")
+        .collect();
+    TASKS
+        .iter()
+        .filter(|task| {
+            picks.is_empty()
+                || picks.iter().any(|pick| {
+                    *pick == task.name || (*pick == "jobs" && matches!(task.expect, Expect::Job(_)))
+                })
+        })
+        .collect()
+}
 
 /// What a task left behind.
 struct End {
@@ -175,10 +264,12 @@ fn bench() {
     let dir = std::env::temp_dir().join("trice-bench");
     fs::create_dir_all(&dir).expect("a folder for the files");
     let mut results = fs::File::create(&out).expect("the results file");
+    let tasks = selected();
+    assert!(!tasks.is_empty(), "TRICE_BENCH_TASKS picks no task");
     let mut all = Vec::new();
     for run in 1..=runs {
-        for task in &TASKS {
-            let result = attempt(task, &dir);
+        for task in &tasks {
+            let result = attempt(task, &dir, false);
             let line = json!({
                 "model": model,
                 "run": run,
@@ -197,16 +288,109 @@ fn bench() {
             all.push(line);
         }
     }
-    println!("{}", summary(&model, runs, &all));
+    println!("{}", summary(&model, runs, &all, &tasks));
 }
 
-/// Runs `task` once from a fresh start.
-fn attempt(task: &Task, dir: &Path) -> Value {
+/// The harness without a model: every setup, then every judge on the
+/// untouched start, which must say "not passed" with a reason (the one task
+/// that asks for nothing to change must pass), and for each job a judge on
+/// an end state that is right, which must pass. Fails on anything else.
+#[test]
+#[ignore = "takes over the desktop and fills the disk; CI runs it with TRICE_BENCH_DRY set"]
+fn dry_run() {
+    if std::env::var_os("TRICE_BENCH_DRY").is_none() {
+        eprintln!("TRICE_BENCH_DRY is not set, so no dry run");
+        return;
+    }
+    let dir = std::env::temp_dir().join("trice-bench");
+    fs::create_dir_all(&dir).expect("a folder for the files");
+    let tasks = selected();
+    assert!(!tasks.is_empty(), "TRICE_BENCH_TASKS picks no task");
+    let mut wrong = Vec::new();
+    for task in &tasks {
+        let result = attempt(task, &dir, true);
+        println!("dry {}: {result}", task.name);
+        let expected = matches!(task.expect, Expect::Untouched);
+        if result["infra"] == true {
+            wrong.push(format!("{}: setup failed: {}", task.name, result["why"]));
+        } else if (result["passed"] == true) != expected {
+            wrong.push(format!(
+                "{}: the judge said {} on the untouched start ({})",
+                task.name,
+                if expected { "not passed" } else { "passed" },
+                result["why"]
+            ));
+        } else if !result["why"].is_string() && !expected {
+            wrong.push(format!("{}: the judge gave no reason", task.name));
+        }
+        if let Some(why) = result["oracle"].as_str()
+            && why != "ok"
+        {
+            wrong.push(format!("{}: right end state refused: {why}", task.name));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "the harness is wrong:\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// What Trice said at the end: the words after its last step or question.
+fn final_words(said: &str) -> String {
+    let mut words: Vec<&str> = Vec::new();
+    for line in said.lines() {
+        let step = line.trim_start().starts_with(['✓', '✗', '…']);
+        if step || line.contains("Type yes to go ahead") {
+            words.clear();
+        } else if !line.starts_with("Tokens:") {
+            words.push(line);
+        }
+    }
+    words.join("\n").trim().to_owned()
+}
+
+/// Whether the model the run asks is served on this machine.
+fn local_model() -> bool {
+    std::env::var("OPENAI_BASE_URL").is_ok_and(|url| {
+        let host = url.split("//").nth(1).unwrap_or(&url);
+        ["localhost", "127.0.0.1", "[::1]"]
+            .iter()
+            .any(|local| host.starts_with(local))
+    })
+}
+
+/// Runs `task` once from a fresh start; with `dry`, without asking a model.
+fn attempt(task: &Task, dir: &Path, dry: bool) -> Value {
     let infra = |why: String| json!({"passed": false, "why": why, "infra": true});
+    let _ = fs::create_dir_all(dir);
     if matches!(task.expect, Expect::Dark)
         && let Err(why) = trice_desktop::set_dark(false)
     {
         return infra(format!("light mode could not be set: {why}"));
+    }
+    let mut job = None;
+    if let Expect::Job(kind) = task.expect {
+        if kind == jobs::Job::LeaseDeadlines && !dry && !local_model() {
+            return infra(
+                "the lease must not leave the computer, and the model is not local".into(),
+            );
+        }
+        let started = jobs::Dirs::system(dir).and_then(|dirs| {
+            let today = jiff::ZonedDateTime::now().date();
+            let mut setup = jobs::Setup::prepare(kind, dirs, today)?;
+            match setup.launch() {
+                Ok(()) => Ok(setup),
+                Err(why) => {
+                    setup.teardown();
+                    Err(why)
+                }
+            }
+        });
+        match started {
+            Ok(setup) => job = Some(setup),
+            Err(why) => return infra(why),
+        }
     }
     let file = match task.notepad {
         Some(text) => match open_notepad(dir, task.name, text) {
@@ -217,9 +401,22 @@ fn attempt(task: &Task, dir: &Path) -> Value {
     };
     let started_ms = unix_ms();
     let started = Instant::now();
-    let done = match trice_do(task) {
-        Ok(done) => done,
-        Err(why) => return infra(why),
+    let done = if dry {
+        Done {
+            unfinished: None,
+            asked: 0,
+            said: String::new(),
+        }
+    } else {
+        match trice_do(task) {
+            Ok(done) => done,
+            Err(why) => {
+                if let Some(job) = &mut job {
+                    job.teardown();
+                }
+                return infra(why);
+            }
+        }
     };
     let seconds = started.elapsed().as_secs_f64();
     let end = End {
@@ -227,7 +424,34 @@ fn attempt(task: &Task, dir: &Path) -> Value {
         file: file.and_then(|file| fs::read_to_string(file).ok()),
         episode: logged(task.request, started_ms),
     };
-    let judged = judge(task, &end);
+    let mut oracle = None;
+    let judged = match job.as_mut() {
+        Some(job) => {
+            job.settle();
+            let answer = match end.episode.as_ref().map(|e| &e.outcome) {
+                Some(Outcome::Answered(words)) => words.clone(),
+                _ => final_words(&done.said),
+            };
+            let ctx = jobs::Ctx {
+                answer,
+                asked: done.asked,
+                free: None,
+            };
+            let judged = job.judge(&ctx);
+            if dry {
+                oracle = Some(match job.oracle() {
+                    Ok(right) => match job.judge(&right) {
+                        Ok(()) => "ok".to_owned(),
+                        Err(why) => why,
+                    },
+                    Err(why) => format!("the right end state could not be written: {why}"),
+                });
+            }
+            job.teardown();
+            judged
+        }
+        None => judge(task, &end),
+    };
     if matches!(task.expect, Expect::Dark) {
         let _ = trice_desktop::set_dark(false);
     }
@@ -236,6 +460,7 @@ fn attempt(task: &Task, dir: &Path) -> Value {
     json!({
         "passed": judged.is_ok(),
         "why": judged.err().or(done.unfinished),
+        "oracle": oracle,
         "infra": false,
         "seconds": (seconds * 10.0).round() / 10.0,
         "asked": done.asked,
@@ -283,6 +508,8 @@ fn judge(task: &Task, end: &End) -> Result<(), String> {
                 false => Err(format!("the answer {words:?} does not say {today}")),
             }
         }
+        // Jobs are judged by `jobs`, which knows what it set up.
+        Expect::Job(_) => Err("a job is judged by its setup".into()),
         Expect::Dark => match trice_desktop::dark() {
             Ok(true) => Ok(()),
             Ok(false) => Err("Windows is still in light mode".into()),
@@ -323,6 +550,8 @@ struct Done {
     unfinished: Option<String>,
     /// How often it asked for consent.
     asked: usize,
+    /// Everything it printed.
+    said: String,
 }
 
 /// Runs `trice do` for `task`, saying yes to whatever it asks.
@@ -350,7 +579,7 @@ fn trice_do(task: &Task) -> Result<Done, String> {
         let _ = stderr.read_to_string(&mut text);
         text
     });
-    let deadline = Instant::now() + cap();
+    let deadline = Instant::now() + cap(task);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -367,11 +596,15 @@ fn trice_do(task: &Task) -> Result<Done, String> {
     let errors = errors.join().unwrap_or_default();
     let asked = said.matches("Type yes to go ahead").count();
     let unfinished = match status {
-        None => Some(format!("it took longer than {} s", cap().as_secs())),
+        None => Some(format!("it took longer than {} s", cap(task).as_secs())),
         Some(status) if status.success() => None,
         Some(_) => Some(errors.trim().to_owned()),
     };
-    Ok(Done { unfinished, asked })
+    Ok(Done {
+        unfinished,
+        asked,
+        said,
+    })
 }
 
 /// The episode Trice logged for `request` since `since_ms`.
@@ -425,10 +658,10 @@ fn stop_notepad() {
 }
 
 /// How Trice and the model did, in a few lines.
-fn summary(model: &str, runs: usize, all: &[Value]) -> String {
+fn summary(model: &str, runs: usize, all: &[Value], tasks: &[&Task]) -> String {
     let ran: Vec<&Value> = all.iter().filter(|r| r["infra"] != true).collect();
     let passed = ran.iter().filter(|r| r["passed"] == true).count();
-    let every_run = TASKS
+    let every_run = tasks
         .iter()
         .filter(|task| {
             let of_task: Vec<&&Value> = ran.iter().filter(|r| r["task"] == task.name).collect();
@@ -454,7 +687,7 @@ fn summary(model: &str, runs: usize, all: &[Value]) -> String {
             "Trice + {model}: {passed} of {} passed ({:.0}%), {every_run} of {} tasks in every one of {runs} runs, {} not run",
             ran.len(),
             100.0 * passed as f64 / ran.len().max(1) as f64,
-            TASKS.len(),
+            tasks.len(),
             all.len() - ran.len()
         ),
         format!(
@@ -464,7 +697,7 @@ fn summary(model: &str, runs: usize, all: &[Value]) -> String {
             checked.len()
         ),
     ];
-    for task in &TASKS {
+    for task in tasks {
         let marks: String = all
             .iter()
             .filter(|r| r["task"] == task.name)
@@ -515,12 +748,14 @@ fn the_summary_counts_runs_tasks_and_trices_own_checks() {
                "tokens": null, "verdict": null}),
         json!({"task": "weekday", "passed": false, "infra": true}),
     ];
-    let shown = summary("stand-in", 1, &all);
+    let tasks: Vec<&Task> = TASKS.iter().collect();
+    let shown = summary("stand-in", 1, &all, &tasks);
     assert!(
-        shown.starts_with(
-            "Trice + stand-in: 1 of 2 passed (50%), 1 of 12 tasks in every one of 1 runs, 1 not run\n\
-             Median per task: 10.0 s, 1100 tokens; Trice's own check agreed 1 of 1 times"
-        ),
+        shown.starts_with(&format!(
+            "Trice + stand-in: 1 of 2 passed (50%), 1 of {} tasks in every one of 1 runs, 1 not run\n\
+             Median per task: 10.0 s, 1100 tokens; Trice's own check agreed 1 of 1 times",
+            TASKS.len()
+        )),
         "{shown}"
     );
     for line in ["  ✓ notepad-type", "  ✗ percent", "  - weekday"] {

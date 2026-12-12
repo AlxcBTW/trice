@@ -2,14 +2,20 @@ name: bench
 
 # Trice with a real model on the in-house tasks (docs/benchmark.md). It
 # asks a paid model, so it runs only when started by hand, with the key for
-# that model stored as a repository secret.
+# that model stored as a repository secret. With dry ticked it asks no model
+# and needs no key: it runs every task's setup and judge against the
+# untouched start, and each job's judge against a right end state as well.
 on:
   workflow_dispatch:
     inputs:
       model:
-        description: The model to ask, such as claude-opus-5-5
+        description: The model to ask, such as claude-opus-5-5 (not asked in a dry run)
         required: true
         default: claude-opus-5-5
+      tasks:
+        description: 'Which tasks: "all", "jobs" (the eight jobs that run here), or task names separated by commas, such as invoices,price-check'
+        required: false
+        default: all
       runs:
         description: How often each task runs
         required: true
@@ -22,6 +28,10 @@ on:
         description: Serve the model on the runner with Ollama, which costs nothing and is slow
         type: boolean
         default: false
+      dry:
+        description: Run every setup and judge without asking a model; each judge must say not passed on the untouched start
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +39,7 @@ permissions:
 jobs:
   bench:
     runs-on: windows-latest
-    timeout-minutes: 300
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -38,8 +48,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: bench
+      # The jobs read and write mail and the calendar in Thunderbird.
+      - name: Install Thunderbird
+        shell: pwsh
+        run: choco install thunderbird -y --no-progress
       - name: Serve the model with Ollama
-        if: inputs.local
+        if: inputs.local && !inputs.dry
         shell: pwsh
         env:
           OLLAMA_CONTEXT_LENGTH: "16384"
@@ -52,25 +66,35 @@ jobs:
             try { Invoke-WebRequest http://localhost:11434 -UseBasicParsing | Out-Null; break } catch { Start-Sleep -Seconds 1 }
           }
           & $ollama pull ${{ inputs.model }}
+      - name: Run every setup and judge without a model
+        if: inputs.dry
+        env:
+          TRICE_BENCH_DRY: "1"
+          TRICE_BENCH_TASKS: ${{ inputs.tasks }}
+        run: cargo test --release --locked -p trice --test bench -- --ignored --exact dry_run --nocapture
+      # Each task gets 5 minutes, or 15 for a model on the CPU; a job gets at
+      # least 15 minutes either way.
       - name: Run the tasks
+        if: ${{ !inputs.dry }}
         env:
           TRICE_BENCH: ${{ github.workspace }}\bench.jsonl
           TRICE_BENCH_RUNS: ${{ inputs.runs }}
+          TRICE_BENCH_TASKS: ${{ inputs.tasks }}
           TRICE_MODEL: ${{ inputs.model }}
           ANTHROPIC_API_KEY: ${{ startsWith(inputs.model, 'claude') && secrets.ANTHROPIC_API_KEY || '' }}
           OPENAI_API_KEY: ${{ !startsWith(inputs.model, 'claude') && secrets.OPENAI_API_KEY || '' }}
           OPENAI_BASE_URL: ${{ inputs.local && 'http://localhost:11434/v1' || inputs.base_url }}
           TRICE_BENCH_CAP: ${{ inputs.local && '900' || '300' }}
-        run: cargo test --release --locked -p trice --test bench -- --ignored --nocapture
+        run: cargo test --release --locked -p trice --test bench -- --ignored --exact bench --nocapture
       # Artifact names may not hold the colons and slashes model names do.
       - id: name
-        if: always()
+        if: ${{ always() && !inputs.dry }}
         shell: bash
         env:
           MODEL: ${{ inputs.model }}
         run: echo "artifact=bench-${MODEL//[:\/\\\"<>|*?]/-}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ always() && !inputs.dry }}
         with:
           name: ${{ steps.name.outputs.artifact }}
           path: bench.jsonl

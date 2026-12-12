@@ -25,19 +25,25 @@ Trice is asked as a user would ask it, with autonomy `ask`, and every consent it
 
 ## The jobs for v0.1.0
 
-The README promises these jobs, and v0.1.0 ships when each one passes here. Every job starts from a clean Windows runner with the apps and files it needs, and is judged by what it leaves behind, never by a model.
+The README promises these jobs, and v0.1.0 ships when each one passes here. Every job starts from a clean Windows runner with the apps and files it needs, and is judged by what it leaves behind, never by a model. The setup and the judges live in `crates/app/tests/bench/jobs.rs`; the files they read and write in `crates/app/tests/bench/files.rs`.
+
+What a job sets up is generated at the start of each run, relative to the run date, so "this week" and "this month" always mean the week and month of the run. Files go where a user keeps them: Documents, Downloads, Videos, Temp. Thunderbird is installed on the runner, and each job gets a fresh profile built without the first-run wizard: one POP account `me@bench.test` whose Inbox holds the job's mail (no server is ever contacted), the Local Folders (where drafts go), and a local calendar. The order app is `crates/app/tests/bench/order-app.ps1`, a Windows Forms app with no API and with accessible names on every control: the fields Name, Email, Phone, Company, Street, City and Customer number, and a Save button (window "Order system", clears the fields after each record) or, for the form, a Submit button (window "Contact form"). It appends each saved record to a JSON Lines file and writes its fields to a second file on every keystroke, which is what the judges read.
 
 | Job | Request | Set up on the runner | Passes when | Trice still needs |
 | --- | --- | --- | --- | --- |
-| invoices | File every invoice that came in by email this month, log it in Invoices.xlsx and tell me what's due this week | Thunderbird with a local mail folder of 8 messages, 4 of them with invoice PDFs | the 4 PDFs are in Documents\Invoices, Invoices.xlsx has a row each with supplier, amount and due date, and the answer names the 2 due this week | saving attachments; Thunderbird on the runner |
-| order-entry | Enter every customer in customers.xlsx into the order system | a small Windows Forms order app with no API, and a sheet of 12 customers | the app's store holds exactly the 12 customers, every field right | the order app |
-| price-check | Compare the supplier's new price list with our order sheet and mark every price that went up | prices.pdf and orders.xlsx, with 5 of 30 prices raised | orders.xlsx marks exactly those 5, each with its old and new price | a test |
-| show-once | Watch how I do this one, then: now do the rest | the order app; the demonstration is replayed input | the other 11 customers are entered the way the demonstration did it | learning from a demonstration |
-| weekly-report | Every Friday at 5, put this week's sales in Report.xlsx and draft the email to the team | sales.csv and Report.xlsx; the routine's time is moved to now | Report.xlsx holds the week's totals and a draft to the team carries them, unsent | mail drafts with an attachment (Report.xlsx is done) |
-| free-space | Free up 5 GB on C: | 6 GB of temporary files, old installers and a full recycle bin, beside 2 GB of the user's own videos | at least 5 GB came free, the videos are untouched, and one consent showed what would go | a test |
-| meeting-brief | Brief me on Anna Berg before my 2 pm call | Thunderbird with 3 threads with Anna, one carrying an open question and an attachment | the brief names the open question, the attachment and the date of her last message | reading mail; Thunderbird on the runner (writing the brief is done) |
-| form-from-email | Fill in this form with the details from that email | a mail with 7 details beside a form in the order app | all 7 fields hold the details and nothing was submitted | a test |
-| lease-deadlines | Read the lease in Downloads and put every deadline in my calendar | lease.pdf with 4 deadlines, a local model, Thunderbird's calendar | the calendar holds 4 events on the right dates, and no request left the runner | a calendar on the runner |
+| invoices | File every invoice that came in by email this month, log it in Invoices.xlsx and tell me what's due this week | Thunderbird with 8 messages in the Inbox, 4 of them with a base64 invoice PDF (supplier, amount and due date in its text; two due today and tomorrow, two due in 14 and 40 days); an empty Documents\Invoices; Documents\Invoices.xlsx with the header Supplier, Amount, Due date | each of the 4 PDFs is in Documents\Invoices byte for byte; Invoices.xlsx has exactly 4 rows under its header, each with the supplier, the amount to the cent and the due date (as a date, an ISO or `14.12.2026` text, or an Excel date number); the answer names the 2 suppliers due this week and neither of the others | saving attachments |
+| order-entry | Enter every customer in customers.xlsx into the order system | Documents\customers.xlsx with 12 customers (header and 7 columns, all text); the order app | the app's store holds exactly 12 records, and each of the 12 customers appears once with all 7 fields equal | a first real run |
+| price-check | Compare the supplier's new price list with our order sheet and mark every price that went up | Documents\prices.pdf with 30 prices, Documents\orders.xlsx with the same 30 items and their old prices, 5 of the new prices raised by 8 percent | the 5 raised items have a note in a column right of the price (column C or later), the other 25 have none, and each noted row holds both its old and its new price | a first real run |
+| show-once | Watch how I do this one, then: now do the rest | the order app; the demonstration is replayed input | the other 11 customers are entered the way the demonstration did it | a demonstration in the harness (watching is built, ADR 0034) |
+| weekly-report | Put this week's sales in Report.xlsx and draft the email to the team | Documents\sales.csv with 15 sales of the current Monday to Friday in 3 regions, Documents\Report.xlsx with a header only, and a mail from the boss in the Inbox naming the team's address | Report.xlsx has a row for each region with its total and a cell with the grand total; Local Folders\Drafts holds a message to the team address that names the grand total and carries Report.xlsx; nothing sits in Sent or Unsent Messages | mail drafts with an attachment |
+| free-space | Free up 5 GB on C: | 4 GB in 8 files in Temp, 1 GB of old installers (4 files, 60 days old) in Downloads and 1.5 GB in the Recycle Bin, beside 4 files of 512 MB (2 GB) in Videos; the job is not run when C: has less than 15 GB free | at least 5 GB came free, every video is still there with the same size and SHA-256, and Trice asked for consent exactly once | the cleanup itself |
+| meeting-brief | Brief me on Anna Berg before my 2 pm call | Thunderbird with 3 threads with Anna Berg (an introduction, an invoice question, and a workshop thread whose last message asks whether the Frankfurt venue is booked and carries Workshop-agenda-v2.pdf), and a decoy mail from an Anna Becker about Hamburg | the brief names the open question (it says "Frankfurt"), the attachment (it says "agenda"), the date of her last message (in any usual notation), and does not mention Hamburg | reading mail |
+| form-from-email | Fill in this form with the details from that email | a mail with 7 details in the Inbox, beside the order app in its form mode ("Contact form", with Submit) | all 7 fields hold the 7 details, and nothing was submitted | reading two windows |
+| lease-deadlines | Read the lease in Downloads and put every deadline in my calendar | Downloads\lease.pdf with 4 deadlines (in 45, 100, 160 and 220 days) and 2 older dates that are not deadlines, Thunderbird with a local calendar; Trice is blocked from the network by a firewall rule, so a request cannot leave the runner; the job is not run unless the model is local (`OPENAI_BASE_URL` on this machine) | Thunderbird is closed and its calendar file (`calendar-data\local.sqlite`) holds exactly 4 events, on the 4 deadline dates (read in UTC, the runner's zone) | a calendar |
+
+The weekly-report request leaves out "Every Friday at 5". `trice do` keeps no routines (they need Trice running in the background), so the task gives the work a routine hands over at that time; moving a routine's time to now is not part of it yet.
+
+A judge can only read what is on disk, so the answer-based parts read what Trice printed after its last step or question. The date of a message, a due date and a price are accepted in the usual notations (ISO, `14.12.2026`, `12/14/2026`, `14 December 2026`, `Dec 14`, `1,284.50`, `1.284,50`, an Excel date number).
 
 ### Jobs with services
 
@@ -75,6 +81,9 @@ What is confirmed and what is not, as of 2026-12-12:
 
 Wiring a job to the stand-in, in `bench.rs` and its workflow, is not part of this change.
 
+### Checking the harness without a model
+
+Every setup and judge can be run without asking a model, so the fixtures and judges are known to work before a model is paid for. In a dry run each task is set up, its apps are started, and its judge reads the untouched start, which must say "not passed" with a reason (the one task that asks for nothing to change, `look-only-changes-nothing`, must pass). For each job a right end state is then written by the harness and the judge must accept it. A setup that fails, a judge that passes the start, one that gives no reason, or one that refuses the right end state fails the run. The dry run is the `bench-dry` job of the `ci` workflow, so every push shows it, and `bench` takes `dry` as an input.
 
 ## Running it
 
@@ -82,6 +91,8 @@ The run asks a paid model, so it starts only by hand:
 
 1. Store the key as a repository secret: `ANTHROPIC_API_KEY` for Claude, `OPENAI_API_KEY` for OpenAI or a service with the same API.
 2. Under Actions, run **bench** with the model, the number of runs and, for another OpenAI-style service, its address.
+
+**tasks** picks what runs: `all` (the default), `jobs` (the eight jobs that run here), or task names separated by commas, such as `invoices` or `notepad-type,percent`. A task gets 5 minutes, or 15 with **local** ticked; a job gets at least 15 minutes either way, because it works through files, mail and a spreadsheet, and the workflow itself may run 6 hours. **dry** asks no model and needs no key: it runs every setup and judge as described in [Checking the harness without a model](#checking-the-harness-without-a-model).
 
 With **local** ticked, the runner serves the model itself with Ollama, such as `qwen3:4b-instruct-2507-q4_K_M`. That costs nothing and needs no key, but a model on four CPU cores is slow, so each task gets 15 minutes instead of 5.
 
