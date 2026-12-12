@@ -1002,6 +1002,10 @@ struct Streamed<'a> {
     cautious: bool,
     /// A call had to wait, so the ones after it wait too.
     held: bool,
+    /// The first verb that operates an app and failed in this message. The
+    /// ones after it do not run: the model wrote them for a window in which
+    /// it had worked (ADR 0032).
+    broken: Option<String>,
     /// The steps on the run for verbs that are named.
     steps: Vec<Opening>,
     /// What the verbs that started early came to.
@@ -1043,6 +1047,7 @@ impl<'a> Streamed<'a> {
             ask,
             cautious,
             held: false,
+            broken: None,
             steps: Vec::new(),
             done: Vec::new(),
             took: Duration::ZERO,
@@ -1101,15 +1106,38 @@ impl<'a> Streamed<'a> {
         }
     }
 
-    /// Runs `call` on its step `line`.
+    /// Runs `call` on its step `line`; a verb that operates an app does not
+    /// run after another has failed in the same message.
     fn run(
-        &self,
+        &mut self,
         call: &Call,
         line: usize,
         so_far: &mut Progress,
     ) -> (Action, Undo, Vec<Picture>, Duration) {
         let began = Instant::now();
-        let (action, changed, pictures) = act(self.verbs, call, self.ask);
+        let operates = self
+            .verbs
+            .contract(&call.name)
+            .is_some_and(|contract| !contract.confirms_itself());
+        let (action, changed, pictures) = match &self.broken {
+            Some(first) if operates => (
+                Action {
+                    verb: call.name.clone(),
+                    input: call.input.clone(),
+                    report: format!(
+                        "Not run: {first} failed just before it, in the same message. \
+                         Look at the app as it is now, then go on."
+                    ),
+                    done: false,
+                },
+                Undo::default(),
+                Vec::new(),
+            ),
+            _ => act(self.verbs, call, self.ask),
+        };
+        if operates && !action.done && self.broken.is_none() {
+            self.broken = Some(call.name.clone());
+        }
         let took = began.elapsed();
         so_far.run.end(line, &action);
         so_far.show();
@@ -2625,6 +2653,36 @@ mod tests {
         let third = requests[2]["messages"].as_array().unwrap();
         assert_eq!(third[..second.len()], *second);
         assert_eq!(third.len(), second.len() + 3);
+    }
+
+    #[test]
+    fn steps_of_one_message_that_operate_an_app_stop_after_the_first_that_fails() {
+        let three = json!({"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "id": "a", "function": {"name": "click", "arguments": "{\"control\":99}"}},
+            {"index": 1, "id": "b", "function": {"name": "look-at-app", "arguments": "{}"}},
+            {"index": 2, "id": "c", "function": {"name": "click", "arguments": "{\"control\":1}"}},
+        ]}, "finish_reason": "tool_calls"}]});
+        let said = json!({"choices": [{"delta": {"content": "Stopped."}}]});
+        let (provider, _sent) = stand_in(vec![(200, stream(&[three])), (200, stream(&[said]))]);
+        let verbs = verbs();
+        let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
+        assert_eq!(reply.actions.len(), 3);
+        let done: Vec<bool> = reply.actions.iter().map(|a| a.done).collect();
+        // The look still runs, since it only finds something out; the click
+        // after the failed one does not.
+        assert_eq!(done, [false, true, false]);
+        assert!(
+            reply.actions[0]
+                .report
+                .starts_with("There is no control [99]")
+        );
+        assert!(
+            reply.actions[2]
+                .report
+                .starts_with("Not run: click failed just before it"),
+            "{}",
+            reply.actions[2].report
+        );
     }
 
     #[test]

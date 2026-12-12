@@ -1,0 +1,29 @@
+{
+  "name": "do-steps",
+  "does": "Does several steps in one app at once and reports once: click, type-into and press-keys steps, in the order given, up to 12. Use it when the next steps are clear from the latest look-at-app, such as filling in five fields and then pressing Save, instead of calling click or type-into one by one. Every step goes by the numbers of the same look, even after an earlier step changed the window. Before each step Trice checks that its control is still there with the same kind and name; the first step that fails stops the batch, the steps after it do not run, and the report says how far it got, and what the steps before it changed. Otherwise it reports what all the steps changed in the window, with the numbers as of now, so no look is needed after it. Trice asks the user first at each step that may send, share, buy or delete something, and never types passwords.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "steps": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "properties": {
+            "do": { "type": "string", "enum": ["click", "type-into", "press-keys"] },
+            "control": { "type": "integer", "minimum": 1, "description": "The control's number in the latest look; for click and type-into" },
+            "text": { "type": "string", "description": "The text the field should hold; for type-into" },
+            "keys": { "type": "string", "description": "The key or shortcut, such as enter or ctrl+n; for press-keys" }
+          },
+          "required": ["do"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["steps"],
+    "additionalProperties": false
+  },
+  "class": "irreversible",
+  "permissions": ["click", "type", "keys"]
+}

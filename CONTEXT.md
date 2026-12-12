@@ -113,6 +113,15 @@ _Avoid_: screenshot, snapshot, tree, DOM
 **Effect**:
 What an action changed in the app's window, which Trice reads once the window has settled and adds to the action's report: controls that appeared, went away or changed, or the whole new look when the window changed a lot.
 _Avoid_: result, diff, feedback
+
+**Batch**:
+Several steps in one app that Trice does from one look. Each step is checked against the live window right before it runs, the batch stops at the first that fails, and one report says how far it got and what the steps changed.
+_Avoid_: macro, script, sequence
+
+**Wait**:
+Trice reading an app's window again and again until it reaches a state the model named, such as a control appearing or going away or the title changing, within a time limit.
+_Avoid_: sleep, delay, polling
+
 **Picture**:
 A picture of one app window at one moment, taken only when its look shows too little, scaled down for the model to read. The model points at a place in it, and Trice asks the user before it clicks there.
 _Avoid_: screenshot, snapshot, capture

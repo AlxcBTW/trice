@@ -36,8 +36,11 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
     let (send, messages) = mpsc::channel();
     let chores = send.clone();
     let hands: Hands = Box::new(move |chore| chores.send(Message::Chore(chore)).is_ok());
-    let verbs = Verbs::builtin(Arc::new(Desktop::new(None, Some(hands))))
-        .map_err(|e| format!("the verbs could not load: {e}"))?;
+    let verbs = Verbs::builtin_cached(
+        Arc::new(Desktop::new(None, Some(hands))),
+        &paths.root.join("compiled"),
+    )
+    .map_err(|e| format!("the verbs could not load: {e}"))?;
     let verbs = verbs.with_remotes(&servers::load(paths, &servers::System));
     let verbs = match autonomy.acts() {
         true => verbs,

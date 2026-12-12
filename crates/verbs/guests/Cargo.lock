@@ -60,6 +60,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "do-steps"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "empty-trash"
 version = "0.0.0"
 dependencies = [
@@ -375,6 +384,15 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "volume"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "wait-for"
 version = "0.0.0"
 dependencies = [
  "serde",

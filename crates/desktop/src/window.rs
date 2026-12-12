@@ -194,8 +194,65 @@ impl Window {
     }
 }
 
-/// What Trice says when a control is no longer where the look saw it.
-pub(crate) const CHANGED: &str = "That control changed since the last look, so Trice did nothing.";
+/// What Trice says when the place the look saw `expected` in now holds
+/// another control, or none, so that the model can act on it (ADR 0032).
+/// `now` is what the live window has there.
+pub(crate) fn moved_on(expected: &Control, now: Option<&Control>) -> String {
+    let called = expected.called();
+    let was = match called.starts_with("an unnamed") {
+        true => format!("The control Trice meant ({called})"),
+        false => format!("The {called}"),
+    };
+    let is = match now {
+        None => "gone from the window".to_owned(),
+        Some(now) if now.kind == expected.kind && !now.name.trim().is_empty() => {
+            format!(
+                "now “{}”",
+                now.name.trim().chars().take(60).collect::<String>()
+            )
+        }
+        Some(now) => format!("now {}", now.called()),
+    };
+    format!("{was} is {is}, so Trice did nothing. Look again.")
+}
 
 /// What Trice says when a window is not where the picture saw it.
 pub const MOVED: &str = "The window moved since the picture; see it again.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use trice_core::State;
+
+    fn control(kind: Kind, name: &str) -> Control {
+        Control {
+            depth: 0,
+            kind,
+            role: String::new(),
+            name: name.into(),
+            value: None,
+            state: State::default(),
+        }
+    }
+
+    #[test]
+    fn a_control_that_moved_on_is_told_apart_from_one_that_is_gone() {
+        let send = control(Kind::Button, "Send");
+        assert_eq!(
+            moved_on(&send, Some(&control(Kind::Button, "Sending…"))),
+            "The button “Send” is now “Sending…”, so Trice did nothing. Look again."
+        );
+        assert_eq!(
+            moved_on(&send, Some(&control(Kind::Link, "Send"))),
+            "The button “Send” is now link “Send”, so Trice did nothing. Look again."
+        );
+        assert_eq!(
+            moved_on(&send, None),
+            "The button “Send” is gone from the window, so Trice did nothing. Look again."
+        );
+        assert_eq!(
+            moved_on(&control(Kind::Button, ""), None),
+            "The control Trice meant (an unnamed button) is gone from the window, so Trice did nothing. Look again."
+        );
+    }
+}

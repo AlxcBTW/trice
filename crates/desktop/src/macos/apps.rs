@@ -13,7 +13,7 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, 
 use trice_core::{Control, Found, Kind, State};
 
 use super::{Target, attribute};
-use crate::window::{CHANGED, Operation, Read, Typed};
+use crate::window::{Operation, Read, Typed, moved_on};
 
 /// How long an app may take to answer while Trice reads or operates it, in
 /// seconds: a large window of a busy app can take a while.
@@ -266,11 +266,11 @@ pub(crate) fn operate(
         element = children_named(&element, "AXChildren")
             .into_iter()
             .nth(i as usize)
-            .ok_or(CHANGED)?;
+            .ok_or_else(|| moved_on(expected, None))?;
     }
-    let found = describe(&element, path.len()).ok_or(CHANGED)?;
+    let found = describe(&element, path.len()).ok_or_else(|| moved_on(expected, None))?;
     if found.control.kind != expected.kind || found.control.name.trim() != expected.name.trim() {
-        return Err(CHANGED.into());
+        return Err(moved_on(expected, Some(&found.control)));
     }
     match operation {
         Operation::Click => press(&element).map(|()| Typed::Set),

@@ -24,7 +24,7 @@ use trice_core::{
     Outcome, Pace, Reaction, Status, Tokens, Trail, Verdict, gate,
 };
 use trice_desktop::{Focus, Selected, Shot, Typed, Window};
-use trice_verbs::{Ask, Consent, Contract, Undo, Verbs};
+use trice_verbs::{Ask, Consent, Contract, Step, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Line, Provider, Question, Run, Unset};
@@ -153,7 +153,7 @@ pub fn run(paths: &Paths) -> Result {
     let hands: Hands = Box::new(move |chore| forward.send_event(Event::Chore(chore)).is_ok());
     let desktop = Desktop::new(Some(Arc::clone(&reminders)), Some(hands))
         .with_routines(Arc::clone(&routines));
-    let verbs = match Verbs::builtin(Arc::new(desktop)) {
+    let verbs = match Verbs::builtin_cached(Arc::new(desktop), &paths.root.join("compiled")) {
         Ok(verbs) => {
             let remotes = servers::load(paths, &servers::System);
             servers::refresh_later(paths, Arc::new(servers::System));
@@ -2421,32 +2421,13 @@ impl trice_verbs::Desktop for Desktop {
     }
 
     fn click(&self, number: u32) -> std::result::Result<Option<Look>, String> {
-        let after = {
-            let seen = self.seen();
-            let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-            window.click(number)?;
-            self.acted();
-            self.settled(window)
-        };
-        Ok(self.keep(after))
+        self.step(Step::Click(number))?;
+        self.settle()
     }
 
     fn type_into(&self, number: u32, text: &str) -> std::result::Result<Option<Look>, String> {
-        let after = {
-            let seen = self.seen();
-            let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-            if window.type_into(number, text)? == Typed::Focused {
-                // The field takes keys only: it gets them once its window
-                // is in front and it has the keyboard again.
-                forward(window)?;
-                window.type_into(number, text)?;
-                let keys = Keys::Text(text.to_owned());
-                self.chore(|reply| Chore::Keys { keys, reply })??;
-            }
-            self.acted();
-            self.settled(window)
-        };
-        Ok(self.keep(after))
+        self.step(Step::Type(number, text))?;
+        self.settle()
     }
 
     fn bring_forward(&self) -> std::result::Result<Look, String> {
@@ -2454,12 +2435,52 @@ impl trice_verbs::Desktop for Desktop {
     }
 
     fn press(&self, keys: &str) -> std::result::Result<Option<Look>, String> {
-        let after = self.in_front(|window| {
-            let keys = Keys::Chord(keys.to_owned());
-            self.chore(|reply| Chore::Keys { keys, reply })??;
-            self.acted();
-            Ok(self.settled(window))
-        })?;
+        self.step(Step::Press(keys))?;
+        self.settle()
+    }
+
+    fn step(&self, step: Step<'_>) -> std::result::Result<(), String> {
+        match step {
+            Step::Click(number) => {
+                let seen = self.seen();
+                let window = seen.as_ref().ok_or(LOOK_FIRST)?;
+                window.click(number)?;
+            }
+            Step::Type(number, text) => {
+                let seen = self.seen();
+                let window = seen.as_ref().ok_or(LOOK_FIRST)?;
+                if window.type_into(number, text)? == Typed::Focused {
+                    // The field takes keys only: it gets them once its window
+                    // is in front and it has the keyboard again.
+                    forward(window)?;
+                    window.type_into(number, text)?;
+                    let keys = Keys::Text(text.to_owned());
+                    self.chore(|reply| Chore::Keys { keys, reply })??;
+                }
+            }
+            Step::Press(keys) => self.in_front(|_| {
+                let keys = Keys::Chord(keys.to_owned());
+                self.chore(|reply| Chore::Keys { keys, reply })?
+            })?,
+        }
+        self.acted();
+        Ok(())
+    }
+
+    fn settle(&self) -> std::result::Result<Option<Look>, String> {
+        let after = {
+            // Keys with no look before them went to the user's own window.
+            let seen = self.seen();
+            let theirs;
+            let window = match seen.as_ref() {
+                Some(window) => window,
+                None => {
+                    theirs = self.theirs()?;
+                    &theirs
+                }
+            };
+            self.settled(window)
+        };
         Ok(self.keep(after))
     }
 
