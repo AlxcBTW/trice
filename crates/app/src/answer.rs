@@ -329,6 +329,9 @@ impl Provider {
         let mut turns = 0;
         let mut checks = 0;
         let mut course = Course::default();
+        // What the model said before the check sent it back to finish: if
+        // the finishing runs out of turns, the user still gets that answer.
+        let mut earlier: Option<String> = None;
         loop {
             // A verb the model has called whole may start while it still
             // streams the next, one at a time and in order.
@@ -390,6 +393,7 @@ impl Provider {
                              sentence is for what you did, never in place of the answer.",
                             missing.why
                         );
+                        earlier = Some(turn.text.trim().to_owned()).filter(|said| !said.is_empty());
                         messages.push(turn.assistant);
                         messages.push(json!({"role": "user", "content": finish}));
                         continue;
@@ -410,7 +414,7 @@ impl Provider {
             };
             if let Some(why) = stop {
                 streamed.keep(actions, undo, pace);
-                return Err(why);
+                return earlier.ok_or(why);
             }
             let before = actions.len();
             let mut results = Vec::with_capacity(turn.calls.len());

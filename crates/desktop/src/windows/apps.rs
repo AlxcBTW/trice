@@ -25,8 +25,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetCursorPos, WS_EX_TOOLWINDOW,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, SetCursorPos, WS_EX_TOOLWINDOW,
 };
 
 use trice_core::{Control, Found, Kind, State};
@@ -97,7 +97,8 @@ pub(crate) fn open_windows() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The windows a user can switch to, front first, without Trice's own.
+/// The windows a user can switch to, front first, without Trice's own. A
+/// dialog its app owns counts: it is where the app waits for the user.
 fn app_windows() -> Vec<HWND> {
     unsafe extern "system" fn each(window: HWND, list: LPARAM) -> i32 {
         // SAFETY: `list` is the vector passed to EnumWindows below, alive
@@ -127,7 +128,6 @@ fn app_windows() -> Vec<HWND> {
                 let tool = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
                 pid != own
                     && IsWindowVisible(window) != 0
-                    && GetWindow(window, GW_OWNER).is_null()
                     && !tool
                     && cloaked == 0
                     && !window_title(window).is_empty()
