@@ -57,7 +57,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         false => verbs.finding_out(),
     };
     let ask: Ask = Arc::new(move |consent: &Consent| !consent.asks(autonomy) || asked(consent));
-    let plan = Plan::new(autonomy);
+    let plan = Plan::for_apps(autonomy);
     let started = Instant::now();
     let started_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
