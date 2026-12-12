@@ -48,6 +48,8 @@
   .mark svg { width: 16px; height: 16px; flex: none; }
   .mark.problem svg { color: var(--problem); }
   .mark .took { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+  /* Watching has no animation: the dot says only that Trice is still listening, until the key is tapped. */
+  .mark .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
   /* A reminder stays until the next gesture, so it says only what and when.
      Several that came due together stack, their words on one edge. */
   .pill.reminding { height: auto; min-height: 36px; padding: 8px 16px; }
@@ -278,6 +280,20 @@ const island = {
         this.pillWith(bars(BARS, true));
         this.say("Working");
         return;
+      case "watching": {
+        this.meter = null;
+        const mark = document.createElement("span");
+        mark.className = "mark";
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        const hint = document.createElement("span");
+        hint.className = "took";
+        hint.textContent = "Tap the key when done";
+        mark.append(dot, "Watching", hint);
+        this.pillWith(mark);
+        this.say("Watching. Tap the key when done, or say done.");
+        return;
+      }
       case "outcome": {
         this.meter = null;
         const mark = document.createElement("span");

@@ -179,6 +179,14 @@ _Avoid_: skill, macro, script, workflow
 A promoted path offered to the model as a verb inside larger jobs. Its permissions are those of its steps together, its class the highest of theirs, and it has a parameter only where the runs showed a slot. It loses its standing when the path does.
 _Avoid_: skill, macro, tool
 
+**Demonstration**:
+A job the user did once while Trice watched, kept as steps anchored to the controls they used, and slots for the values that change from row to row. Trice does it again for new values; the first time it shows the steps and asks. A password is never kept, and that step is left to the user.
+_Avoid_: recording, macro, skill, path (a Path is learned from the model's own runs)
+
+**Watching**:
+The time between the user's "Watch how I do this one" and the key tapped again or "done", in which Trice only listens to what the user does and says in their apps and acts on nothing. The Island says so the whole time.
+_Avoid_: recording session, capture, tracking
+
 **Taint**:
 The mark on an episode that read text from outside Trice, which could carry instructions that are not the user's. A tainted episode never teaches Trice anything.
 _Avoid_: risk flag, untrusted

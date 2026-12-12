@@ -17,6 +17,7 @@ mod reaction;
 mod summary;
 mod trail;
 mod wait;
+mod watch;
 mod words;
 
 pub use action::{Action, ActionClass, Autonomy, Gate, Origin, gate};
@@ -36,3 +37,7 @@ pub use reaction::judge;
 pub use summary::Summary;
 pub use trail::{Taint, Trail, fingerprint};
 pub use wait::Awaited;
+pub use watch::{
+    Act, Anchor, Demonstration, Event as Watched, Mismatch, Missing, Planned, Refused, Slot, Step,
+    locate, rows,
+};

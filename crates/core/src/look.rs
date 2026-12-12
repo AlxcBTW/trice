@@ -84,7 +84,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn word(self) -> &'static str {
+    /// The word the model and the user read for this sort of control.
+    pub fn word(self) -> &'static str {
         match self {
             Self::Button => "button",
             Self::Field => "field",

@@ -27,9 +27,11 @@ use other as platform;
 
 mod picture;
 mod shell;
+mod watch;
 mod window;
 pub use picture::Shot;
 pub use shell::{Printed, SHELL, run_command};
+pub use watch::Recorder;
 pub use window::{MOVED, Typed, Window};
 
 /// The app that had the keyboard at one moment.
