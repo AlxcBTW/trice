@@ -4,6 +4,11 @@
 //! press in that same field it reads the field once and judges the earlier
 //! episode. No other field is ever read. Fields are read on a thread of
 //! their own, since asking an app stalls while that app hangs.
+//!
+//! Text typed into an app can also vanish, as when the app runs as
+//! administrator or another part of its window has the keyboard. So the
+//! field is read right after inserting too: text that is not in it never
+//! arrived, and is no reaction of the user's.
 
 use std::sync::mpsc;
 use std::thread;
@@ -18,6 +23,11 @@ const WAITING: usize = 16;
 /// A note handled later than this is dropped: the field that has the
 /// keyboard by then may not be the one the note is about.
 const STALE: Duration = Duration::from_millis(500);
+
+/// How long typed text gets to show up in its field, and how often the
+/// field is read meanwhile.
+const ARRIVING: Duration = Duration::from_millis(500);
+const GLANCE: Duration = Duration::from_millis(50);
 
 /// The thread that watches for reactions.
 pub struct Reactions {
@@ -36,12 +46,16 @@ struct Sent(Note, Instant);
 
 impl Reactions {
     /// Starts watching. `found` gets each reaction, with the start of the
-    /// episode it belongs to.
-    pub fn start(found: impl Fn(u64, Reaction) + Send + 'static) -> Self {
+    /// episode it belongs to; `missing` gets inserted text that never
+    /// showed up in its field.
+    pub fn start(
+        found: impl Fn(u64, Reaction) + Send + 'static,
+        missing: impl Fn(u64, String) + Send + 'static,
+    ) -> Self {
         let (notes, inbox) = mpsc::channel();
         thread::Builder::new()
             .name("trice-reactions".into())
-            .spawn(move || watch(&inbox, &found))
+            .spawn(move || watch(&inbox, &found, &missing))
             .expect("the reactions thread could not start");
         Self { notes }
     }
@@ -61,7 +75,11 @@ impl Reactions {
     }
 }
 
-fn watch(inbox: &mpsc::Receiver<Sent>, found: &impl Fn(u64, Reaction)) {
+fn watch(
+    inbox: &mpsc::Receiver<Sent>,
+    found: &impl Fn(u64, Reaction),
+    missing: &impl Fn(u64, String),
+) {
     let mut waiting: Vec<(Field, u64, String)> = Vec::new();
     for Sent(note, at) in inbox {
         if at.elapsed() > STALE {
@@ -83,11 +101,59 @@ fn watch(inbox: &mpsc::Receiver<Sent>, found: &impl Fn(u64, Reaction)) {
                 if let Some(earlier) = earlier {
                     waiting.remove(earlier);
                 }
+                if !arrived(&field, &text) {
+                    missing(episode, text);
+                    continue;
+                }
                 if waiting.len() == WAITING {
                     waiting.remove(0);
                 }
                 waiting.push((field, episode, text));
             }
         }
+    }
+}
+
+/// Whether `inserted` shows up in `field` within a moment. A field
+/// whose text cannot be read may have it: nothing says otherwise.
+fn arrived(field: &Field, inserted: &str) -> bool {
+    let until = Instant::now() + ARRIVING;
+    loop {
+        let now = field.text();
+        if landed(inserted, now.as_deref()) {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        thread::sleep(GLANCE);
+    }
+}
+
+/// Whether `inserted` is in a field that reads `now`, as the app may
+/// have changed it: corrected, or with other line breaks. Text that
+/// cannot be read may hold it.
+fn landed(inserted: &str, now: Option<&str>) -> bool {
+    now.is_none_or(|now| judge(inserted, now) != Reaction::Undone)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_found_where_it_landed_even_as_the_app_changed_it() {
+        let sent = "Please send the weekly report to the whole team.";
+        assert!(landed(
+            sent,
+            Some("Hi all,\r\rPlease send the weekly report to the whole team.\r")
+        ));
+        assert!(landed(
+            sent,
+            Some("please send the weekly report to the team")
+        ));
+        assert!(landed(sent, None));
+        assert!(!landed(sent, Some("")));
+        assert!(!landed(sent, Some("Notes from Monday: call Anna.")));
     }
 }

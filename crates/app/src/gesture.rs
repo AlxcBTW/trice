@@ -116,9 +116,15 @@ pub fn run(paths: &Paths) -> Result {
     })?;
 
     let forward = proxy.clone();
-    let reactions = Reactions::start(move |episode, reaction| {
-        let _ = forward.send_event(Event::Reacted { episode, reaction });
-    });
+    let lost = proxy.clone();
+    let reactions = Reactions::start(
+        move |episode, reaction| {
+            let _ = forward.send_event(Event::Reacted { episode, reaction });
+        },
+        move |episode, text| {
+            let _ = lost.send_event(Event::Missing { episode, text });
+        },
+    );
     let forward = proxy.clone();
     let reminders = Reminders::start(paths.reminders.clone(), move |reminder| {
         let _ = forward.send_event(Event::Reminded(reminder));
@@ -246,6 +252,12 @@ enum Event {
     Reacted {
         episode: u64,
         reaction: Reaction,
+    },
+    /// The text of the episode that started at `episode` never showed up
+    /// in the field it was typed into.
+    Missing {
+        episode: u64,
+        text: String,
     },
     /// The conventions learned again, by learning number `generation`.
     Learned {
@@ -387,6 +399,7 @@ impl Gesture {
             } => self.acted(generation, &timing, question, actions, by_convention, undo),
             Event::Undid { episode, said } => self.undid(episode, said),
             Event::Reacted { episode, reaction } => self.reacted(episode, &reaction),
+            Event::Missing { episode, text } => self.missing(episode, text),
             Event::Asked {
                 generation,
                 consent,
@@ -1153,6 +1166,26 @@ impl Gesture {
         if episode.asked {
             self.relearn();
         }
+    }
+
+    /// Text Trice typed never showed up in its field: it goes on the
+    /// clipboard, for the user to paste. While a new gesture is under way,
+    /// the clipboard and the Island are left to it.
+    fn missing(&mut self, episode: u64, text: String) {
+        println!("  the text of {episode} never showed up in its field");
+        if self.panel.is_some() || self.press.is_some() {
+            return;
+        }
+        let copied = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text));
+        let label = match copied {
+            Ok(()) if cfg!(target_os = "macos") => "The text didn't arrive. Press ⌘V to paste it.",
+            Ok(()) => "The text didn't arrive. Press Ctrl+V to paste it.",
+            Err(_) => "The text didn't arrive in this app.",
+        };
+        self.island.show(&View::Outcome {
+            mark: Mark::Failed,
+            label,
+        });
     }
 
     fn reacted(&mut self, episode: u64, reaction: &Reaction) {
