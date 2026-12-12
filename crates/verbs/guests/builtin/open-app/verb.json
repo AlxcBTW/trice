@@ -1,6 +1,6 @@
 {
   "name": "open-app",
-  "does": "Opens an app installed on this computer by its name, such as Calculator, Mail or Spotify. Use it when the user asks to open, start or launch an app.",
+  "does": "Opens an app installed on this computer by its name, such as Calculator, Mail or Spotify. Use it when the user asks to open, start or launch an app. It returns the app's window as look-at-app does once it shows, so its controls are numbered and ready to click; no look is needed after it.",
   "input": {
     "type": "object",
     "properties": {
@@ -10,5 +10,5 @@
     "additionalProperties": false
   },
   "class": "reversible",
-  "permissions": ["open-app"]
+  "permissions": ["open-app", "look"]
 }

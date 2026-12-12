@@ -78,21 +78,24 @@ interface desktop {
     write: func(text: string) -> result<string, string>;
 
     /// Reads the front window of the app the user knows as `app`, or of
-    /// the app they were working in, and returns its controls, numbered.
+    /// the app they were working in, and returns its controls, numbered;
+    /// with `find`, only the controls that match it, with where they sit.
     /// Clicking and typing go by the numbers of the latest look.
-    look: func(app: option<string>) -> result<string, string>;
+    look: func(app: option<string>, find: option<string>) -> result<string, string>;
 
     /// Clicks the control the latest look numbers `control`, once the user
-    /// has said yes where it may reach beyond them, and says what it was.
+    /// has said yes where it may reach beyond them, and says what it was and
+    /// what it changed in the window.
     click: func(control: u32) -> result<string, string>;
 
     /// Puts `text` into the field the latest look numbers `control`, and
-    /// says which field it was.
+    /// says which field it was and what it changed in the window.
     type-into: func(control: u32, text: string) -> result<string, string>;
 
     /// Presses `keys`, such as "enter" or "ctrl+n", in the window of the
     /// latest look, or where the user was working, once the user has said
-    /// yes where they may reach beyond them, and says where.
+    /// yes where they may reach beyond them, and says where and what it
+    /// changed in the window.
     press: func(keys: string) -> result<string, string>;
 
     /// Runs `command` in the computer's own shell, once the user has said

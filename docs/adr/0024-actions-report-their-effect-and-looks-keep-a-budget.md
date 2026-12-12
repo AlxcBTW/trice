@@ -1,0 +1,18 @@
+# Actions report their effect, and looks keep a budget
+
+Operating an app took many model turns, most of them spent looking again. After a click the model cannot tell what happened, so it calls `look-at-app` to find out, and every look sends the whole window again. Real runs show it: opening Spotify and playing a playlist took 7 tool calls and 44k input tokens, and playing a YouTube video and skipping two minutes took 14 calls, 7 of them looks, and 188k input tokens. Published agents that cut this cost report the same remedy: the action returns what it changed, and the observation is short enough to be read, not pruned by another model.
+
+After `click`, `type-into` and `press-keys` succeed, and after `open-app` once the app's window shows, Trice waits for the window to settle (the wait a look already has for a page that loads), reads it again and makes that the latest look, so the numbers the model holds refer to it. The verb's report then says what changed, which is the **effect**: the title if it changed, the controls that appeared with their new numbers in the same line format as a look, those that went away by name, and the values or states that changed with what they were. When that would be longer than the new look itself, as with a new page or another window in front, the report carries the whole new look. When nothing changed it says so, which tells the model the click did nothing. The report says whether the other numbers stayed as they were. Click still refuses when its numbered place now holds another control, and the check (ADR 0019) still looks at the apps for itself; the effect is part of what each step reported, which it reads.
+
+A look is ordered and capped. An open dialog comes first, then the region that holds the control with the keyboard, then the rest in reading order; moved regions keep their controls together. Lines stay in words, because abbreviations cost the model accuracy. A look ends after about 3,500 tokens, counted as one token to four characters, and says how many controls it left out. Every control stays numbered and clickable whether it was shown or not. `look-at-app` takes an optional `find`: it lists only the controls whose kind, name or value hold all the words, ignoring case and accents, each with its number and the nearest named control it sits in, so the model reaches controls past the budget without reading the window.
+
+## Considered options
+
+- **A model that prunes the look.** It adds a call and a delay to every look, and it can drop the one control the task needs without anyone seeing it. A budget is predictable, costs nothing, and `find` gives the model a way to ask for what it cut.
+- **Abbreviating the lines.** It saves tokens, and published comparisons show it costs accuracy.
+- **Reading the window again only when asked.** This is what happened before. It leaves the model to guess whether an action worked.
+- **Always sending the whole window after an action.** The model reads the same controls again after each step. The effect carries only the change, and the whole window only when it changed a lot.
+
+## Consequences
+
+An action takes a little longer, at least about half a second, because the window is read twice and given time to react. A step that used to need a look afterwards does not, so a task needs fewer turns and fewer tokens. The effect is only what the accessibility interface shows: an app that changes what it draws without describing it reports that nothing changed. A control the budget cut cannot be seen without `find`, and a window with more than 600 controls still counts the rest without keeping them. Controls whose name changes on their own, such as a clock, show up as appeared and gone after every action.

@@ -1669,6 +1669,10 @@ const STEADY: Duration = Duration::from_secs(2);
 /// How often a changing window is read again.
 const REREAD: Duration = Duration::from_millis(250);
 
+/// How long an app gets to react to a click, typing or keys before its
+/// window is read to see what they changed.
+const REACT: Duration = Duration::from_millis(300);
+
 /// What clicking and typing say before any look.
 const LOOK_FIRST: &str = "Look at the app first.";
 
@@ -1721,6 +1725,24 @@ impl Desktop {
             }
         }
         window
+    }
+
+    /// `window` as it is once what Trice just did to it has taken effect;
+    /// `None` when it can no longer be read, as after it closed.
+    fn settled(&self, window: &Window) -> Option<Window> {
+        thread::sleep(REACT);
+        let again = window.again().ok()?;
+        Some(self.steady(again))
+    }
+
+    /// Makes `after` the window of the latest look, where there is one, and
+    /// returns its look.
+    fn keep(&self, after: Option<Window>) -> Option<Look> {
+        let look = after.as_ref().map(|window| window.look().clone());
+        if after.is_some() {
+            *self.seen() = after;
+        }
+        look
     }
 
     /// Has the event loop do the chore `make` builds around where to reply,
@@ -1816,37 +1838,47 @@ impl trice_verbs::Desktop for Desktop {
         self.seen().as_ref().map(|window| window.look().clone())
     }
 
-    fn click(&self, number: u32) -> std::result::Result<(), String> {
-        self.seen().as_ref().ok_or(LOOK_FIRST)?.click(number)?;
-        self.acted();
-        Ok(())
+    fn click(&self, number: u32) -> std::result::Result<Option<Look>, String> {
+        let after = {
+            let seen = self.seen();
+            let window = seen.as_ref().ok_or(LOOK_FIRST)?;
+            window.click(number)?;
+            self.acted();
+            self.settled(window)
+        };
+        Ok(self.keep(after))
     }
 
-    fn type_into(&self, number: u32, text: &str) -> std::result::Result<(), String> {
-        let seen = self.seen();
-        let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-        if window.type_into(number, text)? == Typed::Set {
-            return Ok(());
-        }
-        // The field takes keys only: it gets them once its window is in
-        // front and it has the keyboard again.
-        forward(window)?;
-        window.type_into(number, text)?;
-        let keys = Keys::Text(text.to_owned());
-        self.chore(|reply| Chore::Keys { keys, reply })?
+    fn type_into(&self, number: u32, text: &str) -> std::result::Result<Option<Look>, String> {
+        let after = {
+            let seen = self.seen();
+            let window = seen.as_ref().ok_or(LOOK_FIRST)?;
+            if window.type_into(number, text)? == Typed::Focused {
+                // The field takes keys only: it gets them once its window
+                // is in front and it has the keyboard again.
+                forward(window)?;
+                window.type_into(number, text)?;
+                let keys = Keys::Text(text.to_owned());
+                self.chore(|reply| Chore::Keys { keys, reply })??;
+            }
+            self.acted();
+            self.settled(window)
+        };
+        Ok(self.keep(after))
     }
 
     fn bring_forward(&self) -> std::result::Result<Look, String> {
         self.in_front(|window| Ok(window.again()?.look().clone()))
     }
 
-    fn press(&self, keys: &str) -> std::result::Result<(), String> {
-        self.in_front(|_| {
+    fn press(&self, keys: &str) -> std::result::Result<Option<Look>, String> {
+        let after = self.in_front(|window| {
             let keys = Keys::Chord(keys.to_owned());
-            self.chore(|reply| Chore::Keys { keys, reply })?
+            self.chore(|reply| Chore::Keys { keys, reply })??;
+            self.acted();
+            Ok(self.settled(window))
         })?;
-        self.acted();
-        Ok(())
+        Ok(self.keep(after))
     }
 
     fn shell(&self) -> Option<&'static str> {

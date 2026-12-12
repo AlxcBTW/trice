@@ -132,7 +132,7 @@ Set it with `trice config set TRICE_AUTONOMY ask`.
 - [x] Checks its own work, undoes with one key, learns your shortcuts
 - [x] Takes your selected text along ("translate this", "reply to this")
 - [x] Three autonomy presets: look, ask, autopilot
-- [ ] Every action reports what it changed, so long tasks need fewer model turns
+- [x] Every action reports what it changed, so long tasks need fewer model turns
 - [ ] Routines: "every Friday at five, put this week's invoices in one folder"
 - [ ] Screen pictures as a fallback for apps a screen reader can't see
 - [ ] Add-ons from any MCP server, behind the same consent

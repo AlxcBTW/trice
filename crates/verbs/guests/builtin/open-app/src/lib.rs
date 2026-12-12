@@ -17,7 +17,13 @@ impl Guest for OpenApp {
         let Input { name } =
             serde_json::from_str(&input).map_err(|e| format!("Expected {{\"name\": ...}}: {e}"))?;
         let opened = desktop::open_app(&name)?;
-        Ok(format!("Opened {opened}."))
+        let mut told = format!("Opened {opened}.");
+        // The window it opens with, once it shows; none is no failure.
+        if let Ok(look) = desktop::look(Some(&opened), None) {
+            told.push('\n');
+            told.push_str(&look);
+        }
+        Ok(told)
     }
 }
 
