@@ -130,7 +130,7 @@ Steps, tokens and cost:
 | Cost in USD | `TBD` | `TBD` | `TBD` |
 | Seconds per task | `TBD` | `TBD` | `TBD` |
 
-Per-task data: `bench/waa/results/FULL_RUN/tasks.csv` (placeholder path; one row per task with domain, id, score, category, steps, verb calls, tokens, seconds, final action, `fail_returned`, `trice_commit`), and `results.json` and `results.md` in the same folder.
+Per-task data: `bench/waa/results/full-FULL_RUN_COMMIT/summary/tasks.csv` (placeholder path until the run exists; one row per task, columns listed in `bench/waa/README.md`), with `results.json` and `results.md` next to it.
 
 ## 5. Failure taxonomy
 

@@ -1,1 +1,4 @@
 target/
+
+# WAA run screenshots stay on the PC
+bench/waa/results/full-*/**/*.png

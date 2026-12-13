@@ -8,7 +8,7 @@ MSYS_NO_PATHCONV=1
 export MSYS_NO_PATHCONV
 if docker run --rm --device /dev/kvm alpine test -c /dev/kvm 2>/dev/null; then echo "kvm ok"; exit 0; fi
 COPY="${TMPDIR:-/tmp}/waa-modules.vhd"
-cp "/c/Program Files/WSL/tools/modules.vhd" "$COPY"
+[ -f "$COPY" ] || cp "/c/Program Files/WSL/tools/modules.vhd" "$COPY"   # a copy that is already mounted stays
 wsl --mount --vhd "$(cygpath -w "$COPY")" --bare || true
 docker run --rm --privileged alpine sh -c '
   apk add -q kmod >/dev/null

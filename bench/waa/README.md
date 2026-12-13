@@ -59,6 +59,29 @@ A push to the branch `waa` runs `smoke`; `[dry]` in the commit message makes it 
 
 Docker Desktop (WSL2 backend) has no `/dev/kvm` by itself: `local/kvm.sh` loads the kernel's KVM modules into its VM (from WSL's `modules.vhd`; redo after each Docker Desktop restart). `local/Dockerfile` builds the slim client image `winarena-slim` (WAA's container with a CPU-only torch and the setup patch). The golden image is prepared once in the Docker volume `waa-storage` (`entry.sh --prepare-image true`, about 3 hours here) and never written again. `local/run-local.sh <selection> <name> [model] [max_minutes]` then runs the tasks as described in protocol point 2 and reads the key from the Windows user environment by name. It refuses to start a task with less than 22 GB free on C:.
 
+### The full run (154 tasks), one command
+
+Only after the user says yes. From the repository root, in Git Bash:
+
+```
+bash bench/waa/local/full-run.sh --go
+```
+
+Without `--go` the same command runs the preflight and builds, and starts nothing. It takes an optional main commit as its last argument (default: `origin/main`), and `WAA_WORK` (default `~/.trice-waa`) holds the build, the zip and the golden-image stamp. One-time setup: after the golden image was changed on purpose, run `full-run.sh --record-golden`.
+
+Preflight, every item must pass before a paid task starts:
+
+1. CI of that main commit is green (`gh run list --commit`).
+2. Trice is built at exactly that commit: main's Rust sources are merged into this branch, compared with the commit's, and `cargo build --release -p trice` runs.
+3. C: has at least 22 GB free (28 GB to build).
+4. KVM is loaded (`local/kvm.sh`).
+5. The golden image is untouched (size and mtime of `data.img` equal the recorded stamp) and no WAA container is running.
+6. `ANTHROPIC_API_KEY` is set for the user. It is checked by name; the value is never printed.
+
+The run goes through the 154 tasks of `test_all.json` in that fixed order, each on a fresh overlay of the golden image. It is resumable: if it stops, run the same command again and tasks that already have a `summary.json` are skipped, not paid for twice. Results go to `bench/waa/results/full-<commit>/`; `summary/` there holds `results.json`, `results.md` and `tasks.csv`. A hard stop at an estimated $60 (`MAX_SPEND_USD`, summed from the finished tasks' token counts at $4 / $0.20 / $20 per million input / cached / output tokens) ends the loop before the next task. Screenshots (`*.png`) stay on the PC and are not committed; the logs and summaries are.
+
+`tasks.csv` has one row per task: `task_id`, `app`, `feasible`, `dev_set`, `score`, `steps`, `verb_calls`, `tokens_in`, `tokens_cached`, `tokens_out`, `cost_usd`, `seconds`, `final_action`, `fail_returned`, `api_error`, `activation_failure`, `trice_commit`. `results.json` and `results.md` add totals for all 154, for the 134 tasks outside the development set (`dev_set.txt`) and for feasible against infeasible tasks. `cost_usd` is an estimate: uncached input is billed at the plain input price.
+
 ## Layout
 
 - `agent/agent.py`, `agent/run_trice.py`: the WAA agent and the runner (copied into WAA's `client/` folder)
@@ -66,5 +89,6 @@ Docker Desktop (WSL2 backend) has no `/dev/kvm` by itself: `local/kvm.sh` loads 
 - `scripts/shard.sh`: builds the container image from WAA, prepares the golden image, boots the VM, runs the client
 - `local/`: the local run (image, KVM loader, per-task driver); `patches/patch_setup.py`: the VM setup repairs
 - `scripts/select_tasks.py`: task selection and sharding
-- `scripts/summarize.py`: merges shards into `results.json` and `results.md`
+- `scripts/summarize.py`: merges shards into `results.json`, `results.md` and `tasks.csv`; `dev_set.txt`: the 20 development-set ids
+- `local/full-run.sh`: preflight and the full 154-task run
 - `scripts/check-secrets.sh`: the secret scan
