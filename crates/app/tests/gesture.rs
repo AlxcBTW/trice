@@ -1408,7 +1408,8 @@ fn serve(
 
 /// The size in pixels of the picture `see-app` reported in `request`.
 fn picture_size(request: &str) -> Option<(u32, u32)> {
-    let said = &request[request.find("window, ")? + "window, ".len()..];
+    // The last one: the verbs' own descriptions say "window, " earlier.
+    let said = &request[request.rfind("'s window, ")? + "'s window, ".len()..];
     let (width, rest) = said.split_once('×')?;
     let height = rest.split_whitespace().next()?;
     Some((width.parse().ok()?, height.parse().ok()?))
