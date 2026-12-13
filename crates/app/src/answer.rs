@@ -176,6 +176,8 @@ pub struct Unset {
     pub text: &'static str,
     /// Markup for the Island.
     pub fix: &'static str,
+    /// Whether pasting a Claude API key fixes it, so the Island can take one.
+    pub key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +218,7 @@ impl Provider {
                 text: "No model is connected.",
                 fix: "Run <code>trice config set ANTHROPIC_API_KEY</code> to use Claude, or set \
                       <code>OPENAI_BASE_URL</code> the same way for a local model.",
+                key: true,
             });
         }
         let Some(model) = model else {
@@ -223,6 +226,7 @@ impl Provider {
                 text: "Trice doesn't know which model to ask.",
                 fix: "Run <code>trice config set TRICE_MODEL</code> with a model your service \
                       offers.",
+                key: false,
             });
         };
         Ok(Self::OpenAi {

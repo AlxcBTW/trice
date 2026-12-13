@@ -346,6 +346,7 @@ impl Gesture {
             Err(why) => self.island.show(&View::Problem {
                 text: &why,
                 fix: "Ask for the job in words instead.",
+                key: false,
             }),
         }
     }
@@ -382,6 +383,8 @@ impl Gesture {
             mark,
             label: &label,
             took: took.as_deref(),
+            next: None,
+            learned: false,
         });
     }
 

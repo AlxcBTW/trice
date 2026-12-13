@@ -30,7 +30,7 @@ use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Line, Provider, Question, Run, Unset};
 use crate::insert::Inserter;
-use crate::island::{Due, Island, Mark, Message, Planned, View, escape};
+use crate::island::{Due, Island, Mark, Message, Planned, Reach, Secret, Teaching, View, escape};
 use crate::learned;
 use crate::plan::{self, Plan};
 use crate::reaction::Reactions;
@@ -68,6 +68,14 @@ const ROUTINE_WAITS: Duration = Duration::from_secs(30 * 60);
 /// The longest outcome the Island shows, in characters.
 const LABEL: usize = 60;
 
+/// Last words longer than this move to the panel, which stays open, since
+/// the pill is on screen too briefly to read them.
+const PANEL_OVER: usize = 40;
+
+/// The panel shows examples of what to ask until the user has made this
+/// many gestures.
+const TEACH_FOR: u64 = 5;
+
 /// The gesture key as people write it ("Ctrl+Shift+Space"), and parsed.
 pub fn hotkey(paths: &Paths) -> Result<(String, HotKey)> {
     let spec = settings::get(paths, "TRICE_HOTKEY").unwrap_or_else(|| DEFAULT_HOTKEY.into());
@@ -75,6 +83,12 @@ pub fn hotkey(paths: &Paths) -> Result<(String, HotKey)> {
         .parse()
         .map_err(|e| format!("TRICE_HOTKEY {spec:?} is not a hotkey: {e}"))?;
     Ok((key_name(&spec), hotkey))
+}
+
+/// How many gestures the log holds, as lines.
+fn logged(log: &std::path::Path) -> u64 {
+    use std::io::{BufRead, BufReader};
+    std::fs::File::open(log).map_or(0, |file| BufReader::new(file).lines().count() as u64)
 }
 
 /// "ctrl+shift+space" as "Ctrl+Shift+Space".
@@ -178,6 +192,8 @@ pub fn run(paths: &Paths) -> Result {
     let (conventions, learned) = learned::learn(paths, verbs.as_deref(), true)?;
     let mut gesture = Gesture {
         hotkey,
+        key_name: spec.clone(),
+        gestures: logged(&paths.log),
         reactions,
         conventions,
         learned,
@@ -544,10 +560,16 @@ struct Ending<'a> {
     outcome: Outcome,
     mark: Mark,
     label: &'a str,
+    /// What the user can do about it.
+    next: &'a str,
 }
 
 struct Gesture {
     hotkey: HotKey,
+    /// The gesture key as people write it, for the Island to name.
+    key_name: String,
+    /// Gestures the log holds, to know whether the user is still new.
+    gestures: u64,
     microphone: Microphone,
     inserter: Inserter,
     reactions: Reactions,
@@ -746,6 +768,7 @@ impl Gesture {
                     outcome: Outcome::Failed(why.into()),
                     mark: Mark::Muted,
                     label: "No sound from the microphone",
+                    next: "Check that it is not muted",
                 };
                 return self.conclude(&timing, ending, into_panel);
             }
@@ -755,6 +778,7 @@ impl Gesture {
                     outcome: Outcome::Failed(e.to_string()),
                     mark: Mark::Failed,
                     label: "Microphone unavailable",
+                    next: "Check the microphone in your system settings",
                 };
                 return self.conclude(&timing, ending, into_panel);
             }
@@ -775,6 +799,7 @@ impl Gesture {
                 outcome: Outcome::Failed("the transcriber stopped".into()),
                 mark: Mark::Failed,
                 label: "Speech model stopped",
+                next: "Run trice doctor to check it",
             };
             self.conclude(&job.timing, ending, into_panel);
         }
@@ -786,7 +811,8 @@ impl Gesture {
                 let ending = Ending {
                     outcome: Outcome::Empty,
                     mark: Mark::Nothing,
-                    label: "No speech recognised",
+                    label: "Didn't catch that",
+                    next: "Hold the key while you speak",
                 };
                 return self.conclude(&job.timing, ending, job.into_panel);
             }
@@ -796,6 +822,7 @@ impl Gesture {
                     outcome: Outcome::Failed(e),
                     mark: Mark::Failed,
                     label: "Speech model failed",
+                    next: "Run trice doctor to check it",
                 };
                 return self.conclude(&job.timing, ending, job.into_panel);
             }
@@ -829,12 +856,15 @@ impl Gesture {
             self.island.show(&View::Problem {
                 text: ending.label,
                 fix,
+                key: false,
             });
         } else {
             self.island.show(&View::Outcome {
                 mark: ending.mark,
                 label: ending.label,
                 took: None,
+                next: Some(ending.next),
+                learned: false,
             });
         }
         self.record(timing, String::new(), ending.outcome, into_panel);
@@ -846,6 +876,7 @@ impl Gesture {
             Message::Insert => self.insert(),
             Message::Dismiss => self.close_panel(),
             Message::Undo => self.undo(),
+            Message::SaveKey { key } => self.save_key(&key),
             Message::Faded
                 if self.panel.is_none() && self.press.is_none() && !self.island.idle() =>
             {
@@ -860,6 +891,25 @@ impl Gesture {
             }
             Message::Consent { id, given } => self.consented(id, given),
             Message::Size { height } => self.island.fit(height),
+        }
+    }
+
+    /// Keeps the API key the panel was given, where `trice config set`
+    /// keeps it, and asks the question again that found no model. The key
+    /// goes nowhere else: it is not printed, logged or sent back.
+    fn save_key(&mut self, key: &Secret) {
+        let saved = !key.expose().trim().is_empty()
+            && settings::set(&self.paths, "ANTHROPIC_API_KEY", key.expose()).is_ok();
+        if saved {
+            self.provider = Provider::configured(&self.paths).map(Arc::new);
+            println!("Model: connected from the panel");
+        } else {
+            eprintln!("trice: the key from the panel was not saved");
+        }
+        self.island.key_saved(saved);
+        let question = self.panel.as_ref().map(|panel| panel.question.clone());
+        if saved && let Some(question) = question.filter(|question| !question.is_empty()) {
+            self.submit(question);
         }
     }
 
@@ -892,7 +942,12 @@ impl Gesture {
             .as_ref()
             .filter(|undoable| undoable.at.elapsed() < UNDO_FOR)
             .map(|undoable| undoable.said.clone());
-        self.island.ask(&app, undo.as_deref());
+        let teaching = Teaching {
+            hotkey: &self.key_name,
+            examples: self.gestures < TEACH_FOR,
+            learned: self.conventions.actions().count(),
+        };
+        self.island.ask(&app, undo.as_deref(), teaching);
     }
 
     /// Undoes the latest job, as the panel offered, on a thread of its
@@ -942,7 +997,12 @@ impl Gesture {
         };
         if panel.generation == generation {
             let app = panel.focus.as_ref().map(Focus::app).unwrap_or_default();
-            self.island.ask(app, Some(&undoable.said));
+            let teaching = Teaching {
+                hotkey: &self.key_name,
+                examples: self.gestures < TEACH_FOR,
+                learned: self.conventions.actions().count(),
+            };
+            self.island.ask(app, Some(&undoable.said), teaching);
         }
     }
 
@@ -985,6 +1045,8 @@ impl Gesture {
             mark,
             label: &shorten(label, LABEL),
             took: None,
+            next: None,
+            learned: false,
         });
     }
 
@@ -1023,6 +1085,7 @@ impl Gesture {
             exact: consent.exact.as_deref(),
             consequence: &consent.consequence,
             act: &consent.act,
+            reach: Reach::of(consent.class),
         });
         // Trice may have brought an app to the front; the answer is the
         // user's to give from the keyboard too.
@@ -1338,6 +1401,7 @@ impl Gesture {
                     exact: consent.exact.as_deref(),
                     consequence: &consent.consequence,
                     act: &consent.act,
+                    reach: Reach::of(consent.class),
                 });
                 self.island.allow_clicks();
             }
@@ -1532,6 +1596,7 @@ impl Gesture {
                 return self.island.show(&View::Problem {
                     text: unset.text,
                     fix: unset.fix,
+                    key: unset.key,
                 });
             }
         };
@@ -1791,6 +1856,7 @@ impl Gesture {
             return self.island.show(&View::Problem {
                 text: "The model sent back nothing.",
                 fix: "Ask again, perhaps in other words.",
+                key: false,
             });
         }
         panel.answer = Some(text);
@@ -1813,6 +1879,7 @@ impl Gesture {
         self.island.show(&View::Problem {
             text: "Couldn't get an answer.",
             fix: &fix,
+            key: false,
         });
     }
 
@@ -1881,7 +1948,8 @@ impl Gesture {
                 _ => "Could not tell whether it worked".to_owned(),
             });
         let missing = shortfall.is_some();
-        let stays = !by_convention && (ended.is_err() || missing || words.chars().count() > LABEL);
+        let stays =
+            !by_convention && (ended.is_err() || missing || words.chars().count() > PANEL_OVER);
         if current
             && kept
             && stays
@@ -1920,10 +1988,16 @@ impl Gesture {
                     actions.iter().filter(|a| !is_marker(&a.verb)).count(),
                 )
             });
+            // A failure the user can act on says what to do; one that
+            // a convention or path produced without the model says so.
+            let next = matches!(mark, Mark::Failed).then_some("Tap the key to ask again");
+            let learned = by_convention && matches!(mark, Mark::Inserted);
             self.island.show(&View::Outcome {
                 mark,
                 label: &shorten(&said, LABEL),
                 took: took.as_deref(),
+                next,
+                learned,
             });
         }
         let outcome = match any_done {
@@ -2076,6 +2150,7 @@ impl Gesture {
     }
 
     fn log_episode(&mut self, episode: Episode) {
+        self.gestures += 1;
         // Undo is offered for the latest episode only.
         self.undoable = None;
         if let Err(e) = self.log.append(&episode) {
@@ -2119,6 +2194,8 @@ impl Gesture {
             mark: Mark::Failed,
             label,
             took: None,
+            next: None,
+            learned: false,
         });
     }
 

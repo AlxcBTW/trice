@@ -13,6 +13,8 @@
     --ink-3: rgb(255 255 255 / 0.52);
     --fill: rgb(255 255 255 / 0.08);
     --problem: rgb(255 184 64);
+    /* Reserved for one meaning: Trice is watching. */
+    --recording: rgb(255 112 90);
     --shadow: 0 12px 32px rgb(0 0 0 / 0.32), 0 2px 8px rgb(0 0 0 / 0.22);
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -48,8 +50,19 @@
   .mark svg { width: 16px; height: 16px; flex: none; }
   .mark.problem svg { color: var(--problem); }
   .mark .took { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
-  /* Watching has no animation: the dot says only that Trice is still listening, until the key is tapped. */
-  .mark .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+  /* Learned: a convention or path did it, without the model. In ink, a word of its own. */
+  .mark .took .learned { color: var(--ink); font-weight: 500; }
+  /* An outcome with a way forward has two lines: what happened, then what to do. */
+  .pill.advice { height: auto; min-height: 36px; padding: 8px 16px; }
+  .mark.advice { align-items: flex-start; }
+  .mark.advice svg { margin-top: 1px; }
+  .mark .words { display: flex; flex-direction: column; }
+  .mark .words .next { color: var(--ink-2); font-weight: 400; }
+  /* Watching is the one state that must be seen from across the room: a red dot, breathing slowly.
+     The static dot is the cue; the pulse only makes it alive. */
+  .mark .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--recording); flex: none; animation: breathe 2000ms ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .mark .dot { animation: none; } }
   /* A reminder stays until the next gesture, so it says only what and when.
      Several that came due together stack, their words on one edge. */
   .pill.reminding { height: auto; min-height: 36px; padding: 8px 16px; }
@@ -63,6 +76,7 @@
   .reminder time { margin-inline-start: auto; padding-inline-start: 4px; color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
   .reminder .gap { width: 16px; flex: none; }
   .reminder.more { color: var(--ink-2); font-weight: 400; }
+  .reminder.dismiss { color: var(--ink-3); font-weight: 400; font-size: 12px; margin-top: 4px; }
 
   /* ---- The panel: ask, answer, act ---- */
   .panel {
@@ -92,11 +106,22 @@
     user-select: text; cursor: text;
   }
   .answer:empty { display: none; }
+  /* What Trice asks about can be long. It gets more room, and while any of it is below the fold the
+     edge fades, the footer says how much is left, and yes waits. */
+  .answer.decision { position: relative; max-height: 480px; }
+  .answer.decision:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 8px; }
+  .answer.fades { mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+  .thinking { display: flex; align-items: center; gap: 10px; min-height: 22px; color: var(--ink-2); font-size: 13px; }
+  .thinking .bars { margin: 0; }
+  .teach { margin: 4px 0 0; padding: 4px 12px 0; }
+  .teach p { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.4; text-wrap: pretty; }
+  .teach .examples { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
   .answer .bars { color: var(--ink-2); height: 14px; margin: 4px 0; }
   /* A run: Trice's words, and the steps it takes between them. Steps are its work, not its
      words: smaller and in the second ink, grouped tighter than the words around them. */
   .run { display: flex; flex-direction: column; gap: 4px; }
   .run p { margin: 0; }
+  .run .said { text-wrap: pretty; }
   .run .said + .step, .run .step + .said { margin-top: 4px; }
   .step {
     display: flex; align-items: flex-start; gap: 8px;
@@ -104,8 +129,20 @@
   }
   .step svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
   .step.failed svg { color: var(--problem); }
-  .step .bars, .part .bars { width: 14px; height: 14px; gap: 2px; margin: 3px 0 0; justify-content: center; flex: none; }
-  .step .bars .bar, .part .bars .bar, .run .next .bar { width: 2px; height: 12px; }
+  .step .state { margin-inline-start: 6px; font-weight: 400; }
+  /* A step that is running: a ring turning, in the first ink, so it reads at a glance. */
+  .spin {
+    width: 14px; height: 14px; flex: none; margin-top: 3px; box-sizing: border-box; border-radius: 50%;
+    border: 2px solid var(--rim); border-top-color: var(--ink); animation: spin 800ms linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .run .next .bar { width: 2px; height: 12px; }
+  /* A row that arrives while the run is on screen. */
+  .run .enter { animation: row-in 160ms var(--ease-out) both; }
+  @keyframes row-in { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes row-fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .run .enter { animation-name: row-fade; } }
   /* The parts of a request that holds several: a list above the steps, in the first ink, each with
      how far it came. A part that has not begun is in the second ink; one that failed or waits for
      the user says so in words, since colour alone is not enough. */
@@ -115,7 +152,7 @@
   }
   .part svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
   .part.waiting { color: var(--ink-2); font-weight: 400; }
-  .part.failed svg, .part.needs-you svg { color: var(--problem); }
+  .part.failed svg { color: var(--problem); }
   .part .state { margin-inline-start: 6px; color: var(--ink-2); font-weight: 400; }
   .run .said + .part, .run .step + .part, .run .part + .step, .run .part + .said { margin-top: 4px; }
   .run .next { height: 14px; gap: 2px; margin: 4px 0 0; }
@@ -127,7 +164,12 @@
   /* Consent: Trice's own words, what happens and what follows; the button repeats the act. */
   .consent p { margin: 0; }
   .consent .question { font-weight: 500; }
-  .consent .consequence { color: var(--ink-2); }
+  .consent .consequence { color: var(--ink-2); text-wrap: pretty; }
+  .consent .question { text-wrap: balance; }
+  /* An effect that reaches other people or cannot be undone: the sentence in the first ink, led by the problem mark. */
+  .consent .consequence.reach { display: flex; gap: 8px; color: var(--ink); }
+  .consent .consequence.reach svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--problem); }
+  .consent .scope { margin-top: 4px; }
   /* What will run, exactly as it runs: set apart in its own box, whole, so nothing in it hides. */
   .consent .exact {
     margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--fill); color: var(--ink);
@@ -142,15 +184,31 @@
   .choices button { padding: 0 12px; }
   .choices[hidden] { display: none; }
   button.quiet { background: var(--fill); color: var(--ink); }
-  .problem-text { display: flex; gap: 10px; align-items: flex-start; }
+  .problem-text { display: flex; gap: 10px; align-items: flex-start; user-select: text; cursor: text; }
+  .problem-text > div { flex: 1; min-width: 0; }
+  .problem-text p:first-child { text-wrap: balance; }
+  .problem-text .fix { text-wrap: pretty; }
+  .keyform { margin: 8px 0 12px; }
+  .keyform label { display: block; margin-bottom: 8px; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
+  .keyrow { display: flex; gap: 12px; }
+  .keyrow input {
+    flex: 1; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--fill);
+    font-size: 13px; cursor: text;
+  }
+  .keyrow input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .keyrow button { cursor: pointer; }
+  .keystatus { margin-top: 8px !important; color: var(--problem); font-size: 12px; }
   .problem-text svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--problem); }
   .problem-text p { margin: 0; }
   .problem-text .fix { color: var(--ink-2); }
+  .thinking-words { color: var(--ink-2); }
   code { font: 0.9em ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace; color: var(--ink); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   .actions { display: flex; align-items: center; gap: 12px; height: 32px; margin-top: 8px; padding: 0 0 0 12px; }
-  .actions .hint { flex: 1; color: var(--ink-3); font-size: 12px; }
+  .actions .hint { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; white-space: nowrap; color: var(--ink-3); font-size: 12px; }
+  .actions #speak { display: inline-flex; align-items: center; gap: 6px; }
+  .actions .keys { display: inline-flex; gap: 2px; }
   kbd {
     font: 500 12px/1 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
     display: inline-block; min-width: 18px; box-sizing: border-box; text-align: center;
@@ -161,10 +219,17 @@
     display: inline-flex; align-items: center; gap: 8px;
     font: inherit; font-weight: 500; cursor: pointer;
     background: var(--ink); color: rgb(18 18 20);
-    transition: transform 120ms var(--ease-out);
+    transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
+  }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button:disabled:active { transform: none; }
+  @media (hover: hover) and (pointer: fine) {
+    button:hover:not(:disabled) { background: rgb(255 255 255); }
+    button.quiet:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
   }
   button kbd { background: rgb(0 0 0 / 0.1); color: rgb(18 18 20 / 0.7); }
   button.quiet kbd { background: var(--fill); color: var(--ink-2); }
+  button.example { font-weight: 400; padding: 0 12px; }
   button:active { transform: scale(0.96); }
   button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 </style>
@@ -182,11 +247,16 @@
       <span class="sr" id="destination"></span>
       <span class="bars" id="ask-bars" hidden></span>
     </div>
+    <div class="teach" id="teach" hidden></div>
     <div class="answer" id="answer"></div>
     <p class="credit" id="credit" hidden></p>
     <footer class="actions">
-      <span class="hint"><kbd>Esc</kbd> to <span id="escape">close</span></span>
-      <button class="quiet" id="undo" aria-describedby="done" hidden>Undo <kbd id="undo-key">Ctrl+Z</kbd></button>
+      <span class="hint">
+        <span id="speak" hidden>Hold <span class="keys" id="hotkey"></span> to speak</span>
+        <span id="more" hidden></span>
+        <span><kbd>Esc</kbd> to <span id="escape">close</span></span>
+      </span>
+      <button class="quiet" id="undo" title="Undoes the whole job" aria-describedby="done" hidden>Undo <kbd id="undo-key">Ctrl+Z</kbd></button>
       <button id="insert" hidden>Insert <kbd>↵</kbd></button>
       <div class="choices" id="choices" hidden>
         <button class="quiet" id="decline" aria-describedby="consent-text">Cancel</button>
@@ -203,6 +273,7 @@
   <svg data-mark="nothing" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 8h8"/></svg>
   <svg data-mark="failed" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75M8 11.1v.15"/></svg>
   <svg data-mark="reminder" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 7a3.75 3.75 0 0 1 7.5 0c0 3 1.25 4.25 1.25 4.25H3S4.25 10 4.25 7z"/><path d="M6.75 13.5a1.4 1.4 0 0 0 2.5 0"/></svg>
+  <svg data-mark="pause" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M5.75 4v8M10.25 4v8"/></svg>
   <svg data-mark="muted" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.75 7.5a4.25 4.25 0 0 0 8.5 0M8 11.75v2.25M2.75 2.75l10.5 10.5"/></svg>
 </template>
 
@@ -211,31 +282,58 @@
 const $ = (id) => document.getElementById(id);
 const send = (message) => window.ipc.postMessage(JSON.stringify(message));
 const BARS = 9;
-const OUTCOME_MS = 1100;
-/** Problems carry more words, and they matter. */
-const PROBLEM_MS = 2400;
+const MAC = /Mac/.test(navigator.platform);
+const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 const PROBLEM = new Set(["failed", "muted"]);
 const PLACEHOLDER = "Ask anything, or say what to do";
 /** The most reminders the pill lists before it counts the rest. */
 const ROWS = 4;
+/** What a first-time user can try. */
+const EXAMPLES = [
+  "Mute Slack until 4",
+  "Reply to Anna that Thursday works",
+  MAC ? "Turn on dark mode" : "Free up 20 GB on C:",
+];
+
+/**
+ * How long an outcome stays: a moment to notice it, then time to read it.
+ * Problems and advice stay longer, since they ask the user to do something.
+ */
+function shownFor(state) {
+  const chars = [state.label, state.took, state.next].reduce((n, s) => n + (s ? s.length : 0), 0);
+  const reading = 350 + (PROBLEM.has(state.mark) ? 70 : 55) * chars;
+  const least = state.next ? 3000 : PROBLEM.has(state.mark) ? 2400 : 1100;
+  return Math.min(6000, Math.max(least, reading));
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
 
 function bars(count, working) {
-  const row = document.createElement("span");
-  row.className = working ? "bars working" : "bars";
+  const row = el("span", working ? "bars working" : "bars");
   for (let i = 0; i < count; i++) {
-    const bar = document.createElement("span");
-    bar.className = "bar";
+    const bar = el("span", "bar");
     if (working) bar.style.animationDelay = `${i * 70}ms`;
     row.append(bar);
   }
   return row;
 }
 
+/** A ring that turns: a step that is running. */
+function spinner() {
+  const ring = el("span", "spin");
+  ring.setAttribute("aria-hidden", "true");
+  return ring;
+}
+
 /** Room for an icon, so words below one start on its edge. */
 function gap() {
-  const space = document.createElement("span");
-  space.className = "gap";
-  return space;
+  return el("span", "gap");
 }
 
 function icon(mark) {
@@ -258,9 +356,26 @@ const island = {
   ready: false,
   /** Whether the model is still answering. */
   busy: false,
+  /** The run on screen, patched row by row as it grows. */
+  run: null,
+  /** Timers of the thinking words. */
+  waits: [],
+  /** Whether a question for consent is shown: the number of steps in a plan, or true. */
+  deciding: false,
+  /** Whether the empty panel may show examples or what Trice learned. */
+  empty: false,
+  teaching: false,
+  learned: 0,
+  /** Running animations, ended when the next view comes. */
+  moving: [],
+  /** What a screen reader has yet to hear, said in one breath. */
+  queue: [],
+  flushing: 0,
 
   show(state) {
     clearTimeout(this.timer);
+    for (const motion of this.moving) motion.cancel();
+    this.moving = [];
     const pill = $("pill");
     pill.classList.remove("leaving");
     switch (state.kind) {
@@ -282,35 +397,44 @@ const island = {
         return;
       case "watching": {
         this.meter = null;
-        const mark = document.createElement("span");
-        mark.className = "mark";
-        const dot = document.createElement("span");
-        dot.className = "dot";
-        const hint = document.createElement("span");
-        hint.className = "took";
-        hint.textContent = "Tap the key when done";
-        mark.append(dot, "Watching", hint);
+        const mark = el("span", "mark");
+        mark.append(el("span", "dot"), "Watching", el("span", "took", "Tap the key when done"));
         this.pillWith(mark);
         this.say("Watching. Tap the key when done, or say done.");
         return;
       }
       case "outcome": {
         this.meter = null;
-        const mark = document.createElement("span");
-        mark.className = PROBLEM.has(state.mark) ? "mark problem" : "mark";
-        mark.append(icon(state.mark), state.label);
-        if (state.took) {
-          const took = document.createElement("span");
-          took.className = "took";
-          took.textContent = state.took;
+        const problem = PROBLEM.has(state.mark);
+        const mark = el("span", problem ? "mark problem" : "mark");
+        mark.append(icon(state.mark));
+        if (state.next) {
+          mark.classList.add("advice");
+          const words = el("span", "words");
+          words.append(el("span", "", state.label), el("span", "next", state.next));
+          mark.append(words);
+        } else {
+          mark.append(state.label);
+        }
+        if (state.took || state.learned) {
+          const took = el("span", "took");
+          if (state.learned) {
+            // The seconds are the proof; the step count adds nothing to it.
+            const time = state.took ? ` · ${state.took.split(" · ")[0]}` : "";
+            took.append(el("span", "learned", "Learned"), time);
+          } else {
+            took.textContent = state.took;
+          }
           mark.append(took);
         }
         this.pillWith(mark);
-        this.say(state.took ? `${state.label}, ${state.took}` : state.label);
+        pill.classList.toggle("advice", !!state.next);
+        const said = [state.label, state.learned ? "learned" : "", state.took, state.next].filter(Boolean);
+        this.say(said.join(", "));
         this.timer = setTimeout(() => {
           pill.classList.add("leaving");
           this.timer = setTimeout(() => { this.show({ kind: "hidden" }); send({ type: "faded" }); }, 170);
-        }, PROBLEM.has(state.mark) ? PROBLEM_MS : OUTCOME_MS);
+        }, shownFor(state));
         return;
       }
       case "reminders": {
@@ -318,27 +442,23 @@ const island = {
         const due = state.due;
         const shown = due.length > ROWS ? due.slice(0, ROWS - 1) : due;
         const rows = shown.map((reminder, i) => {
-          const row = document.createElement("span");
-          row.className = "mark reminder";
-          const label = document.createElement("span");
-          label.className = "label";
-          label.textContent = reminder.text;
-          const at = document.createElement("time");
-          at.textContent = reminder.at;
-          row.append(i === 0 ? icon("reminder") : gap(), label, at);
+          const row = el("span", "mark reminder");
+          row.append(i === 0 ? icon("reminder") : gap(), el("span", "label", reminder.text), el("time", "", reminder.at));
           return row;
         });
         if (shown.length < due.length) {
-          const more = document.createElement("span");
-          more.className = "mark reminder more";
+          const more = el("span", "mark reminder more");
           more.append(gap(), `${due.length - shown.length} more`);
           rows.push(more);
         }
+        // Nothing here goes away by itself, so the way out is on it.
+        const dismiss = el("span", "mark reminder dismiss");
+        dismiss.append(gap(), "Tap the key to dismiss");
+        rows.push(dismiss);
         this.pillWith(...rows);
-        $("pill").classList.add("reminding");
-        $("pill").classList.toggle("list", rows.length > 1);
+        $("pill").classList.add("reminding", "list");
         const said = due.map((reminder) => `${reminder.text}, ${reminder.at}`).join("; ");
-        this.say(`${due.length > 1 ? "Reminders" : "Reminder"}: ${said}`);
+        this.say(`${due.length > 1 ? "Reminders" : "Reminder"}: ${said}. Tap the key to dismiss.`);
         return;
       }
       case "ask":
@@ -351,11 +471,13 @@ const island = {
         $("ask").placeholder = PLACEHOLDER;
         this.setAnswer(null);
         if (state.undo) this.offerUndo(state.undo);
+        this.teach(state);
         $("ask").focus();
         return;
       case "ask-listening":
         this.panel();
         this.withdrawUndo();
+        this.stopTeaching();
         this.history.fill(0);
         this.meter = bars(BARS, false);
         $("ask-bars").replaceChildren(...this.meter.children);
@@ -366,6 +488,7 @@ const island = {
         return;
       case "ask-text":
         this.panel();
+        this.stopTeaching();
         this.meter = null;
         $("ask-bars").hidden = true;
         $("ask").value = state.text;
@@ -373,48 +496,57 @@ const island = {
         this.asked = state.text.trim();
         $("ask").focus();
         return;
-      case "thinking":
+      case "thinking": {
         this.panel();
         this.meter = null;
         $("ask-bars").hidden = true;
         $("ask").placeholder = PLACEHOLDER;
-        this.setAnswer(bars(5, true));
+        const box = el("div", "thinking");
+        const words = el("span", "thinking-words");
+        box.append(bars(5, true), words);
+        this.setAnswer(box);
         $("answer").setAttribute("aria-busy", "true");
+        // Words come only if the wait is long enough to need them.
+        this.waits = [
+          setTimeout(() => { words.textContent = "Thinking…"; }, 800),
+          setTimeout(() => { words.textContent = "Still working"; this.say("Still working"); }, 8000),
+        ];
         this.busy = true;
         this.say("Thinking");
         return;
+      }
       case "answer": {
         this.panel();
-        this.setAnswer(run(state.lines, state.done));
-        // The work goes on at the bottom, so that is where to look.
-        $("answer").scrollTop = $("answer").scrollHeight;
+        const area = $("answer");
+        const live = !!this.run && this.run.box.isConnected;
+        // Follow the work only if the reader is already at its end.
+        const following = !live || area.scrollHeight - area.scrollTop - area.clientHeight < 24;
+        if (!live) {
+          const box = el("div", "run");
+          this.setAnswer(box);
+          this.run = { box, rows: [], next: null };
+        }
+        patchRun(this.run, state.lines, state.done, live);
+        if (following) area.scrollTop = area.scrollHeight;
         $("credit").textContent = state.credit || "";
         $("credit").hidden = !state.credit;
         $("panel").classList.add("answered");
-        $("answer").setAttribute("aria-busy", String(!state.done));
+        area.setAttribute("aria-busy", String(!state.done));
         this.busy = !state.done;
         const words = lastWords(state.lines);
         this.ready = state.done && state.insert && !!words;
         this.offerInsert();
-        if (state.done) this.say(words || "Done");
+        if (state.done) this.announce(words || "Done", true);
         return;
       }
       case "consent": {
         this.panel();
         this.meter = null;
         $("ask-bars").hidden = true;
-        const box = document.createElement("div");
-        box.className = "consent";
+        const box = el("div", "consent");
         box.id = "consent-text";
         box.append(...consentParts(state));
-        this.setAnswer(box);
-        $("consent").textContent = state.act;
-        $("choices").dataset.id = state.id;
-        $("choices").hidden = false;
-        $("escape").textContent = "cancel";
-        // The least harmful choice has the keyboard, so an Enter meant for
-        // the question never says yes.
-        $("decline").focus();
+        this.decide(box, state, 0);
         this.say([state.question, state.exact, state.consequence].filter(Boolean).join(" "));
         send({ type: "asking", id: state.id });
         return;
@@ -423,32 +555,24 @@ const island = {
         this.panel();
         this.meter = null;
         $("ask-bars").hidden = true;
-        const box = document.createElement("div");
-        box.className = "consent";
+        const box = el("div", "consent");
         box.id = "consent-text";
         const [only] = state.steps;
         if (state.steps.length === 1) {
           box.append(...consentParts(only));
         } else {
-          const lead = document.createElement("p");
-          lead.className = "question";
-          lead.textContent = `Run these ${state.steps.length} steps?`;
-          const list = document.createElement("ol");
-          list.className = "steps";
+          const list = el("ol", "steps");
           for (const step of state.steps) {
-            const item = document.createElement("li");
+            const item = el("li");
             item.append(...consentParts(step));
             list.append(item);
           }
-          box.append(lead, list);
+          box.append(el("p", "question", `Run these ${state.steps.length} steps?`));
+          const scope = reachSummary(state.steps);
+          if (scope) box.append(el("p", "consequence scope", scope));
+          box.append(list);
         }
-        this.setAnswer(box);
-        $("consent").textContent = state.act;
-        $("choices").dataset.id = state.id;
-        $("choices").hidden = false;
-        $("escape").textContent = "cancel";
-        // As for one question: the least harmful choice has the keyboard.
-        $("decline").focus();
+        this.decide(box, state, state.steps.length > 1 ? state.steps.length : 0);
         this.say(state.steps.map((step) => [step.question, step.exact, step.consequence].filter(Boolean).join(" ")).join(" "));
         send({ type: "asking", id: state.id });
         return;
@@ -458,21 +582,19 @@ const island = {
         this.meter = null;
         $("ask-bars").hidden = true;
         $("ask").placeholder = PLACEHOLDER;
-        const box = document.createElement("div");
-        box.className = "problem-text";
-        const words = document.createElement("div");
-        const text = document.createElement("p");
-        text.textContent = state.text;
-        words.append(text);
+        const box = el("div", "problem-text");
+        const words = el("div");
+        words.append(el("p", "", state.text));
+        if (state.key) words.append(keyForm());
         if (state.fix) {
-          const fix = document.createElement("p");
-          fix.className = "fix";
+          const fix = el("p", "fix");
           fix.innerHTML = state.fix; // trusted: written by Trice, not by a model
           words.append(fix);
         }
         box.append(icon("failed"), words);
         this.setAnswer(box);
-        this.say(`${state.text} ${fixText(state.fix)}`);
+        this.say(`${state.text} ${state.key ? "Paste a Claude API key to connect one. " : ""}${fixText(state.fix)}`);
+        if (state.key) $("key").focus();
         return;
       }
     }
@@ -489,23 +611,69 @@ const island = {
     }
   },
 
+  /**
+   * Shows the pill. The first show, from the key, has no motion: it happens a hundred times a day.
+   * Only a change while the Island is already up fades the new content in.
+   */
   pillWith(...content) {
+    const before = this.view;
     this.view = "pill";
     $("panel-stage").hidden = true;
-    $("pill").classList.remove("reminding", "list");
+    $("pill").classList.remove("reminding", "list", "advice");
     $("pill").replaceChildren(...content);
     $("pill-stage").hidden = false;
+    if (before !== "hidden") {
+      for (const node of content) {
+        this.moving.push(node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: EASE }));
+      }
+    }
   },
 
+  /**
+   * Shows the panel. From the pill, the panel opens out of it: a clip that grows from the pill's
+   * size to the panel's (a reveal, not a resize), its content a beat behind. Under reduced motion
+   * it is a plain fade. The first show, from the key, has no motion.
+   */
   panel() {
+    const was = this.view === "pill" ? $("pill").getBoundingClientRect() : null;
     this.view = "panel";
     $("pill-stage").hidden = true;
-    $("panel-stage").hidden = false;
+    const stage = $("panel-stage");
+    const shown = !stage.hidden;
+    stage.hidden = false;
+    if (!was || shown) return;
+    const panel = $("panel");
+    const box = panel.getBoundingClientRect();
+    if (REDUCED.matches) {
+      this.moving.push(panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: EASE }));
+      return;
+    }
+    const side = Math.max(0, (box.width - was.width) / 2);
+    const below = Math.max(0, box.height - was.height);
+    const from = `inset(0px ${side}px ${below}px ${side}px round 18px)`;
+    // The far end reaches past the panel, so the shadow is not cut off when the clip ends.
+    const to = "inset(0px -48px -48px -48px round 16px)";
+    this.moving.push(panel.animate({ clipPath: [from, to] }, { duration: 200, easing: EASE }));
+    for (const part of panel.children) {
+      this.moving.push(part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay: 60, easing: EASE, fill: "backwards" }));
+    }
   },
 
   setAnswer(node) {
-    $("answer").replaceChildren(...(node ? [node] : []));
-    $("answer").removeAttribute("aria-busy");
+    const area = $("answer");
+    area.replaceChildren(...(node ? [node] : []));
+    area.removeAttribute("aria-busy");
+    area.classList.remove("decision", "fades");
+    area.removeAttribute("tabindex");
+    area.removeAttribute("role");
+    area.removeAttribute("aria-label");
+    for (const wait of this.waits) clearTimeout(wait);
+    this.waits = [];
+    this.run = null;
+    this.deciding = false;
+    this.stopTeaching();
+    $("consent").disabled = false;
+    $("more").hidden = true;
     $("credit").hidden = true;
     $("choices").hidden = true;
     $("escape").textContent = "close";
@@ -516,12 +684,109 @@ const island = {
     $("undo").hidden = true;
     $("ask").setAttribute("aria-describedby", "destination");
   },
+
+  /** Puts a question for consent in the answer area, with its buttons. `steps` is a plan's length, or 0. */
+  decide(box, state, steps) {
+    this.setAnswer(box);
+    const area = $("answer");
+    area.classList.add("decision");
+    // A scroll area the keyboard can reach, so a long plan can be read without the mouse.
+    area.tabIndex = 0;
+    area.setAttribute("role", "region");
+    area.setAttribute("aria-label", steps ? "Steps that will run" : "What will run");
+    const yes = $("consent");
+    const key = el("kbd", "", MAC ? "⌘↵" : "Ctrl+↵");
+    key.setAttribute("aria-hidden", "true");
+    yes.replaceChildren(state.act, key);
+    yes.setAttribute("aria-keyshortcuts", MAC ? "Meta+Enter" : "Control+Enter");
+    $("choices").dataset.id = state.id;
+    $("choices").hidden = false;
+    $("escape").textContent = "cancel";
+    this.deciding = steps || true;
+    this.guard();
+    // The least harmful choice has the keyboard, so an Enter meant for
+    // the question never says yes.
+    $("decline").focus();
+    requestAnimationFrame(() => this.guard());
+  },
+
+  /**
+   * Yes waits until all of what it says yes to has been on screen. While part of it is below the
+   * fold, the edge fades and the footer says how much is left.
+   */
+  guard() {
+    if (!this.deciding) return;
+    const area = $("answer");
+    const below = area.scrollHeight - area.clientHeight > 1;
+    let unseen = 0;
+    if (below) {
+      const edge = area.scrollTop + area.clientHeight + 1;
+      const items = area.querySelectorAll(".steps > li");
+      if (items.length) {
+        for (const item of items) if (item.offsetTop + item.offsetHeight > edge) unseen++;
+      } else if (edge < area.scrollHeight) {
+        unseen = 1;
+      }
+    }
+    $("consent").disabled = unseen > 0;
+    $("consent").setAttribute("aria-describedby", unseen > 0 ? "consent-text more" : "consent-text");
+    area.classList.toggle("fades", unseen > 0);
+    $("more").hidden = unseen === 0;
+    $("more").textContent =
+      typeof this.deciding === "number"
+        ? `Scroll to read ${unseen} more ${unseen === 1 ? "step" : "steps"}`
+        : "Scroll to read the rest";
+  },
+
+  /** The empty panel says how to speak, and what to try, until the user knows. */
+  teach(state) {
+    $("speak").hidden = !state.hotkey;
+    $("hotkey").replaceChildren(...(state.hotkey || "").split("+").filter(Boolean).map((key) => el("kbd", "", key)));
+    this.empty = !state.undo;
+    this.teaching = !!state.teach;
+    this.learned = state.learned | 0;
+    const box = $("teach");
+    if (this.teaching) {
+      const lead = el("p", "", "Say or type something like");
+      lead.id = "teach-lead";
+      const list = el("ul", "examples");
+      list.setAttribute("aria-labelledby", "teach-lead");
+      list.setAttribute("role", "list");
+      for (const text of EXAMPLES) {
+        const item = el("li");
+        const button = el("button", "quiet example", text);
+        button.type = "button";
+        // The example goes into the field to be changed, not sent: it names someone and something.
+        button.addEventListener("click", () => {
+          $("ask").value = text;
+          $("ask").focus();
+          this.renderTeach();
+        });
+        item.append(button);
+        list.append(item);
+      }
+      box.replaceChildren(lead, list);
+    } else if (this.learned > 0) {
+      const n = this.learned;
+      box.replaceChildren(el("p", "", `Trice has learned ${n} of your ${n === 1 ? "phrase" : "phrases"}. It does them without asking the model.`));
+    } else {
+      box.replaceChildren();
+    }
+    this.renderTeach();
+  },
+  renderTeach() {
+    $("teach").hidden = !(this.empty && !$("ask").value.trim() && $("teach").hasChildNodes());
+  },
+  stopTeaching() {
+    this.empty = false;
+    $("speak").hidden = true;
+    $("teach").hidden = true;
+  },
+
   /** Offers to undo the latest action, until the user starts a new ask. `said` is what it did. */
   offerUndo(said) {
-    const done = document.createElement("p");
-    done.className = "done";
+    const done = el("p", "done", said);
     done.id = "done";
-    done.textContent = said;
     $("answer").replaceChildren(done);
     $("undo").hidden = false;
     $("ask").setAttribute("aria-describedby", "destination done");
@@ -535,6 +800,38 @@ const island = {
     $("insert").hidden = !(this.ready && $("ask").value.trim() === this.asked);
   },
 
+  /** Whether the key the page sent was kept. */
+  keySaved(saved) {
+    const save = $("key-save");
+    if (!save) return;
+    save.disabled = false;
+    save.textContent = "Save key";
+    if (saved) {
+      $("key").value = "";
+      this.say("Key saved");
+      return;
+    }
+    const status = $("key-status");
+    status.textContent = "Couldn't save the key. Try again, or use the command below.";
+    status.hidden = false;
+    $("key").focus();
+  },
+
+  /**
+   * Tells a screen reader what finished, no more often than every 600 ms, so a quick run is one
+   * sentence and not twenty. A failure, or the end of the run, goes at once.
+   */
+  announce(text, now) {
+    this.queue.push(text);
+    if (now) return this.flush();
+    if (!this.flushing) this.flushing = setTimeout(() => this.flush(), 600);
+  },
+  flush() {
+    clearTimeout(this.flushing);
+    this.flushing = 0;
+    if (this.queue.length) this.say(this.queue.splice(0).join(". "));
+  },
+
   /** Tells a screen reader what changed. The region stays in the page so it is announced reliably. */
   /** The same words twice are announced twice: the region empties first. */
   say(text) {
@@ -545,49 +842,81 @@ const island = {
 window.island = island;
 
 /** The mark of a part that is not running, and the words that say what holds a part up. */
-const PART_MARKS = { done: "inserted", waiting: "nothing" };
+const PART_MARKS = { done: "inserted", waiting: "nothing", "needs-you": "pause" };
 const PART_STATES = { waiting: "Waiting", "needs-you": "Needs your yes", failed: "Failed" };
+const STEP_STATES = { failed: "Failed" };
 
-/** What Trice says and does, in order: its words as text, each step as a row
- *  marked with how far it came. While Trice works between steps, a row of bars says so. */
-function run(lines, done) {
-  const box = document.createElement("div");
-  box.className = "run";
-  for (const line of lines) {
-    const text = line.text.trim();
-    if (!text) continue;
-    const row = document.createElement("p");
-    if (line.kind === "said") {
-      row.className = "said";
-      row.textContent = text;
-    } else if (line.kind === "part") {
-      row.className = `part ${line.state}`;
-      const mark = line.state === "running" ? bars(3, true) : icon(PART_MARKS[line.state] ?? "failed");
-      const words = document.createElement("span");
-      words.append(text);
-      if (PART_STATES[line.state]) {
-        const state = document.createElement("span");
-        state.className = "state";
-        state.textContent = PART_STATES[line.state];
-        words.append(state);
-      }
-      row.append(mark, words);
-    } else {
-      row.className = `step ${line.state}`;
-      const mark = line.state === "running" ? bars(3, true) : icon(line.state === "done" ? "inserted" : "failed");
-      row.append(mark, text);
+/** One row of a run: Trice's words as text, a step or a part marked with how far it came. */
+function runRow(line, text) {
+  if (line.kind === "said") return el("p", "said", text);
+  const part = line.kind === "part";
+  const row = el("p", `${part ? "part" : "step"} ${line.state}`);
+  const named = line.state === "done" ? "inserted" : "failed";
+  const mark = line.state === "running" ? spinner() : icon(part ? (PART_MARKS[line.state] ?? "failed") : named);
+  const words = el("span");
+  words.append(text);
+  const state = (part ? PART_STATES : STEP_STATES)[line.state];
+  if (state) words.append(el("span", "state", state));
+  row.append(mark, words);
+  return row;
+}
+
+/** What a screen reader hears when a row settles: what it came to, and for a failure or a wait, at once. */
+function settled(line, text) {
+  if (line.kind === "said") return;
+  if (line.state === "done") island.announce(text, false);
+  else if (line.state === "failed") island.announce(`Failed: ${text}`, true);
+  else if (line.state === "needs-you") island.announce(`Needs your yes: ${text}`, true);
+}
+
+/**
+ * What Trice says and does, in order. The rows already on screen stay: one that changed is
+ * swapped, one that only grew its words is edited in place, and only new rows are added, so
+ * the reader's place, selection and scroll hold. While Trice works between steps, bars say so.
+ */
+function patchRun(view, lines, done, entering) {
+  const items = lines.map((line) => [line, line.text.trim()]).filter(([, text]) => text);
+  const added = [];
+  items.forEach(([line, text], i) => {
+    const sig = `${line.kind}|${line.state ?? ""}|${text}`;
+    const row = view.rows[i];
+    if (row && row.sig === sig) return;
+    if (row && row.kind === "said" && line.kind === "said") {
+      row.el.textContent = text;
+      row.sig = sig;
+      return;
     }
-    box.append(row);
+    const node = runRow(line, text);
+    if (row) {
+      row.el.replaceWith(node);
+      row.el = node;
+      row.kind = line.kind;
+      row.sig = sig;
+    } else {
+      view.box.insertBefore(node, view.next);
+      view.rows[i] = { el: node, kind: line.kind, sig };
+      added.push(node);
+    }
+    settled(line, text);
+  });
+  while (view.rows.length > items.length) view.rows.pop().el.remove();
+  if (entering) {
+    added.forEach((node, i) => {
+      node.classList.add("enter");
+      node.style.animationDelay = `${Math.min(i, 4) * 40}ms`;
+    });
   }
-  const last = box.lastElementChild;
-  const between =
-    !last || ((last.classList.contains("step") || last.classList.contains("part")) && !last.classList.contains("running"));
-  if (!done && between) {
-    const working = bars(5, true);
-    working.classList.add("next");
-    box.append(working);
+  const last = view.rows[view.rows.length - 1]?.el;
+  const between = !last || ((last.classList.contains("step") || last.classList.contains("part")) && !last.classList.contains("running"));
+  const waiting = !done && between;
+  if (waiting && !view.next) {
+    view.next = bars(5, true);
+    view.next.classList.add("next");
+    view.box.append(view.next);
+  } else if (!waiting && view.next) {
+    view.next.remove();
+    view.next = null;
   }
-  return box;
 }
 
 /** The last words Trice said, which answer the question. */
@@ -600,6 +929,45 @@ function fixText(markup) {
   const scratch = document.createElement("p");
   scratch.innerHTML = markup || "";
   return scratch.textContent;
+}
+
+/** The field that takes a Claude API key. It lives in the page only until it is sent, and is never read back. */
+function keyForm() {
+  const form = el("form", "keyform");
+  const label = el("label", "", "Paste a Claude API key to connect one. Keys are at console.anthropic.com.");
+  label.htmlFor = "key";
+  const row = el("div", "keyrow");
+  const input = el("input");
+  input.id = "key";
+  input.type = "password";
+  input.name = "claude-api-key";
+  input.placeholder = "sk-ant-…";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const save = el("button", "", "Save key");
+  save.id = "key-save";
+  save.type = "submit";
+  row.append(input, save);
+  const status = el("p", "keystatus");
+  status.id = "key-status";
+  status.setAttribute("role", "alert");
+  status.hidden = true;
+  form.append(label, row, status);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const key = input.value.trim();
+    if (!key) {
+      status.textContent = "Paste a key first.";
+      status.hidden = false;
+      input.focus();
+      return;
+    }
+    status.hidden = true;
+    save.disabled = true;
+    save.textContent = "Saving…";
+    send({ type: "save-key", key });
+  });
+  return form;
 }
 
 // Enter inserts the answer while the field holds its question, and asks otherwise.
@@ -617,11 +985,11 @@ $("ask").addEventListener("input", () => {
   island.withdrawUndo();
   $("panel").classList.remove("answered");
   island.offerInsert();
+  island.renderTeach();
 });
 $("insert").addEventListener("click", () => send({ type: "insert" }));
 
 // Undo is the platform's own key, taken from the field only while nothing was typed in it.
-const MAC = /Mac/.test(navigator.platform);
 $("undo-key").textContent = MAC ? "⌘Z" : "Ctrl+Z";
 $("undo").setAttribute("aria-keyshortcuts", MAC ? "Meta+Z" : "Control+Z");
 function undo() {
@@ -632,21 +1000,26 @@ function undo() {
 }
 $("undo").addEventListener("click", undo);
 
+/** How many of a plan's steps reach other people, and how many cannot be undone. */
+function reachSummary(steps) {
+  const others = steps.filter((step) => step.reach === "others").length;
+  const permanent = steps.filter((step) => step.reach === "permanent").length;
+  const parts = [];
+  if (others) parts.push(`${others} ${others === 1 ? "reaches" : "reach"} other people`);
+  if (permanent) parts.push(`${permanent} cannot be undone`);
+  return parts.length ? `${parts.join(". ")}.` : "";
+}
+
 // What Trice says of one effect: the question, what runs exactly as it runs, what follows.
 function consentParts(step) {
-  const question = document.createElement("p");
-  question.className = "question";
-  question.textContent = step.question;
-  const parts = [question];
-  if (step.exact) {
-    const exact = document.createElement("pre");
-    exact.className = "exact";
-    exact.textContent = step.exact;
-    parts.push(exact);
+  const parts = [el("p", "question", step.question)];
+  if (step.exact) parts.push(el("pre", "exact", step.exact));
+  const consequence = el("p", step.reach ? "consequence reach" : "consequence");
+  if (step.reach) {
+    consequence.append(icon("failed"), el("span", "", step.consequence));
+  } else {
+    consequence.textContent = step.consequence;
   }
-  const consequence = document.createElement("p");
-  consequence.className = "consequence";
-  consequence.textContent = step.consequence;
   parts.push(consequence);
   return parts;
 }
@@ -654,6 +1027,7 @@ function consentParts(step) {
 function consent(given) {
   const choices = $("choices");
   if (choices.hidden) return;
+  if (given && $("consent").disabled) return;
   choices.hidden = true;
   $("escape").textContent = "close";
   $("ask").focus();
@@ -661,10 +1035,30 @@ function consent(given) {
 }
 $("decline").addEventListener("click", () => consent(false));
 $("consent").addEventListener("click", () => consent(true));
+$("answer").addEventListener("scroll", () => island.guard());
 document.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
   if (event.key === "Escape") send({ type: "dismiss" });
-  const undoKey = event.key.toLowerCase() === "z" && (MAC ? event.metaKey : event.ctrlKey);
+  const modifier = MAC ? event.metaKey : event.ctrlKey;
+  if (event.key === "Enter" && modifier && !$("choices").hidden) {
+    event.preventDefault();
+    consent(true);
+    return;
+  }
+  // Cancel has the keyboard, so the arrow and page keys read the list for it.
+  const area = $("answer");
+  if (island.deciding && document.activeElement !== area && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const page = area.clientHeight - 40;
+    const move = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page }[event.key];
+    if (move) {
+      event.preventDefault();
+      area.scrollBy({ top: move });
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      area.scrollTo({ top: event.key === "Home" ? 0 : area.scrollHeight });
+    }
+  }
+  const undoKey = event.key.toLowerCase() === "z" && modifier;
   if (undoKey && !event.shiftKey && !event.altKey && !$("undo").hidden && !$("ask").value) {
     event.preventDefault();
     undo();
@@ -676,6 +1070,7 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 new ResizeObserver(() => {
   const stage = island.view === "panel" ? $("panel-stage") : $("pill-stage");
   send({ type: "size", height: Math.ceil(stage.getBoundingClientRect().height) });
+  island.guard();
 }).observe(document.body);
 
 send({ type: "ready" });

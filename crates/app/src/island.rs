@@ -8,9 +8,11 @@
 
 use crate::answer::Line;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::{Window, WindowBuilder};
+use trice_core::ActionClass;
 use trice_verbs::Consent;
 use wry::{WebView, WebViewBuilder};
 
@@ -38,19 +40,33 @@ pub enum View<'a> {
     /// Speech is being turned into text.
     Working,
     /// How a gesture ended, shown briefly; `took` says how long a run
-    /// that acted took, and in how many steps.
+    /// that acted took, and in how many steps. `next` says what to do
+    /// about it, for an outcome the user can do something about, and
+    /// `learned` that a Convention or Path did the work, without the model.
     Outcome {
         mark: Mark,
         label: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         took: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        next: Option<&'a str>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        learned: bool,
     },
     /// The panel, open for typing; `app` is where results will go. `undo`
     /// is what the latest action did, while it can still be undone.
+    /// `hotkey` names the gesture key; `teach` asks for examples to be
+    /// shown, while the user is new to Trice; `learned` is how many asks
+    /// Trice has learned to answer without the model.
     Ask {
         app: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         undo: Option<&'a str>,
+        hotkey: &'a str,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        teach: bool,
+        #[serde(skip_serializing_if = "is_zero")]
+        learned: usize,
     },
     /// The key is held while the panel is open.
     AskListening,
@@ -84,6 +100,8 @@ pub enum View<'a> {
         exact: Option<&'a str>,
         consequence: &'a str,
         act: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reach: Option<Reach>,
     },
     /// Trice asks once for every step that needs a yes, each in its own
     /// words and in the order they run; one button runs them all. `id`
@@ -94,8 +112,57 @@ pub enum View<'a> {
         act: &'a str,
     },
     /// Something the user has to act on, with how to fix it. `fix` is
-    /// trusted markup written by Trice, never by a model.
-    Problem { text: &'a str, fix: &'a str },
+    /// trusted markup written by Trice, never by a model. `key` asks for
+    /// a field to paste a model's API key into.
+    Problem {
+        text: &'a str,
+        fix: &'a str,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        key: bool,
+    },
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// How far an effect that asks for consent reaches, when it reaches
+/// beyond the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reach {
+    /// Other people will see it.
+    Others,
+    /// It cannot be undone.
+    Permanent,
+}
+
+impl Reach {
+    pub fn of(class: ActionClass) -> Option<Self> {
+        match class {
+            ActionClass::Reversible => None,
+            ActionClass::Shared => Some(Self::Others),
+            ActionClass::Irreversible => Some(Self::Permanent),
+        }
+    }
+}
+
+/// A secret the page sent. It never prints, so no log line, event or
+/// error message can carry it by accident.
+#[derive(Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(…)")
+    }
 }
 
 /// One step of a plan as the Island shows it.
@@ -105,6 +172,8 @@ pub struct Planned<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     exact: Option<&'a str>,
     consequence: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reach: Option<Reach>,
 }
 
 impl<'a> From<&'a Consent> for Planned<'a> {
@@ -113,6 +182,7 @@ impl<'a> From<&'a Consent> for Planned<'a> {
             question: &consent.question,
             exact: consent.exact.as_deref(),
             consequence: &consent.consequence,
+            reach: Reach::of(consent.class),
         }
     }
 }
@@ -135,6 +205,17 @@ pub enum Mark {
     Muted,
 }
 
+/// What the empty panel tells a user about Trice itself.
+#[derive(Debug, Clone, Copy)]
+pub struct Teaching<'a> {
+    /// The gesture key as people write it, such as "Ctrl+Shift+Space".
+    pub hotkey: &'a str,
+    /// Whether to show examples of what to ask.
+    pub examples: bool,
+    /// How many asks Trice has learned to answer without the model.
+    pub learned: usize,
+}
+
 /// What the page tells Trice.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -147,6 +228,8 @@ pub enum Message {
     Dismiss,
     /// The user wants the latest action undone.
     Undo,
+    /// The user pasted an API key to connect a model.
+    SaveKey { key: Secret },
     /// An outcome finished fading out.
     Faded,
     /// The page has loaded and can show things.
@@ -264,8 +347,14 @@ impl Island {
     }
 
     /// Opens the panel and gives it the keyboard; results go to `app`.
-    pub fn ask(&mut self, app: &str, undo: Option<&str>) {
-        self.show(&View::Ask { app, undo });
+    pub fn ask(&mut self, app: &str, undo: Option<&str>, teaching: Teaching<'_>) {
+        self.show(&View::Ask {
+            app,
+            undo,
+            hotkey: teaching.hotkey,
+            teach: teaching.examples,
+            learned: teaching.learned,
+        });
         trice_desktop::set_surface_interactive(&self.window, true);
         self.interactive = true;
         if trice_desktop::focus_surface(&self.window) {
@@ -310,6 +399,13 @@ impl Island {
     pub fn level(&self, rms: f32) {
         if self.shown && self.loaded {
             self.eval(&format!("island.level({rms})"));
+        }
+    }
+
+    /// Tells the page whether the key it sent was saved.
+    pub fn key_saved(&self, saved: bool) {
+        if self.loaded {
+            self.eval(&format!("island.keySaved({saved})"));
         }
     }
 
@@ -400,10 +496,34 @@ mod tests {
             mark: Mark::Inserted,
             label: "Inserted",
             took: None,
+            next: None,
+            learned: false,
         };
         assert_eq!(
             serde_json::to_string(&view).unwrap(),
             r#"{"kind":"outcome","mark":"inserted","label":"Inserted"}"#
+        );
+        let view = View::Outcome {
+            mark: Mark::Inserted,
+            label: "Turned on dark mode",
+            took: Some("0.1 s · 1 step"),
+            next: None,
+            learned: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&view).unwrap(),
+            r#"{"kind":"outcome","mark":"inserted","label":"Turned on dark mode","took":"0.1 s · 1 step","learned":true}"#
+        );
+        let view = View::Ask {
+            app: "Notepad",
+            undo: None,
+            hotkey: "Ctrl+Shift+Space",
+            teach: true,
+            learned: 0,
+        };
+        assert_eq!(
+            serde_json::to_string(&view).unwrap(),
+            r#"{"kind":"ask","app":"Notepad","hotkey":"Ctrl+Shift+Space","teach":true}"#
         );
         let lines = [
             Line::Said {
@@ -431,5 +551,23 @@ mod tests {
         );
         let message: Message = serde_json::from_str(r#"{"type":"size","height":52}"#).unwrap();
         assert!(matches!(message, Message::Size { height } if height == 52.0));
+    }
+
+    #[test]
+    fn a_key_from_the_page_never_prints() {
+        let message: Message =
+            serde_json::from_str(r#"{"type":"save-key","key":"sk-ant-secret"}"#).unwrap();
+        assert!(!format!("{message:?}").contains("secret"));
+        let Message::SaveKey { key } = message else {
+            panic!("a key was sent");
+        };
+        assert_eq!(key.expose(), "sk-ant-secret");
+    }
+
+    #[test]
+    fn only_effects_beyond_the_user_have_a_reach() {
+        assert_eq!(Reach::of(ActionClass::Reversible), None);
+        assert_eq!(Reach::of(ActionClass::Shared), Some(Reach::Others));
+        assert_eq!(Reach::of(ActionClass::Irreversible), Some(Reach::Permanent));
     }
 }
