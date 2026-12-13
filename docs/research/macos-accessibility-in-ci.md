@@ -54,3 +54,18 @@ The `gesture-macos` job therefore writes a row for the test binary into both
 databases, restarts `tccd`, and the tests fail loudly when
 `AXIsProcessTrusted` is false. Whether the write is accepted is decided by the
 runs of that job; the results are in the pull request.
+
+## What the `gesture-macos` job found
+
+On `macos-latest` (arm64), `sudo sqlite3` wrote the `kTCCServiceAccessibility`
+row for the test binary into both the system and the user `TCC.db` without
+error, so SIP does not stop the write on the hosted image. The tests then ran
+with `AXIsProcessTrusted` true and read, typed into and operated TextEdit.
+`sudo launchctl kickstart -k system/com.apple.tccd` answers "Could not find
+service" and is harmless; the grant was seen without it. Screen Recording was
+not needed and not granted.
+
+Two things about the tests, found the hard way: `NSWorkspace`'s list of
+running apps is not refreshed in a process without a run loop, so each test
+runs in its own process; and a document changed only through its Accessibility
+value is not marked as edited, so closing its window asks nothing.
