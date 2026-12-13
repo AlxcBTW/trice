@@ -13,7 +13,7 @@
 set -uo pipefail
 export MSYS_NO_PATHCONV=1
 SEL="$1"; NAME="$2"; MODEL="${3:-claude-opus-5-5}"; MAXMIN="${4:-10}"
-HERE="$(cd "$(dirname "$0")/.." && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd -W)"
 TRICE_ZIP="${TRICE_ZIP:?path to trice.zip}"
 OUT="${OUT:?results folder}/$NAME"; mkdir -p "$OUT/results"
 RAM="${RAM:-8G}"; CORES="${CORES:-8}"; MIN_FREE_GB="${MIN_FREE_GB:-22}"
