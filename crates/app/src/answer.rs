@@ -150,7 +150,7 @@ never documents, photos or videos), and have it print what it did.\n\
 the user wants attached, and save it (Ctrl+S) without sending.\n\
 - A document open from a file is changed only once the file is: unless the user said not to \
 save, save it in its own format (Ctrl+S, and when the app asks whether to keep the format, keep \
-it) and look that the app no longer shows it as modified.\n\
+it) and check that the app no longer shows it as modified.\n\
 - Read the request as the user means it. When a feature or setting goes by another name but \
 clearly does what they mean, do that and say in your last sentence how you read it; say it cannot \
 be done only when nothing on this computer can do what they mean. When the form of a result is \
