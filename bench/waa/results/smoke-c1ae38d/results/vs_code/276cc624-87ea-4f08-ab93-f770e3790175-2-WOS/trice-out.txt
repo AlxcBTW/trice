@@ -1,0 +1,17 @@
+I'll open VS Code's settings and set the line length to 100.
+  ✓ Code, window “Welcome - Visual Studio Code [Administrator]”
+  ✓ Clicked button “Continue without Signing In” in Code.
+  ✓ Clicked button “Get Started” in Code.
+  ✓ Pressed ctrl+comma in Code.
+  ✓ Code, window “Welcome - Visual Studio Code [Administrator]”
+  ✓ Code, window “Welcome - Visual Studio Code [Administrator]”
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I've set up the change, but it waits for your yes and hasn't run yet. Once you approve, a command will write two settings to your VS Code user settings file (settings.json) and keep everything else in it. I took "line length" to mean two things: a guide line drawn at column 100 (editor.rulers) and word wrap at column 100 (editor.wordWrapColumn). The wrap setting only does anything if word wrap is set to wrap at that column. To get there, I closed VS Code's welcome screen without signing in and kept its default theme.
+Trice will do this:
+  Run this in PowerShell?
+    $p = "$env:APPDATA\Code\User\settings.json"; New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null; $s = if ((Test-Path $p) -and (Get-Content $p -Raw).Trim()) { Get-Content $p -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }; $s | Add-Member -Force NoteProperty 'editor.rulers' @(100); $s | Add-Member -Force NoteProperty 'editor.wordWrapColumn' 100; [System.IO.File]::WriteAllText($p, ($s | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding($false))); Get-Content $p
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✓ Checked: The settings file now sets the line length to 100. Trice's command added `"editor.rulers": [100]` and `"editor.…
+I set VS Code's line length to 100 characters in your user settings, with a ruler at column 100 and the wrap column at 100, and the settings file now shows both values.
+Tokens: 165567 read (75% from the cache), 2381 written.
