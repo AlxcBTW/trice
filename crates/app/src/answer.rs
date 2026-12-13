@@ -200,9 +200,13 @@ impl Provider {
     fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, Unset> {
         let model = var("TRICE_MODEL");
         if let Some(key) = var("ANTHROPIC_API_KEY") {
+            // A model named for a local service (chosen in onboarding before
+            // a Claude key was added) means nothing to Claude.
             return Ok(Self::Claude {
                 key,
-                model: model.unwrap_or_else(|| CLAUDE_MODEL.into()),
+                model: model
+                    .filter(|model| model.starts_with("claude"))
+                    .unwrap_or_else(|| CLAUDE_MODEL.into()),
             });
         }
         let key = var("OPENAI_API_KEY");
@@ -2193,6 +2197,14 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(haiku.model(), "claude-haiku-5-5");
+        // A local model chosen before the key was added stays with the local service.
+        let after_local = Provider::from_vars(vars(&[
+            ("ANTHROPIC_API_KEY", "k"),
+            ("OPENAI_BASE_URL", "http://localhost:11434/v1/"),
+            ("TRICE_MODEL", "llama4"),
+        ]))
+        .unwrap();
+        assert_eq!(after_local.model(), CLAUDE_MODEL);
     }
 
     #[test]

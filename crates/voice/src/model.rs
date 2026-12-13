@@ -9,8 +9,9 @@
 //! cjpais/transcribe-rs (MIT).
 
 use std::fs;
-use std::io;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{RunOptions, Session, SessionOutputs};
@@ -55,23 +56,43 @@ const QUIET_SPAN: usize = 1_600;
 
 /// Makes sure the complete model is in `folder`, downloading what is missing.
 ///
-/// `progress` is told the name and size of each file before it downloads.
-pub fn ensure_model(folder: &Path, mut progress: impl FnMut(&str, u64)) -> Result<(), VoiceError> {
+/// `progress` is told the name, the bytes so far and the size of each file:
+/// once before it downloads (0 bytes), then about every 200 ms while bytes
+/// arrive, and once more when the file is whole.
+pub fn ensure_model(
+    folder: &Path,
+    mut progress: impl FnMut(&str, u64, u64),
+) -> Result<(), VoiceError> {
     fs::create_dir_all(folder).map_err(download)?;
     for (name, size) in FILES {
         let path = folder.join(name);
         if complete(&path, size) {
             continue;
         }
-        progress(name, size);
+        progress(name, 0, size);
         let partial = folder.join(format!("{name}.partial"));
         let mut response = ureq::get(format!("{SOURCE}/{name}"))
             .call()
             .map_err(download)?;
         let mut file = fs::File::create(&partial).map_err(download)?;
-        let written =
-            io::copy(&mut response.body_mut().as_reader(), &mut file).map_err(download)?;
+        let mut body = response.body_mut().as_reader();
+        let mut chunk = vec![0; 64 * 1024];
+        let mut written = 0u64;
+        let mut told = Instant::now();
+        loop {
+            let read = body.read(&mut chunk).map_err(download)?;
+            if read == 0 {
+                break;
+            }
+            file.write_all(&chunk[..read]).map_err(download)?;
+            written += read as u64;
+            if told.elapsed() >= Duration::from_millis(200) {
+                progress(name, written, size);
+                told = Instant::now();
+            }
+        }
         drop(file);
+        progress(name, written, size);
         if written != size {
             let _ = fs::remove_file(&partial);
             return Err(VoiceError::Download(format!(

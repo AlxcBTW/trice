@@ -659,10 +659,16 @@ fn text_markdown_and_word_documents_are_written_read_back_and_undone() {
     assert_eq!(said, "Created n.md: 2 lines.");
     assert_eq!(
         std::fs::read_to_string(p.root.join("Documents/n.md")).unwrap(),
-        "# Brief\nline two\n"
+        "# Brief\nline two"
     );
     kept.unwrap().put_back().unwrap();
     assert!(!p.root.join("Documents/n.md").exists());
+    // A file meant to hold only a value holds only that value.
+    run(r#"{"path":"Documents/count.txt","text":"22"}"#).unwrap();
+    assert_eq!(
+        std::fs::read(p.root.join("Documents/count.txt")).unwrap(),
+        b"22"
+    );
 
     let text = "# Brief: Anna Berg\nCall at 2 pm.\n## Open\n- Question about the \"lease\" & <rent>\n- Attachment: plan.pdf\n\n1. First\n2. Second\n\n| Date | Who |\n|---|---|\n| 2026-12-10 | Anna |\n| 2026-12-12 | Me | extra |";
     let json = serde_json::json!({"path": "Documents/Brief Anna.docx", "text": text}).to_string();
