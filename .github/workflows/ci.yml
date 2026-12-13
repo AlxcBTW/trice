@@ -86,3 +86,48 @@ jobs:
         env:
           TRICE_BENCH_DRY: "1"
         run: cargo test --release --locked -p trice --test bench -- --ignored --exact dry_run --nocapture
+
+  # The macOS desktop path on a real macOS desktop: TextEdit's window is read
+  # through the Accessibility API, typed into and operated. A hosted runner
+  # lets the job write the test binary into the TCC database (see
+  # docs/research/macos-accessibility-in-ci.md); no key or mouse event is
+  # sent, the tests set values and press buttons through Accessibility.
+  gesture-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gesture-macos
+      - name: Build the tests
+        id: build
+        run: |
+          cargo test --locked -p trice-desktop --test macos_apps --no-run --message-format=json > build.json
+          exe="$(jq -r 'select(.executable != null and .target.name == "macos_apps") | .executable' build.json | tail -n 1)"
+          test -x "$exe"
+          echo "exe=$exe" >> "$GITHUB_OUTPUT"
+      - name: Say what the runner is
+        run: |
+          sw_vers
+          csrutil status || true
+          whoami
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" ".schema access" || true
+      - name: Allow the tests to use Accessibility
+        env:
+          EXE: ${{ steps.build.outputs.exe }}
+        run: |
+          set -u
+          sql="INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES('kTCCServiceAccessibility','$EXE',1,2,4,1,0,strftime('%s','now'));"
+          user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          system_db="/Library/Application Support/com.apple.TCC/TCC.db"
+          sqlite3 -cmd ".timeout 10000" "$user_db" "$sql" && echo "user database: written" || echo "user database: refused"
+          sudo sqlite3 -cmd ".timeout 10000" "$system_db" "$sql" && echo "system database: written" || echo "system database: refused"
+          sudo sqlite3 "$system_db" "SELECT service, client, auth_value FROM access WHERE client = '$EXE';" || true
+          sudo launchctl kickstart -k system/com.apple.tccd || true
+          launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true
+          sleep 2
+      - name: Read, type into and operate TextEdit
+        run: ${{ steps.build.outputs.exe }} --ignored --test-threads=1 --nocapture
