@@ -78,3 +78,12 @@ marks `CGWindowListCreateImage` "Deprecated: Please use ScreenCaptureKit
 instead"). It needs Screen Recording, so the `gesture-macos` job writes a
 `kTCCServiceScreenCapture` row for the test binary next to the Accessibility
 row. The results of that are in the pull request that added it.
+
+On `macos-latest` the same `sudo sqlite3` insert for `kTCCServiceScreenCapture`
+was accepted in both databases, and `CGPreflightScreenCaptureAccess` then
+returned true, so `SCScreenshotManager` took the picture without a prompt. The
+runner's display has a backing scale of 1 (a 673 by 439 point window gave a
+673 by 439 pixel picture), so the mapping across a scale of 2 is covered by a
+unit test in `picture.rs`, not by CI. A test process has no window-server
+connection until something asks for one; without it CoreGraphics stops with
+`CGS_REQUIRE_INIT`, so `see-app` asks for the main display first.
