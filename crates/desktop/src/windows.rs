@@ -649,7 +649,7 @@ pub(crate) fn focused_field() -> Option<Field> {
         let automation = automation.as_ref()?;
         // SAFETY: calls on COM objects made on this thread.
         unsafe {
-            let element = automation.GetFocusedElement().ok()?;
+            let element = focused_element(automation)?;
             if element.CurrentIsPassword().ok()?.as_bool() {
                 return None;
             }
@@ -658,6 +658,28 @@ pub(crate) fn focused_field() -> Option<Field> {
         }
     })
 }
+
+/// The element that has the keyboard. The first lookup of a fresh UI Automation
+/// client can fail outright, within a fraction of a millisecond and with the app
+/// plainly in front: the client has not connected to the focus yet, and the
+/// next lookup works. The selection is read on a new thread for every key
+/// press, so every read starts cold. When no element has the keyboard, the
+/// retries cost a few milliseconds.
+unsafe fn focused_element(automation: &IUIAutomation) -> Option<IUIAutomationElement> {
+    for attempt in 0..FOCUS_TRIES {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // SAFETY: a call on a COM object made on this thread.
+        if let Ok(element) = unsafe { automation.GetFocusedElement() } {
+            return Some(element);
+        }
+    }
+    None
+}
+
+/// How often the element with the keyboard is asked for before giving up.
+const FOCUS_TRIES: u32 = 4;
 
 /// The text selected in the element that has the keyboard, or in the
 /// nearest of its containers that holds text, as a page holds a link; at
@@ -670,7 +692,7 @@ pub(crate) fn selected_text(most: usize) -> Option<String> {
         let most = i32::try_from(most).unwrap_or(i32::MAX);
         // SAFETY: calls on COM objects made on this thread.
         unsafe {
-            let mut element = automation.GetFocusedElement().ok()?;
+            let mut element = focused_element(automation)?;
             if element.CurrentIsPassword().ok()?.as_bool() {
                 return None;
             }
