@@ -91,7 +91,9 @@ jobs:
   # through the Accessibility API, typed into and operated. A hosted runner
   # lets the job write the test binary into the TCC database (see
   # docs/research/macos-accessibility-in-ci.md); no key or mouse event is
-  # sent, the tests set values and press buttons through Accessibility.
+  # sent to read and type: the tests set values and press buttons through
+  # Accessibility. The picture tests take a picture of the window with
+  # ScreenCaptureKit (Screen Recording) and click once at a point of it.
   gesture-macos:
     runs-on: macos-latest
     steps:
@@ -115,12 +117,13 @@ jobs:
           csrutil status || true
           whoami
           sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" ".schema access" || true
-      - name: Allow the tests to use Accessibility
+      - name: Allow the tests to use Accessibility and Screen Recording
         env:
           EXE: ${{ steps.build.outputs.exe }}
         run: |
           set -u
-          sql="INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES('kTCCServiceAccessibility','$EXE',1,2,4,1,0,strftime('%s','now'));"
+          row() { echo "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES('$1','$EXE',1,2,4,1,0,strftime('%s','now'));"; }
+          sql="$(row kTCCServiceAccessibility) $(row kTCCServiceScreenCapture)"
           user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
           system_db="/Library/Application Support/com.apple.TCC/TCC.db"
           sqlite3 -cmd ".timeout 10000" "$user_db" "$sql" && echo "user database: written" || echo "user database: refused"

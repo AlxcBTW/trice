@@ -69,3 +69,12 @@ Two things about the tests, found the hard way: `NSWorkspace`'s list of
 running apps is not refreshed in a process without a run loop, so each test
 runs in its own process; and a document changed only through its Accessibility
 value is not marked as edited, so closing its window asks nothing.
+
+## Screen Recording for the picture tests
+
+`see-app` on macOS (ADR 0021) uses ScreenCaptureKit's `SCScreenshotManager`
+(macOS 14 and later; Apple's documentation lists it as "macOS 14.0+" and
+marks `CGWindowListCreateImage` "Deprecated: Please use ScreenCaptureKit
+instead"). It needs Screen Recording, so the `gesture-macos` job writes a
+`kTCCServiceScreenCapture` row for the test binary next to the Accessibility
+row. The results of that are in the pull request that added it.
