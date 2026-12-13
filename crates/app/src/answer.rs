@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use trice_core::part::is_marker;
 use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Pace, Tokens, Verdict, gate};
 use trice_desktop::Selected;
-use trice_verbs::{Ask, Consent, Contract, Picture, Ran, Undo, Verbs};
+use trice_verbs::{Ask, Consent, Contract, Permission, Picture, Ran, Undo, Verbs};
 
 use crate::parts::{self, PartState, Parts};
 use crate::plan::{Attempt, Plan};
@@ -354,6 +354,7 @@ impl Provider {
         }
         let mut turns = 0;
         let mut checks = 0;
+        let mut told_another_way = false;
         let mut course = Course::default();
         // What the model said before the check sent it back to finish: if
         // the finishing runs out of turns, the user still gets that answer.
@@ -394,8 +395,24 @@ impl Provider {
                 if let Some(streamed) = streamed.as_mut() {
                     streamed.release(so_far);
                 }
-                // What clicks, typing and keys did only the apps show: Trice
-                // checks, and the model finishes what is missing (ADR 0019).
+                // A run that failed at its one way is told once to try
+                // another before it ends (ADR 0041).
+                let counts = |verb: &str| {
+                    verbs
+                        .and_then(|verbs| verbs.contract(verb))
+                        .is_some_and(mendable)
+                };
+                if !told_another_way && stuck(actions, &counts) {
+                    told_another_way = true;
+                    pace.notes += 1;
+                    earlier = Some(turn.text.trim().to_owned()).filter(|said| !said.is_empty());
+                    messages.push(turn.assistant);
+                    messages.push(json!({"role": "user", "content": ANOTHER_WAY}));
+                    continue;
+                }
+                // What clicks, typing and keys did only the apps show, and
+                // what a command did only a look shows: Trice checks, and the
+                // model finishes what is missing (ADR 0019, ADR 0040).
                 // Steps that wait for the plan are checked once it has run.
                 let unconfirmed = verbs.filter(|verbs| {
                     unconfirmed(verbs, actions) && !question.plan.is_some_and(Plan::waits)
@@ -875,13 +892,72 @@ struct Done<'a> {
     pace: &'a mut Pace,
 }
 
-/// Whether `actions` did something only the apps can confirm.
+/// Whether `actions` did something only a look afterwards can confirm: what
+/// only the apps show, or a command, whose report says only that it ended
+/// (ADR 0040).
+/// What Trice tells a run that failed at its one way and wants to stop.
+const ANOTHER_WAY: &str = "Trice note: your last step failed, and you tried only one way. \
+    Before you stop, try another way to the same result: another verb, or a command that \
+    differs where the error points. If it truly cannot be done, say which part cannot and \
+    why. Do not say it is done unless a step did it.";
+
+/// Whether a verb's failure is one another way may mend: it acts, and it
+/// does not just open an app, a page or a folder, which fails when that is
+/// not there.
+fn mendable(contract: &Contract) -> bool {
+    contract.acts()
+        && !contract.permissions.iter().any(|permission| {
+            matches!(
+                permission,
+                Permission::OpenApp | Permission::OpenLink | Permission::OpenFolder
+            )
+        })
+}
+
+/// Whether a run that wants to stop failed at its one way: its last step
+/// that `counts` failed, the user refused none, and since its first failure
+/// it went only one way.
+fn stuck(actions: &[Action], counts: &dyn Fn(&str) -> bool) -> bool {
+    let acting: Vec<&Action> = actions
+        .iter()
+        .filter(|action| counts(&action.verb))
+        .collect();
+    let (Some(first), Some(last)) = (acting.iter().position(|action| !action.done), acting.last())
+    else {
+        return false;
+    };
+    // Words Trice itself writes when the user says no: that is an answer,
+    // not a failure to mend.
+    let refused = acting
+        .iter()
+        .any(|action| action.report.contains("The user chose not to"));
+    let ways: HashSet<String> = acting[first..].iter().map(|action| way(action)).collect();
+    !last.done && !refused && ways.len() < 2
+}
+
+/// The way a step went: its verb, and for a command its first word.
+fn way(action: &Action) -> String {
+    let program = serde_json::from_str::<Value>(&action.input)
+        .ok()
+        .and_then(|input| {
+            input
+                .get("command")
+                .and_then(Value::as_str)
+                .and_then(|command| command.split_whitespace().next())
+                .map(str::to_lowercase)
+        });
+    match program {
+        Some(program) => format!("{} {program}", action.verb),
+        None => action.verb.clone(),
+    }
+}
+
 fn unconfirmed(verbs: &Verbs, actions: &[Action]) -> bool {
     actions.iter().any(|action| {
         action.done
             && verbs
                 .contract(&action.verb)
-                .is_some_and(|contract| !contract.confirms_itself())
+                .is_some_and(|contract| contract.checked())
     })
 }
 
@@ -2563,6 +2639,27 @@ mod tests {
             Ok(())
         }
 
+        fn shell(&self) -> Option<&'static str> {
+            Some("PowerShell")
+        }
+
+        /// A command that names a missing file fails; any other lists two.
+        fn run_command(&self, command: &str) -> Result<trice_verbs::Printed, String> {
+            self.done.lock().unwrap().push(format!("command {command}"));
+            Ok(match command.contains("missing") {
+                true => trice_verbs::Printed {
+                    code: Some(1),
+                    out: String::new(),
+                    err: "Cannot find path 'missing'.".into(),
+                },
+                false => trice_verbs::Printed {
+                    code: Some(0),
+                    out: "a.txt\nb.txt".into(),
+                    err: String::new(),
+                },
+            })
+        }
+
         fn look(&self, app: Option<&str>) -> Result<trice_core::Look, String> {
             let app = match app {
                 Some("Discord") => Some("Discord"),
@@ -2730,12 +2827,21 @@ mod tests {
     fn a_call_after_one_that_replaced_the_look_does_not_go_by_its_numbers() {
         let desktop = std::sync::Arc::new(Nowhere::default());
         let verbs = verbs_on(std::sync::Arc::clone(&desktop));
-        let (provider, _sent) = stand_in(message_of(&[
+        let mut replies = message_of(&[
             ("open-app", r#"{"name":"Discord"}"#),
             ("click", r#"{"control":1}"#),
-        ]));
+        ]);
+        // Its last step did not run, so it is told to try another way
+        // before it ends, and says what came of it.
+        let said =
+            json!({"choices": [{"delta": {"content": "Discord is open; the click did not run."}}]});
+        replies.push((200, stream(&[said])));
+        let (provider, _sent) = stand_in(replies);
         let reply = provider.answer(&QUESTION, Some(&verbs), &nobody(), |_| {});
-        assert_eq!(reply.text.unwrap(), "Done.");
+        assert_eq!(
+            reply.text.unwrap(),
+            "Discord is open; the click did not run."
+        );
         assert_eq!(desktop.did(), ["open Discord"]);
         let click = &reply.actions[1];
         assert!(!click.done);
@@ -3361,6 +3467,176 @@ mod tests {
         asking.0.answer(&QUESTION, None, &nobody(), |_| {});
         let asked = asking.1.recv().unwrap();
         assert!(!asked.contains("Trice may:"), "{asked}");
+    }
+
+    #[test]
+    fn a_run_that_only_ran_a_command_is_checked_without_the_models_words() {
+        let call = |id: &str, name: &str, input: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": name, "arguments": input}}]}, "finish_reason": "tool_calls"}]});
+        let said = |text: &str| json!({"choices": [{"delta": {"content": text}}]});
+        let replies = vec![
+            (
+                200,
+                stream(&[call(
+                    "c1",
+                    "run-command",
+                    r#"{"command":"Get-ChildItem -Name"}"#,
+                )]),
+            ),
+            (200, stream(&[said("Listed your files.")])),
+            (200, stream(&[said("DONE: a.txt and b.txt are listed.")])),
+        ];
+        let (provider, sent) = stand_in(replies);
+        let yes: Ask = std::sync::Arc::new(|_| true);
+        let reply = provider.answer(&QUESTION, Some(&verbs()), &yes, |_| {});
+        assert_eq!(reply.text.unwrap(), "Listed your files.");
+        assert_eq!(
+            reply.check,
+            Some(Check {
+                verdict: Verdict::Done,
+                why: "a.txt and b.txt are listed.".into()
+            })
+        );
+        let requests: Vec<String> = sent.try_iter().collect();
+        assert_eq!(requests.len(), 3);
+        let check = &requests[2];
+        assert!(!check.contains("Listed your files."), "{check}");
+        assert!(
+            check.contains("exists exactly as asked"),
+            "the command's done sentence: {check}"
+        );
+    }
+
+    #[test]
+    fn a_command_that_failed_is_not_done() {
+        let call = |id: &str, name: &str, input: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": name, "arguments": input}}]}, "finish_reason": "tool_calls"}]});
+        let said = |text: &str| json!({"choices": [{"delta": {"content": text}}]});
+        let replies = vec![
+            (
+                200,
+                stream(&[call(
+                    "c1",
+                    "run-command",
+                    r#"{"command":"Remove-Item missing"}"#,
+                )]),
+            ),
+            (200, stream(&[said("The file was not there to remove.")])),
+            // Told once to try another way, it says what cannot be done.
+            (
+                200,
+                stream(&[said("It cannot be done: there is no file called missing.")]),
+            ),
+        ];
+        let (provider, sent) = stand_in(replies);
+        let yes: Ask = std::sync::Arc::new(|_| true);
+        let reply = provider.answer(&QUESTION, Some(&verbs()), &yes, |_| {});
+        assert_eq!(
+            reply.text.unwrap(),
+            "It cannot be done: there is no file called missing."
+        );
+        assert_eq!(reply.actions.len(), 1);
+        assert!(!reply.actions[0].done, "{:?}", reply.actions[0]);
+        assert!(
+            reply.actions[0]
+                .report
+                .contains("it ended with exit code 1"),
+            "{:?}",
+            reply.actions[0]
+        );
+        assert_eq!(reply.check, None, "nothing was done, so nothing to check");
+        let requests: Vec<String> = sent.try_iter().collect();
+        assert_eq!(requests.len(), 3);
+        assert!(!requests[1].contains("Trice note: your last step failed"));
+        assert!(requests[2].contains("Trice note: your last step failed"));
+        assert_eq!(reply.pace.notes, 1, "{:?}", reply.pace);
+    }
+
+    #[test]
+    fn a_run_that_failed_at_one_way_tries_another_before_it_ends() {
+        let call = |id: &str, input: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "function": {"name": "run-command", "arguments": input}}]}, "finish_reason": "tool_calls"}]});
+        let said = |text: &str| json!({"choices": [{"delta": {"content": text}}]});
+        let replies = vec![
+            (
+                200,
+                stream(&[call("c1", r#"{"command":"Remove-Item missing"}"#)]),
+            ),
+            (200, stream(&[said("That did not work.")])),
+            (
+                200,
+                stream(&[call("c2", r#"{"command":"Get-ChildItem -Name"}"#)]),
+            ),
+            (200, stream(&[said("Listed them instead.")])),
+            (200, stream(&[said("DONE: the files are listed.")])),
+        ];
+        let (provider, sent) = stand_in(replies);
+        let yes: Ask = std::sync::Arc::new(|_| true);
+        let reply = provider.answer(&QUESTION, Some(&verbs()), &yes, |_| {});
+        assert_eq!(reply.text.unwrap(), "Listed them instead.");
+        assert_eq!(reply.actions.len(), 2);
+        assert!(reply.actions[1].done);
+        let requests: Vec<String> = sent.try_iter().collect();
+        assert_eq!(requests.len(), 5);
+        let told = requests
+            .iter()
+            .filter(|request| request.contains("Trice note: your last step failed"))
+            .count();
+        // Told once; the note stays in the conversation after it, and the
+        // check, a conversation of its own, never sees it.
+        assert_eq!(told, 2);
+        assert!(!requests[4].contains("Trice note: your last step failed"));
+    }
+
+    #[test]
+    fn a_run_is_not_told_to_try_again_after_a_second_way_or_a_no() {
+        let failed = |verb: &str, input: &str, report: &str| Action {
+            verb: verb.into(),
+            input: input.into(),
+            report: report.into(),
+            done: false,
+            changed: false,
+        };
+        let worked = |verb: &str| Action {
+            done: true,
+            ..failed(verb, "{}", "Did it.")
+        };
+        let all = |_: &str| true;
+        let one = [failed(
+            "run-command",
+            r#"{"command":"Remove-Item x"}"#,
+            "exit code 1",
+        )];
+        assert!(stuck(&one, &all));
+        let same_way = [
+            one[0].clone(),
+            failed(
+                "run-command",
+                r#"{"command":"remove-item y"}"#,
+                "exit code 1",
+            ),
+        ];
+        assert!(
+            stuck(&same_way, &all),
+            "the same program again is the same way"
+        );
+        let two_ways = [
+            one[0].clone(),
+            failed("run-command", r#"{"command":"del x"}"#, "exit code 1"),
+        ];
+        assert!(!stuck(&two_ways, &all));
+        let mended = [one[0].clone(), worked("click")];
+        assert!(!stuck(&mended, &all));
+        let refused = [failed(
+            "run-command",
+            r#"{"command":"Remove-Item x"}"#,
+            "The user chose not to run the command, so Trice ran nothing.",
+        )];
+        assert!(!stuck(&refused, &all));
+        let only_opened = [failed(
+            "open-app",
+            r#"{"name":"Paint"}"#,
+            "No app called Paint.",
+        )];
+        assert!(!stuck(&only_opened, &|verb| verb != "open-app"));
+        assert!(!stuck(&[], &all));
     }
 
     #[test]

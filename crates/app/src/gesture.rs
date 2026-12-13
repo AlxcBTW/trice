@@ -3135,6 +3135,10 @@ impl trice_verbs::Desktop for Desktop {
         trice_desktop::folder_path(to_folder(folder)).ok()
     }
 
+    fn holders(&self, path: &std::path::Path) -> Vec<String> {
+        trice_desktop::holders(path)
+    }
+
     fn open_folder(&self, folder: trice_verbs::Folder) -> std::result::Result<(), String> {
         use trice_desktop::Folder as To;
         use trice_verbs::Folder::*;

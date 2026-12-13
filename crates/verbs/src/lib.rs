@@ -331,6 +331,13 @@ pub trait Desktop: Send + Sync {
         None
     }
 
+    /// The apps that hold `path` open so that it cannot be replaced, by
+    /// the names the user knows them by; none where Trice cannot tell.
+    fn holders(&self, path: &std::path::Path) -> Vec<String> {
+        let _ = path;
+        Vec::new()
+    }
+
     /// Gets `url`, already checked to be https on a host the verb names,
     /// and returns its body.
     fn fetch(&self, url: &str) -> Result<String, String> {
@@ -866,6 +873,9 @@ impl Sound {
 /// "23 MB", "1.2 GB".
 fn size(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes == 1 {
+        return "1 byte".into();
+    }
     if bytes < 1024 {
         return format!("{bytes} bytes");
     }
@@ -1110,6 +1120,18 @@ impl Contract {
                     | Permission::Drag
             )
         })
+    }
+
+    /// Whether a run that used it is looked at afterwards by the check
+    /// (ADR 0040): its report is not a read-back of its effect. Besides what
+    /// does not confirm itself, a command's report is what it printed and its
+    /// exit code, which say that it ended, not that it did what was asked.
+    pub fn checked(&self) -> bool {
+        !self.confirms_itself()
+            || self
+                .permissions
+                .iter()
+                .any(|permission| matches!(permission, Permission::Command))
     }
 
     /// Whether what it reports can be text from outside Trice, which may
@@ -2114,14 +2136,14 @@ impl bindings::trice::verb::desktop::Host for Run {
         rows: Option<String>,
     ) -> Result<String, String> {
         self.may(Permission::ReadDocument)?;
-        let folders = documents::files::Folders::of(&*self.desktop)?;
+        let folders = documents::files::Folders::of(&self.desktop)?;
         let select = documents::Select { pages, sheet, rows };
         documents::read(&folders, &path, &select, documents::BUDGET)
     }
 
     fn edit_spreadsheet(&mut self, request: String) -> Result<String, String> {
         self.may(Permission::EditDocument)?;
-        let folders = documents::files::Folders::of(&*self.desktop)?;
+        let folders = documents::files::Folders::of(&self.desktop)?;
         let (said, kept) =
             documents::edit::run(&folders, &request, &self.ask, documents::files::MOST_BYTES)?;
         if let Some(kept) = kept {
@@ -2132,7 +2154,7 @@ impl bindings::trice::verb::desktop::Host for Run {
 
     fn write_document(&mut self, request: String) -> Result<String, String> {
         self.may(Permission::EditDocument)?;
-        let folders = documents::files::Folders::of(&*self.desktop)?;
+        let folders = documents::files::Folders::of(&self.desktop)?;
         let (said, kept) =
             documents::write::run(&folders, &request, &self.ask, documents::files::MOST_BYTES)?;
         if let Some(kept) = kept {
@@ -2195,7 +2217,23 @@ impl bindings::trice::verb::desktop::Host for Run {
         if printed.out.trim().is_empty() && printed.err.trim().is_empty() {
             report.push_str(" It printed nothing.");
         }
-        Ok(report)
+        // A command that failed or was stopped did not do what was asked,
+        // even if it changed something on the way: the model reads the same
+        // report, as an error, with the way on (ADR 0040).
+        let way_on = match printed.code {
+            Some(0) => return Ok(report),
+            Some(_) => {
+                "Do not run it again unchanged: change what the errors name, such as leaving \
+                 that item out or using another command, and look with read-document at what \
+                 it already changed."
+            }
+            None => {
+                "Do not run it again unchanged: make it do less at once, or start it with \
+                 open-app or open-folder if it is a program that keeps running."
+            }
+        };
+        report.push_str(&format!("\n{way_on}"));
+        Err(report)
     }
 
     fn open_folder(&mut self, folder: Place) -> Result<(), String> {
@@ -2767,6 +2805,11 @@ mod tests {
                 "Get-Content huge.log" => Printed {
                     code: Some(0),
                     out: "x".repeat(10_000),
+                    err: String::new(),
+                },
+                "Start-Sleep 999" => Printed {
+                    code: None,
+                    out: String::new(),
                     err: String::new(),
                 },
                 _ => Printed {
@@ -3935,11 +3978,13 @@ mod tests {
         for contract in verbs.contracts() {
             assert_eq!(
                 contract.done.is_some(),
-                !contract.confirms_itself(),
+                contract.checked(),
                 "{}",
                 contract.name
             );
         }
+        let command = verbs.contract("run-command").unwrap();
+        assert!(command.confirms_itself() && command.checked());
     }
 
     #[test]
@@ -4126,9 +4171,13 @@ mod tests {
             r#"{"command":"Remove-Item x"}"#,
             answer(true),
         );
-        assert_eq!(
-            failed.said.unwrap(),
-            "Ran it in PowerShell; it ended with exit code 1.\nErrors:\nSomething went wrong."
+        let failed = failed.said.unwrap_err();
+        assert!(
+            failed.starts_with(
+                "Ran it in PowerShell; it ended with exit code 1.\nErrors:\nSomething went wrong.\n\
+                 Do not run it again unchanged: change what the errors name"
+            ),
+            "a failed command is not done, and says the way on: {failed}"
         );
         let huge = verbs
             .run_asking(
@@ -4139,6 +4188,21 @@ mod tests {
             .said
             .unwrap();
         assert!(huge.contains("\n… 4000 characters left out …\n"), "{huge}");
+        let stopped = verbs
+            .run_asking(
+                "run-command",
+                r#"{"command":"Start-Sleep 999"}"#,
+                answer(true),
+            )
+            .said
+            .unwrap_err();
+        assert!(
+            stopped.starts_with(
+                "It ran too long in PowerShell and was stopped. It printed nothing.\n\
+                 Do not run it again unchanged: make it do less at once"
+            ),
+            "a command that ran too long is not done: {stopped}"
+        );
         assert!(huge.chars().count() < PRINTED + 100);
 
         let empty = verbs.run_asking("run-command", r#"{"command":" "}"#, answer(true));
@@ -4705,6 +4769,7 @@ mod tests {
     #[test]
     fn sizes_read_as_the_system_shows_them() {
         assert_eq!(size(512), "512 bytes");
+        assert_eq!(size(1), "1 byte");
         assert_eq!(size(4096), "4.0 KB");
         assert_eq!(size(23 << 20), "23 MB");
         assert_eq!(size(1_288_490_189), "1.2 GB");

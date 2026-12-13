@@ -584,7 +584,7 @@ pub(crate) fn run(
             (bytes, done, Some(sheet))
         }
     };
-    let kept = files::save(&path, &bytes, before)?;
+    let kept = folders.save(&path, &bytes, before)?;
     Ok((
         said(&name, sheet.as_deref(), request.new, replaced, &done),
         Some(kept),

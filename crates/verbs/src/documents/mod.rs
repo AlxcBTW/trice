@@ -108,6 +108,13 @@ pub(crate) fn read(
     budget: usize,
 ) -> Result<String, String> {
     let path = folders.resolve(given, true)?;
+    if path.is_dir() {
+        let (from, to) = match select.rows.as_deref() {
+            Some(rows) => span(rows, "rows")?,
+            None => (1, None),
+        };
+        return folders.list(&path, from, to);
+    }
     let name = files::name(&path);
     let extension = files::extension(&path);
     let kind = Kind::of(&extension).ok_or_else(|| {

@@ -143,9 +143,7 @@ impl Window {
                 return Self::read(target);
             }
             if Instant::now() >= until {
-                return Err(format!(
-                    "{app} has no window open. Open it first, then look again."
-                ));
+                return Err(no_window(app, &open_windows()));
             }
             thread::sleep(GLANCE);
         }
@@ -328,6 +326,32 @@ pub(crate) fn moved_on(expected: &Control, now: Option<&Control>) -> String {
 /// What Trice says when a window is not where the picture saw it.
 pub const MOVED: &str = "The window moved since the picture; see it again.";
 
+/// What Trice says when no open window belongs to `app`: the windows that
+/// are open, front first, by the names Trice finds them under, so that the
+/// model can name one of them instead of guessing again.
+fn no_window(app: &str, open: &[(String, String)]) -> String {
+    const SHOWN: usize = 8;
+    if open.is_empty() {
+        return format!("{app} has no window open, and no other app has one. Open it first.");
+    }
+    let listed: Vec<String> = open
+        .iter()
+        .take(SHOWN)
+        .map(|(name, title)| match title.trim() {
+            "" => name.clone(),
+            title => format!("{name} ({})", title.chars().take(60).collect::<String>()),
+        })
+        .collect();
+    let more = match open.len().saturating_sub(SHOWN) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!(
+        "{app} has no window open. Open windows: {}{more}. Name one of these, or open the app first.",
+        listed.join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,6 +366,30 @@ mod tests {
             value: None,
             state: State::default(),
         }
+    }
+
+    #[test]
+    fn an_app_without_a_window_names_the_windows_that_are_open() {
+        let open = vec![
+            (
+                "Soffice".to_owned(),
+                "Sheet1.xlsx - LibreOffice Calc".to_owned(),
+            ),
+            ("Explorer".to_owned(), String::new()),
+        ];
+        assert_eq!(
+            no_window("Spotify", &open),
+            "Spotify has no window open. Open windows: Soffice (Sheet1.xlsx - LibreOffice Calc), \
+             Explorer. Name one of these, or open the app first."
+        );
+        assert_eq!(
+            no_window("Spotify", &[]),
+            "Spotify has no window open, and no other app has one. Open it first."
+        );
+        let many: Vec<_> = (0..10)
+            .map(|i| (format!("App{i}"), String::new()))
+            .collect();
+        assert!(no_window("Spotify", &many).contains("App7 and 2 more."));
     }
 
     #[test]
