@@ -324,10 +324,8 @@ pub(crate) fn run(
             (bytes, counts(&blocks))
         }
         _ => {
-            let mut text = request.text.replace("\r\n", "\n");
-            if !text.ends_with('\n') {
-                text.push('\n');
-            }
+            // Exactly the text asked for: "only the number" means no added newline.
+            let text = request.text.replace("\r\n", "\n");
             let lines = text.lines().count();
             (
                 text.into_bytes(),
