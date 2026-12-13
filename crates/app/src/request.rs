@@ -4,8 +4,8 @@
 //! episode. It ends in failure when the task was not done, so scripts and
 //! the benchmark can tell.
 
-use std::io::{BufRead, Write};
-use std::sync::{Arc, Mutex, mpsc};
+use std::io::{BufRead, IsTerminal, Write};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -19,6 +19,7 @@ use crate::gesture::{Chore, Desktop, Hands, Keys};
 use crate::insert::Inserter;
 use crate::parts::PartState;
 use crate::plan::{self, Plan};
+use crate::term::{self, Tone};
 use crate::{learned, servers, settings};
 
 /// The longest a request may run before Trice stops and says what it was
@@ -35,7 +36,14 @@ enum Message {
 }
 
 /// Does what `text` asks, and says whether it was done.
-pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
+///
+/// On a terminal it shows a status line while it works, ends on a line that
+/// says whether the task was done, and leaves the tokens to `verbose`. When
+/// standard output is a file or a pipe, as for a script or the benchmark, it
+/// prints plain lines and always the tokens.
+pub fn run(paths: &Paths, text: &str, verbose: bool) -> Result<(), String> {
+    let tty = std::io::stdout().is_terminal();
+    let color = term::stdout_color();
     let provider = Provider::configured(paths)
         .map_err(|unset| format!("{} {}", unset.text, crate::doctor::plain(unset.fix)))?;
     let autonomy = settings::autonomy(paths)?;
@@ -67,6 +75,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
     let doing = Arc::new(Mutex::new(String::from("the model\'s first answer")));
     let noting = Arc::clone(&doing);
     let title = open_windows();
+    let _live = Live::start(tty && std::io::stderr().is_terminal());
     thread::Builder::new()
         .name("trice-answer".into())
         .spawn(move || {
@@ -81,12 +90,17 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
             let mut shown = 0;
             let mut out = std::io::stdout();
             let mut reply = provider.answer(&question, Some(&verbs), &ask, |run| {
-                shown = show(run, shown, false, &mut out);
+                let mut live = Live::lock();
+                live.clear();
+                shown = show(run, shown, false, color, &mut out);
+                live.text = status_text(run);
+                live.draw();
+                drop(live);
                 *noting.lock().unwrap_or_else(|e| e.into_inner()) = waiting_for(run);
             });
             // What needs a yes is asked once, as a plan (ADR 0029).
             if plan.waits() {
-                shown = show(&reply.run, shown, true, &mut out);
+                shown = show_now(&reply.run, shown, color, &mut out);
                 let approved = approved(&plan.consents());
                 let said = reply.text.clone();
                 plan.resolve(&mut reply, &verbs, approved, &ask);
@@ -118,7 +132,7 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
                     }
                 }
             }
-            show(&reply.run, shown, true, &mut out);
+            show_now(&reply.run, shown, color, &mut out);
             // As for a gesture: what a verb did stands even if the words
             // after it failed.
             let acted = !reply.undo.is_empty()
@@ -145,7 +159,10 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
             Err(_) => return Err("Trice stopped before it was done.".into()),
         }
     };
-    if !reply.tokens.is_empty() {
+    Live::stop();
+    // Tokens are developer data: a person at a terminal asks for them, and
+    // what reads the output (a script, the benchmark) always gets them.
+    if !reply.tokens.is_empty() && (verbose || !tty) {
         let cached = 100 * reply.tokens.cached / reply.tokens.input.max(1);
         println!(
             "Tokens: {} read ({cached}% from the cache), {} written.",
@@ -162,6 +179,12 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
         }
         _ => None,
     };
+    let steps = reply
+        .run
+        .lines
+        .iter()
+        .filter(|line| matches!(line, Line::Step { .. }))
+        .count();
     let answer = match (&reply.text, acted) {
         (Ok(words), true) => trice_core::closing_words(words),
         (Err(why), true) => trice_core::closing_words(&format!("Stopped: {why}")),
@@ -195,7 +218,146 @@ pub fn run(paths: &Paths, text: &str) -> Result<(), String> {
     }
     match unfinished {
         Some(why) => Err(why),
-        None => Ok(()),
+        None => {
+            if tty {
+                println!("{}", done_line(started.elapsed(), steps, color));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The last line of a request that was done: "✓ Done in 12 s · 4 steps".
+fn done_line(elapsed: Duration, steps: usize, color: bool) -> String {
+    let mut line = format!("Done in {}", term::duration(elapsed));
+    if steps > 0 {
+        line.push_str(&format!(" · {}", term::count(steps, "step", "steps")));
+    }
+    format!("{} {line}", term::paint("✓", Tone::Good, color))
+}
+
+/// The last line of a request that was not done: "✗ Not done: why".
+pub(crate) fn not_done_line(why: &str, color: bool) -> String {
+    let why = why.trim();
+    let why = match why.get(..9) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("not done:") => why[9..].trim(),
+        _ => why,
+    };
+    format!("{} Not done: {why}", term::paint("✗", Tone::Problem, color))
+}
+
+/// What the status line says Trice is doing: the step that runs, or that it
+/// is thinking.
+fn status_text(run: &Run) -> String {
+    match run.lines.last() {
+        Some(Line::Step {
+            text,
+            state: Step::Running,
+        })
+        | Some(Line::Part {
+            text,
+            state: PartState::Running,
+        }) => text.clone(),
+        _ => "Thinking".into(),
+    }
+}
+
+/// The status line: "… Opening the page · 12 s", cut to fit `width`.
+fn live_line(text: &str, waited: Duration, width: usize) -> String {
+    let tail = format!(" · {}", term::whole(waited.as_secs()));
+    let room = width.saturating_sub(tail.chars().count() + 2);
+    let text = match text.chars().count() > room {
+        true => format!(
+            "{}…",
+            text.chars()
+                .take(room.saturating_sub(1))
+                .collect::<String>()
+        ),
+        false => text.to_owned(),
+    };
+    format!("… {text}{tail}")
+}
+
+/// The line under the steps that says what Trice does now and for how
+/// long, on a terminal only. It is erased before anything else is printed.
+struct Live {
+    on: bool,
+    /// A question is on screen; the line stays out of its way.
+    paused: bool,
+    text: String,
+    since: Option<Instant>,
+    /// How many columns the line last took.
+    width: usize,
+}
+
+static LIVE: Mutex<Live> = Mutex::new(Live {
+    on: false,
+    paused: false,
+    text: String::new(),
+    since: None,
+    width: 0,
+});
+
+impl Live {
+    fn lock() -> MutexGuard<'static, Live> {
+        LIVE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Turns the line on (if `on`) and redraws it twice a second, so the
+    /// time keeps counting while a step runs. Dropping the result turns it off.
+    fn start(on: bool) -> LiveGuard {
+        if on {
+            let mut live = Self::lock();
+            live.on = true;
+            live.text = "Thinking".into();
+            live.since = Some(Instant::now());
+            live.draw();
+            thread::spawn(|| {
+                loop {
+                    thread::sleep(Duration::from_millis(500));
+                    let mut live = Live::lock();
+                    if !live.on {
+                        break;
+                    }
+                    live.draw();
+                }
+            });
+        }
+        LiveGuard
+    }
+
+    fn stop() {
+        let mut live = Self::lock();
+        live.clear();
+        live.on = false;
+    }
+
+    fn clear(&mut self) {
+        if self.width > 0 {
+            eprint!("\r{}\r", " ".repeat(self.width));
+            let _ = std::io::stderr().flush();
+            self.width = 0;
+        }
+    }
+
+    fn draw(&mut self) {
+        let Some(since) = self.since.filter(|_| self.on && !self.paused) else {
+            return;
+        };
+        let line = live_line(&self.text, since.elapsed(), 72);
+        let columns = line.chars().count();
+        eprint!("\r{line}{}", " ".repeat(self.width.saturating_sub(columns)));
+        let _ = std::io::stderr().flush();
+        self.width = self.width.max(columns);
+    }
+}
+
+/// Turns the status line off when the request ends, however it ends.
+struct LiveGuard;
+
+impl Drop for LiveGuard {
+    fn drop(&mut self) {
+        Live::stop();
     }
 }
 
@@ -231,9 +393,17 @@ fn open_windows() -> String {
     }
 }
 
+/// Writes what is left of `run` once it is over, under the status line.
+fn show_now(run: &Run, from: usize, color: bool, out: &mut impl Write) -> usize {
+    let mut live = Live::lock();
+    live.clear();
+    show(run, from, true, color, out)
+}
+
 /// Writes the lines of `run` from number `from` on that will not change
 /// any more, or all of them once it is `over`; returns how many are out.
-fn show(run: &Run, from: usize, over: bool, out: &mut impl Write) -> usize {
+/// `color` marks the steps in green and amber.
+fn show(run: &Run, from: usize, over: bool, color: bool, out: &mut impl Write) -> usize {
     let mut shown = from;
     for (at, line) in run.lines.iter().enumerate().skip(from) {
         let last = at + 1 == run.lines.len();
@@ -256,9 +426,9 @@ fn show(run: &Run, from: usize, over: bool, out: &mut impl Write) -> usize {
             Line::Said { text } => text.trim().to_owned(),
             Line::Step { text, state } => {
                 let mark = match state {
-                    Step::Done => '✓',
-                    Step::Failed => '✗',
-                    Step::Running => '…',
+                    Step::Done => term::paint("✓", Tone::Good, color),
+                    Step::Failed => term::paint("✗", Tone::Problem, color),
+                    Step::Running => term::paint("…", Tone::Quiet, color),
                 };
                 format!("  {mark} {text}")
             }
@@ -311,6 +481,17 @@ fn asked(consent: &Consent) -> bool {
 
 /// Writes `question` and reads the answer; only yes is yes.
 fn confirm(question: &str) -> bool {
+    {
+        let mut live = Live::lock();
+        live.clear();
+        live.paused = true;
+    }
+    let answer = ask_in_terminal(question);
+    Live::lock().paused = false;
+    answer
+}
+
+fn ask_in_terminal(question: &str) -> bool {
     {
         let mut out = std::io::stdout().lock();
         let _ = write!(out, "{question}");
@@ -369,17 +550,101 @@ mod tests {
             lines: vec![said("Opening it."), step("Opening the page", Step::Running)],
         };
         let mut out = Vec::new();
-        let shown = show(&run, 0, false, &mut out);
+        let shown = show(&run, 0, false, false, &mut out);
         assert_eq!(shown, 1, "the running step may still change");
         run.lines[1] = step("Opened the page", Step::Done);
         run.lines.push(said("It is open"));
-        let shown = show(&run, shown, false, &mut out);
+        let shown = show(&run, shown, false, false, &mut out);
         assert_eq!(shown, 2, "the words may still grow");
         run.lines[2] = said("It is open.");
-        show(&run, shown, true, &mut out);
+        show(&run, shown, true, false, &mut out);
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "Opening it.\n  ✓ Opened the page\nIt is open.\n"
         );
+    }
+
+    #[test]
+    fn steps_are_colored_only_when_asked() {
+        let run = Run {
+            parts: Default::default(),
+            lines: vec![
+                Line::Step {
+                    text: "Opened the page".into(),
+                    state: Step::Done,
+                },
+                Line::Step {
+                    text: "Clicked Save".into(),
+                    state: Step::Failed,
+                },
+            ],
+        };
+        let mut plain = Vec::new();
+        show(&run, 0, true, false, &mut plain);
+        assert_eq!(
+            String::from_utf8(plain).unwrap(),
+            "  ✓ Opened the page\n  ✗ Clicked Save\n"
+        );
+        let mut colored = Vec::new();
+        show(&run, 0, true, true, &mut colored);
+        assert_eq!(
+            String::from_utf8(colored).unwrap(),
+            "  \x1b[32m✓\x1b[0m Opened the page\n  \x1b[33m✗\x1b[0m Clicked Save\n"
+        );
+    }
+
+    #[test]
+    fn a_request_ends_on_one_verdict() {
+        let secs = Duration::from_secs;
+        assert_eq!(done_line(secs(12), 4, false), "✓ Done in 12 s · 4 steps");
+        assert_eq!(
+            done_line(secs(65), 1, false),
+            "✓ Done in 1 min 5 s · 1 step"
+        );
+        assert_eq!(
+            done_line(Duration::from_millis(2_400), 0, false),
+            "✓ Done in 2.4 s",
+            "an answer without steps names none"
+        );
+        assert_eq!(
+            not_done_line("not done: the file is still open", false),
+            "✗ Not done: the file is still open"
+        );
+        assert_eq!(
+            not_done_line("No model is connected.", false),
+            "✗ Not done: No model is connected."
+        );
+        assert_eq!(not_done_line("x", true), "\x1b[33m✗\x1b[0m Not done: x");
+    }
+
+    #[test]
+    fn the_status_line_names_the_step_and_the_wait_within_its_width() {
+        let waited = Duration::from_secs(12);
+        assert_eq!(
+            live_line("Reading 14 messages", waited, 72),
+            "… Reading 14 messages · 12 s"
+        );
+        let cut = live_line(&"word ".repeat(30), waited, 40);
+        assert!(cut.chars().count() <= 40, "{cut}");
+        assert!(cut.ends_with("… · 12 s"), "{cut}");
+    }
+
+    #[test]
+    fn the_status_follows_the_last_line_of_the_run() {
+        let mut run = Run {
+            parts: Default::default(),
+            lines: vec![],
+        };
+        assert_eq!(status_text(&run), "Thinking");
+        run.lines.push(Line::Step {
+            text: "Opening the page".into(),
+            state: Step::Running,
+        });
+        assert_eq!(status_text(&run), "Opening the page");
+        run.lines[0] = Line::Step {
+            text: "Opened the page".into(),
+            state: Step::Done,
+        };
+        assert_eq!(status_text(&run), "Thinking");
     }
 }

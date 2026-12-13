@@ -12,20 +12,20 @@
 </p>
 
 <p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#hand-over-the-whole-job">What it does</a> ·
+  <a href="#why-trice">Why Trice</a> ·
+  <a href="#roadmap-to-v010">Roadmap</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/AlxcBTW/trice/actions/workflows/ci.yml"><img src="https://github.com/AlxcBTW/trice/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-161618" alt="Runs on macOS and Windows">
   <img src="https://img.shields.io/badge/built%20with-Rust-161618" alt="Built with Rust">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-161618" alt="Apache-2.0 license"></a>
 </p>
 
-<p align="center">
-  <a href="#hand-over-the-whole-job">What it does</a> ·
-  <a href="#why-trice">Why Trice</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#roadmap-to-v010">Roadmap</a>
-</p>
-
-> **v0.1.0 ships when Trice can do every job below.** Star the repo and pick *Watch → Custom → Releases* to get the one-line installer for Mac and Windows on release day.
+> **Beta.** You can install Trice today, and it still has rough edges. It needs a Claude API key or a local model to act on what you say; dictation works without one. The program is not code-signed yet, so Windows SmartScreen or macOS Gatekeeper may warn you. [Install it below](#quick-start). `v0.1.0` ships when Trice can do every job in [Hand over the whole job](#hand-over-the-whole-job).
 
 ## Hand over the whole job
 
@@ -71,18 +71,55 @@ The small things work too: "next song", "dark mode", "translate this" with text 
 
 ## Fast by design
 
-| | |
+| What | Time on an AMD Ryzen AI 9 365 laptop |
 | --- | --- |
 | 4.6 s of speech to text | 194 ms on a laptop CPU |
 | 24 s of speech to text | 929 ms |
 | Running a verb | about 40 µs, so the model is the only real wait |
 | Idle | no measurable CPU; the speech model stays loaded so your first word is never late |
 
-Measured on an AMD Ryzen AI 9 365 laptop.
-
 ## Quick start
 
-Trice runs from source today. The one-line installer comes with v0.1.0.
+Paste one line into a terminal. It downloads the newest release (20 to 30 MB), checks its SHA-256 checksum, installs it for your user only and starts the setup. It needs no administrator rights.
+
+**Windows** (64-bit), in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/AlxcBTW/trice/main/install.ps1 | iex
+```
+
+**macOS** (Apple silicon), in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AlxcBTW/trice/main/install.sh | sh
+```
+
+Setup takes about 3 minutes and counts its steps:
+
+1. **Speech model.** A one-time 670 MB download that stays on your computer. If you stop it, run `trice onboard` again; finished files are kept.
+2. **Microphone.** You say a sentence and see what Trice heard. On macOS, allow the microphone and, under Accessibility, control of the computer.
+3. **Hotkey.** Trice checks that **Ctrl+Shift+Space** is free. `trice config set TRICE_HOTKEY` changes it.
+4. **Answers.** Pick a model: a Claude API key (kept in your system keychain), a local model through Ollama, or skip it and use dictation only.
+5. **Start.** Trice runs in the background and starts when you log in. You finish with your first real gesture.
+
+What to know before you install:
+
+- **It is a beta.** Expect rough edges, and tell us what breaks in an [issue](https://github.com/AlxcBTW/trice/issues).
+- **The program is not signed.** The checksum shows that the download is intact, not who made it. If Windows SmartScreen or macOS Gatekeeper stops it, you can allow it once; macOS keeps that under System Settings, Privacy & Security.
+- **Acting needs a model.** Dictation runs on your device. Questions and jobs go to Claude, which needs an API key from [console.anthropic.com](https://console.anthropic.com), or to a local model that you run yourself.
+
+`trice doctor` checks everything Trice needs and offers to fix what it can.
+
+| Gesture | What happens |
+| --- | --- |
+| Hold **Ctrl+Shift+Space**, speak, let go | Trice says what it will do, then does it |
+| Tap **Ctrl+Shift+Space**, type, press Enter | The same, typed |
+| Tap, then **Ctrl+Z** (⌘Z on a Mac) | Undoes the last action, if nothing changed it since |
+| **Esc** | Closes the panel |
+
+### Build from source
+
+To work on Trice, or if you prefer to build it yourself, you need Rust 1.97 or newer; on Windows, the MSVC toolchain.
 
 ```sh
 rustup target add wasm32-wasip2
@@ -91,14 +128,7 @@ cd trice
 cargo run --release -p trice
 ```
 
-You need Rust 1.97 or newer; on Windows, the MSVC toolchain. The first start sets everything up: it downloads the on-device speech model (670 MB), tests your microphone, asks for a Claude API key, which it keeps in your system keychain, and starts Trice at login. On macOS, allow Trice to use the microphone and, under Accessibility, to control the computer.
-
-| Gesture | What happens |
-| --- | --- |
-| Hold **Ctrl+Shift+Space**, speak, let go | Trice says what it will do, then does it |
-| Tap **Ctrl+Shift+Space**, type, press Enter | The same, typed |
-| Tap, then **Ctrl+Z** (⌘Z on a Mac) | Undoes the last action, if nothing changed it since |
-| **Esc** | Closes the panel |
+The first start runs the same setup as the installer.
 
 ### Choose how much Trice does on its own
 
@@ -155,8 +185,8 @@ It runs with your rights, so Trice shows the exact command and asks once before 
 | Command | What it does |
 | --- | --- |
 | `trice start`, `trice stop`, `trice status` | Control the background instance, which starts at login |
-| `trice doctor [--fix]` | Checks the model, microphone, hotkey and background instance, and repairs what it can |
-| `trice do "turn on dark mode"` | Does one request from a terminal or script; consent is asked there, and the command fails when the task was not done |
+| `trice doctor [--fix]` | Checks the model, microphone, hotkey and background instance. In a terminal it offers to fix what it can; `--fix` does so without asking |
+| `trice do "turn on dark mode"` | Does one request from a terminal or script; consent is asked there, and the command fails when the task was not done. In a terminal it shows what it is doing and ends with `Done in 12 s · 4 steps` or `Not done`; `--verbose` adds the tokens it used |
 | `trice learned`, `trice learned forget N` | Lists the paths Trice learned from its own checked work, and forgets one |
 | `trice routines` | Lists your routines and when each runs next |
 | `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, how many tokens a request took, and where its time went |
@@ -186,7 +216,7 @@ It runs with your rights, so Trice shows the exact command and asks once before 
 - [x] Services that run on your computer: local MCP servers, started and stopped by Trice
 - [x] Several requests in one breath: "move my 3 pm, tell the team and mute Slack until 4"
 - [ ] Every job in [Hand over the whole job](#hand-over-the-whole-job) passing in the benchmark
-- [ ] One-line install for Mac and Windows
+- [x] One-line install for Mac and Windows (beta)
 - [ ] Public benchmark results for Trice with each major model
 
 ## How it works

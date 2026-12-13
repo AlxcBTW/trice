@@ -1,7 +1,7 @@
 //! `trice onboard`: sets Trice up in one pass. It downloads the speech
 //! model, listens once and shows what it heard, checks the key and the
 //! answer service, starts Trice at login and now, and ends with the user's
-//! first real gesture.
+//! first real gesture. It counts its steps, so the user knows where they are.
 
 use std::io::{self, Write as _};
 use std::sync::mpsc;
@@ -14,7 +14,14 @@ use trice_voice::{Microphone, Transcriber, default_microphone};
 use crate::answer::Provider;
 use crate::background::{self, State};
 use crate::doctor::{self, Finding, Status, decibels};
+use crate::term::{self, Tone};
 use crate::{Paths, Result, gesture, settings};
+
+/// How many steps onboarding has.
+const STEPS: usize = 5;
+
+/// Where Ollama listens by default.
+const OLLAMA: &str = "http://localhost:11434";
 
 /// How long the microphone test listens.
 const LISTEN: Duration = Duration::from_secs(4);
@@ -23,58 +30,86 @@ const LISTEN: Duration = Duration::from_secs(4);
 const FIRST_GESTURE: Duration = Duration::from_secs(180);
 
 pub fn run(paths: &Paths) -> Result {
-    println!("Setting up Trice\n");
+    println!("Setting up Trice. {STEPS} steps, about 3 minutes.");
     // A running Trice holds the key, and would answer the test gesture.
     if let State::Running(_) = background::state(paths) {
         background::stop(paths)?;
     }
 
+    step(1, "Speech model");
     let model = doctor::speech_model(paths, true);
     let model_complete = model.status == Status::Ok;
-    show("Speech model", &model);
+    show(&model);
     if !model_complete {
         return Err("Trice needs the speech model; run trice onboard again".into());
     }
 
+    step(2, "Microphone");
+    if cfg!(target_os = "macos") {
+        println!("  macOS will ask for the microphone now; allow it. It asks for Accessibility");
+        println!("  next, so Trice can type; allow that too.");
+    }
     let mut transcriber = Transcriber::load(&paths.model)?;
-    show("Microphone", &listen(&mut transcriber));
+    show(&listen(&mut transcriber));
     drop(transcriber);
 
+    step(3, "Hotkey");
     let hotkey = doctor::hotkey(paths);
     let hotkey_free = hotkey.status == Status::Ok;
-    show("Hotkey", &hotkey);
+    show(&hotkey);
     if !hotkey_free {
         return Err("Trice needs its key: choose a free one with \
                     trice config set TRICE_HOTKEY, then run trice onboard again"
             .into());
     }
-    show("Answers", &answers(paths));
 
-    show(
-        "At login",
-        &match background::enable_at_login() {
-            Ok(()) => Finding::ok(format!("starts Trice ({})", background::login_entry())),
-            Err(why) => Finding::note(
-                format!("cannot start Trice at login: {why}"),
-                "Start it yourself with trice start after logging in.",
-            ),
-        },
-    );
-    let pid = background::start(paths)?;
-    show(
-        "Background",
-        &Finding::ok(format!("running (process {pid})")),
-    );
-    if cfg!(target_os = "macos") {
-        println!("\nmacOS asks whether Trice may control the computer. Allow it under");
-        println!("Accessibility so Trice can type, and allow the microphone when asked.");
-    }
+    step(4, "Answers");
+    show(&answers(paths));
+
+    step(5, "Start");
+    show(&match background::enable_at_login() {
+        Ok(()) => Finding::ok("Starts when you log in"),
+        Err(why) => Finding::note(
+            format!("Cannot start at login: {why}"),
+            "Start it yourself with trice start after logging in.",
+        ),
+    });
+    background::start(paths)?;
+    show(&Finding::ok("Running in the background"));
 
     first_gesture(paths)
 }
 
-fn show(name: &str, finding: &Finding) {
-    print!("{}", doctor::line(name, finding));
+/// The heading of a step: "2/5 Microphone", after a blank line.
+fn step_header(number: usize, name: &str) -> String {
+    format!("\n{number}/{STEPS} {name}\n")
+}
+
+fn step(number: usize, name: &str) {
+    print!("{}", step_header(number, name));
+}
+
+/// The result of a step, indented under its heading: a mark and the detail,
+/// then how to fix it.
+fn result_line(finding: &Finding, color: bool) -> String {
+    let (mark, tone) = match finding.status {
+        Status::Ok => ("✓", Tone::Good),
+        Status::Note => ("·", Tone::Quiet),
+        Status::Broken => ("✗", Tone::Problem),
+    };
+    let mut text = format!(
+        "  {} {}\n",
+        term::paint(mark, tone, color),
+        finding.detail()
+    );
+    if let Some(fix) = finding.fix() {
+        text.push_str(&format!("    {fix}\n"));
+    }
+    text
+}
+
+fn show(finding: &Finding) {
+    print!("{}", result_line(finding, term::stdout_color()));
 }
 
 /// Records a sentence and shows what Trice understood. Offers another try
@@ -85,8 +120,8 @@ fn listen(transcriber: &mut Transcriber) -> Finding {
         if finding.status == Status::Ok {
             return finding;
         }
-        show("Microphone", &finding);
-        if !ask("Press Enter to try again, or type skip and press Enter to go on.") {
+        show(&finding);
+        if !ask("Press Enter to try again, or type skip.") {
             return finding;
         }
     }
@@ -99,7 +134,7 @@ fn listen_once(transcriber: &mut Transcriber) -> Finding {
             "Connect one, or choose an input in the system's sound settings.",
         );
     };
-    println!("  Say a sentence now.");
+    println!("  Say something, for example: \u{201c}Remind me to call Anna at three.\u{201d}");
     let microphone = Microphone::new();
     microphone.start();
     let started = Instant::now();
@@ -147,24 +182,159 @@ fn meter(rms: f32) -> String {
     format!("{}{}", "█".repeat(filled), "·".repeat(WIDTH - filled))
 }
 
-/// Checks the answer service, and offers to add a Claude key when none is
-/// set. Answers are optional: dictation works without them.
+/// What the user picks for answers.
+#[derive(Debug, PartialEq, Eq)]
+enum Choice {
+    Claude,
+    Local,
+    Skip,
+}
+
+/// The three ways to get a model, one per line. Enter picks the first.
+fn menu() -> String {
+    "  Trice needs a model to answer and to operate your apps. Dictation works without one.\n\
+     \n\
+     \x20 1  Claude   paste an API key; it stays in your system keychain\n\
+     \x20 2  Local    a model on this PC, through Ollama\n\
+     \x20 3  Skip     dictation only, for now\n"
+        .into()
+}
+
+/// What an answer to "Choose 1, 2 or 3" means; Enter is Claude.
+fn parse_choice(answer: &str) -> Option<Choice> {
+    match answer.trim().to_lowercase().as_str() {
+        "" | "1" | "claude" => Some(Choice::Claude),
+        "2" | "local" | "ollama" => Some(Choice::Local),
+        "3" | "skip" => Some(Choice::Skip),
+        _ => None,
+    }
+}
+
+/// Checks the answer service, and helps to connect a model when none is
+/// set: Claude with a key, a local model, or none. Answers are optional:
+/// dictation works without them. The key goes where `trice config set`
+/// puts it.
 fn answers(paths: &Paths) -> Finding {
     if Provider::configured(paths).is_ok() {
         return doctor::answers(paths);
     }
-    println!("  Answers need a model. Paste a Claude API key to use Claude; it is kept in the");
-    println!("  system keychain. Press Enter to skip. Keys are at console.anthropic.com.");
-    let key = rpassword::prompt_password("  Key: ").unwrap_or_default();
-    if key.trim().is_empty() {
-        return doctor::answers(paths);
+    print!("{}", menu());
+    loop {
+        let Some(answer) = read("  Choose 1, 2 or 3 [1]: ") else {
+            return skipped();
+        };
+        match parse_choice(&answer) {
+            Some(Choice::Claude) => {
+                if let Some(found) = claude(paths) {
+                    return found;
+                }
+            }
+            Some(Choice::Local) => {
+                if let Some(found) = local(paths) {
+                    return found;
+                }
+            }
+            Some(Choice::Skip) => return skipped(),
+            None => println!("  Type 1, 2 or 3."),
+        }
     }
-    match settings::set(paths, "ANTHROPIC_API_KEY", &key) {
-        Ok(()) => doctor::answers(paths),
-        Err(why) => Finding::broken(
-            format!("the key could not be saved: {why}"),
+}
+
+fn skipped() -> Finding {
+    Finding::note(
+        "Skipped. Dictation works without a model.",
+        "Add one later with trice config set ANTHROPIC_API_KEY.",
+    )
+}
+
+/// Asks for a Claude key and checks it. `None` goes back to the choice.
+fn claude(paths: &Paths) -> Option<Finding> {
+    println!("  Get a key at console.anthropic.com. What you paste stays hidden.");
+    let key = rpassword::prompt_password("  Key (Enter to go back): ").unwrap_or_default();
+    if key.trim().is_empty() {
+        return None;
+    }
+    if let Err(why) = settings::set(paths, "ANTHROPIC_API_KEY", &key) {
+        return Some(Finding::broken(
+            format!("The key could not be saved: {why}"),
             "Run trice config set ANTHROPIC_API_KEY.",
-        ),
+        ));
+    }
+    println!("  Checking the key…");
+    Some(doctor::answers(paths))
+}
+
+/// Connects a model that Ollama serves on this PC. `None` goes back to the
+/// choice.
+fn local(paths: &Paths) -> Option<Finding> {
+    let models = match ollama_models() {
+        Some(models) if !models.is_empty() => models,
+        Some(_) => {
+            println!(
+                "  Ollama runs but has no model yet. Run ollama pull with a model name, then choose again."
+            );
+            return None;
+        }
+        None => {
+            println!(
+                "  Ollama was not found at localhost:11434. Install it from ollama.com and start it,"
+            );
+            println!("  then choose again, or pick another option.");
+            return None;
+        }
+    };
+    let first = &models[0];
+    let said = read(&format!(
+        "  Found {}. Press Enter to use {first}, or type another name: ",
+        term::count(models.len(), "model", "models")
+    ))
+    .unwrap_or_default();
+    let model = match said.trim() {
+        "" => first.as_str(),
+        other => other,
+    };
+    let saved = settings::set(paths, "OPENAI_BASE_URL", &format!("{OLLAMA}/v1"))
+        .and_then(|()| settings::set(paths, "TRICE_MODEL", model));
+    if let Err(why) = saved {
+        return Some(Finding::broken(
+            format!("The model could not be saved: {why}"),
+            "Run trice config set OPENAI_BASE_URL and trice config set TRICE_MODEL.",
+        ));
+    }
+    println!("  Checking {model}…");
+    Some(doctor::answers(paths))
+}
+
+/// The names of the models Ollama has, or `None` when it does not answer.
+fn ollama_models() -> Option<Vec<String>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(2)))
+        .build()
+        .into();
+    let mut response = agent.get(format!("{OLLAMA}/api/tags")).call().ok()?;
+    models_in(&response.body_mut().read_to_string().ok()?)
+}
+
+/// The model names in Ollama's `/api/tags` reply.
+fn models_in(json: &str) -> Option<Vec<String>> {
+    let tags: serde_json::Value = serde_json::from_str(json).ok()?;
+    let models = tags.get("models")?.as_array()?;
+    Some(
+        models
+            .iter()
+            .filter_map(|model| model.get("name")?.as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+/// Asks for a line of text; `None` when the input is closed.
+fn read(prompt: &str) -> Option<String> {
+    print!("{prompt}");
+    let _ = io::stdout().flush();
+    let mut answer = String::new();
+    match io::stdin().read_line(&mut answer) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(answer),
     }
 }
 
@@ -179,8 +349,9 @@ fn ask(question: &str) -> bool {
 fn first_gesture(paths: &Paths) -> Result {
     let (spec, _) = gesture::hotkey(paths)?;
     let seen = Log::read(&paths.log).map(|e| e.len()).unwrap_or(0);
-    println!("\nTry it: click into any text field, hold {spec}, say a sentence and let go.");
-    println!("Tap {spec} instead to ask a question. Press Enter here when you're done.");
+    println!("\nTry it. Click into any text field, hold {spec}, say a sentence and let go.");
+    println!("To see it act, hold {spec} and say \u{201c}open Notepad and type hello\u{201d}.");
+    println!("Press Enter here to skip this.");
 
     let (enter, entered) = mpsc::channel();
     thread::spawn(move || {
@@ -196,14 +367,35 @@ fn first_gesture(paths: &Paths) -> Result {
         let Ok(episodes) = Log::read(&paths.log) else {
             continue;
         };
+        let mut worked = false;
         for episode in episodes.iter().skip(reported) {
             println!("  {}", first_words(&episode.outcome));
+            worked |= worked_out(&episode.outcome);
         }
         reported = reported.max(episodes.len());
+        if worked {
+            println!("\nThat's it. The more you use Trice, the less you say.");
+            break;
+        }
     }
-    println!("\nTrice is set up and starts when you log in.");
-    println!("trice doctor checks it, and trice stop and trice start control it.");
+    print!("{}", farewell(&spec));
     Ok(())
+}
+
+/// What ends onboarding: the gesture did what was said.
+fn worked_out(outcome: &Outcome) -> bool {
+    matches!(
+        outcome,
+        Outcome::Inserted(_) | Outcome::Acted | Outcome::Answered(_)
+    )
+}
+
+/// The last words: what to do next, then the three commands.
+fn farewell(spec: &str) -> String {
+    format!(
+        "\nHold {spec} and speak. Tap it to type.\n\
+         Trice starts when you log in. trice doctor checks it; trice stop and trice start control it.\n"
+    )
 }
 
 /// How a gesture during onboarding went, in a line.
@@ -228,6 +420,54 @@ mod tests {
         assert_eq!(meter(1.0), "█".repeat(32));
         let half = meter(10f32.powf(-35.0 / 20.0));
         assert_eq!(half.matches('█').count(), 16);
+    }
+
+    #[test]
+    fn steps_count_up_and_results_sit_under_them() {
+        assert_eq!(step_header(2, "Microphone"), "\n2/5 Microphone\n");
+        assert_eq!(
+            result_line(&Finding::ok("Running in the background"), false),
+            "  ✓ Running in the background\n"
+        );
+        assert_eq!(
+            result_line(&Finding::broken("hears nothing", "Unmute it."), true),
+            "  \x1b[33m✗\x1b[0m hears nothing\n    Unmute it.\n"
+        );
+    }
+
+    #[test]
+    fn the_model_choice_has_three_ways_and_enter_picks_claude() {
+        let menu = menu();
+        assert_eq!(
+            menu.lines()
+                .filter(|l| l.contains(" 1  ") || l.contains(" 2  ") || l.contains(" 3  "))
+                .count(),
+            3
+        );
+        assert_eq!(parse_choice("\n"), Some(Choice::Claude));
+        assert_eq!(parse_choice(" 2 "), Some(Choice::Local));
+        assert_eq!(parse_choice("Skip"), Some(Choice::Skip));
+        assert_eq!(parse_choice("4"), None);
+    }
+
+    #[test]
+    fn ollama_models_are_read_from_its_tags() {
+        let tags = r#"{"models":[{"name":"llama3.1:8b","size":1},{"name":"qwen3:4b"}]}"#;
+        assert_eq!(
+            models_in(tags),
+            Some(vec!["llama3.1:8b".to_owned(), "qwen3:4b".to_owned()])
+        );
+        assert_eq!(models_in(r#"{"models":[]}"#), Some(vec![]));
+        assert_eq!(models_in("not json"), None);
+    }
+
+    #[test]
+    fn onboarding_ends_when_a_gesture_worked() {
+        assert!(worked_out(&Outcome::Acted));
+        assert!(worked_out(&Outcome::Inserted("Hi".into())));
+        assert!(!worked_out(&Outcome::Empty));
+        assert!(!worked_out(&Outcome::Failed("no".into())));
+        assert!(farewell("Ctrl+Shift+Space").starts_with("\nHold Ctrl+Shift+Space and speak."));
     }
 
     #[test]
