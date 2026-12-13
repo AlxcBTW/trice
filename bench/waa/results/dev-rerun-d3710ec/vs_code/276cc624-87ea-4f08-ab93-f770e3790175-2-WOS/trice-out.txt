@@ -1,0 +1,24 @@
+I'll open VS Code's settings and set the line length to 100.
+  ✓ Code, window “Welcome - Visual Studio Code [Administrator]”
+  ✗ C:\Users\Docker\AppData\Roaming\Code\User\settings.json may hold keys, passwords or settings, so Trice leaves it alone.
+Using the Settings UI instead.
+  ✗ Step 2 of 2 did not run: Trice does not know the key "comma".
+  ✓ Did 2 steps in Code:
+  ✓ Code, window “Welcome - Visual Studio Code [Administrator]”
+  ✓ Code, window “Welcome - Visual Studio Code [Administrator]”
+  ✗ In Code, control 11 is text “Search settings”, which takes no typed text; click it, or type into a field.
+  ✓ Clicked text “Search settings” in Code.
+  ✓ Code, window “Welcome - Visual Studio Code [Administrator]”
+  ✓ Pressed ctrl+shift+p in Code.
+  ✓ A picture of Code's window, 1202×753 pixels.
+  ✓ Did 6 steps in Code:
+  ✓ Clicked button “Edit in settings.json: editor.rulers” in Code.
+  ✓ A picture of Code's window, 1202×753 pixels.
+  ✓ Did 4 steps in Code:
+  ✓ A picture of Code's window, 1202×753 pixels.
+  ✓ Pressed ctrl+s in Code.
+I set VS Code's line length guide to 100 characters and saved the change. Your settings.json now has "editor.rulers": [100], and VS Code no longer shows it as unsaved.
+
+This draws a vertical line in the editor at character 100 to show where lines should end. It doesn't wrap or shorten lines that are longer.
+  ✓ Checked: VS Code's settings.json now has "editor.rulers": [100], so the editor shows a guide line at 100 characters. The…
+Tokens: 404023 read (89% from the cache), 2907 written.

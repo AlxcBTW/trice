@@ -1,0 +1,28 @@
+I'll set the first two paragraphs of Novels_Intro_Packet.docx to double line spacing in LibreOffice Writer.
+  ✗ LibreOffice Writer has no window open. Open it first, then look again.
+  ✓ Soffice, window “Novels_Intro_Packet.docx — LibreOffice Writer”
+  ✓ Did 6 steps in Soffice:
+  ✓ Pressed ctrl+z in Soffice.
+In LibreOffice Ctrl+2 sets Heading 2, so I undid that and will use the Paragraph dialog instead.
+Click menu item “Format” in Soffice? This may delete or change something in Soffice for good.
+Click Format? Type yes to go ahead:   ✓ Clicked menu item “Format” in Soffice.
+  ✓ Clicked menu item “Spacing” in Soffice.
+  ✓ Clicked menu item “Line Spacing: 2” in Soffice.
+Let me check the result and that only the first two paragraphs changed.
+  ✓ A picture of Soffice's window, 1280×752 pixels.
+Only the first paragraph got double spacing, so I'll do the same for the second one.
+Click “Inside the second paragraph ("A novel may have any number of…” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Inside the second paragr…? Type yes to go ahead:   ✓ Clicked Inside the second paragraph ("A novel may have any number of… at (600, 459) in Soffice.
+  ✓ Soffice, window “Novels_Intro_Packet.docx — LibreOffice Writer”
+Click menu item “Format” in Soffice? This may delete or change something in Soffice for good.
+Click Format? Type yes to go ahead:   ✓ Clicked menu item “Format” in Soffice.
+  ✓ Clicked menu item “Spacing” in Soffice.
+  ✓ Clicked menu item “Line Spacing: 2” in Soffice.
+Now saving the file in Word format.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Word 2007 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Word 2007 Format? Type yes to go ahead:   ✓ Clicked button “Use Word 2007 Format” in Soffice.
+  ✓ A picture of Soffice's window, 1280×752 pixels.
+The first two paragraphs of Novels_Intro_Packet.docx now have double line spacing, and the file is saved in its Word format. The rest of the document is single-spaced as before, and Writer no longer shows unsaved changes. My first try with the keyboard shortcut turned the first paragraph into a heading by mistake, so I undid that and used Format, Spacing, Line Spacing: 2 instead.
+  ✓ Checked: The first two paragraphs ("Compared to a short story…" and "A novel may have any number of climaxes…") now show…
+Tokens: 301850 read (89% from the cache), 2504 written.

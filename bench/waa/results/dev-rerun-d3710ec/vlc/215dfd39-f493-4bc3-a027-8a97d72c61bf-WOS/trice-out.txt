@@ -1,0 +1,42 @@
+I'll turn off VLC's background cone setting in its preferences.
+  ✓ Vlc, window “VLC media player”
+  ✓ Pressed ctrl+p in Vlc.
+  ✓ Vlc, window “VLC media player”
+  ✓ Clicked radio button “All” in Vlc.
+  ✓ Vlc, window “VLC media player”
+  ✓ Vlc, window “VLC media player”
+  ✓ Clicked radio button “All” in Vlc.
+  ✓ A picture of Vlc's window, 602×452 pixels.
+  ✓ Vlc, window “VLC media player”
+  ✓ A picture of Vlc's window, 802×732 pixels.
+Click “the Simple radio button under Show settings” in Vlc? Trice clicks a point in a picture of Vlc and cannot tell what that does: it may send, share, buy or delete something.
+Click the Simple radio button…? Type yes to go ahead:   ✓ Clicked the Simple radio button under Show settings at (40, 710) in Vlc.
+Click “the All radio button under Show settings” in Vlc? Trice clicks a point in a picture of Vlc and cannot tell what that does: it may send, share, buy or delete something.
+Click the All radio button und…? Type yes to go ahead:   ✓ Clicked the All radio button under Show settings at (85, 710) in Vlc.
+  ✓ Vlc, window “VLC media player”
+  ✓ Clicked item “Main interfaces” in Vlc.
+  ✓ Vlc, window “VLC media player”
+  ✓ A picture of Vlc's window, 802×732 pixels.
+Easiest is the Search box: I'll type "cone".
+Click “the Search field in Advanced Preferences” in Vlc? Trice clicks a point in a picture of Vlc and cannot tell what that does: it may send, share, buy or delete something.
+Click the Search field in Adva…? Type yes to go ahead:   ✓ Clicked the Search field in Advanced Preferences at (180, 60) in Vlc.
+  ✓ Vlc, window “VLC media player”
+Click “the expand arrow next to Main interfaces” in Vlc? Trice clicks a point in a picture of Vlc and cannot tell what that does: it may send, share, buy or delete something.
+Click the expand arrow next to…? Type yes to go ahead:   ✓ Clicked the expand arrow next to Main interfaces at (49, 626) in Vlc.
+  ✓ A picture of Vlc's window, 802×732 pixels.
+Expanded; now I'll scroll the tree to find Qt.
+Drag “the scrollbar of the settings tree” in Vlc? Trice presses the left mouse button at the middle of a picture of Vlc, moves it in a straight line to the middle, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag the scrollbar of the set…? Type yes to go ahead:   ✓ Dragged the scrollbar of the settings tree from (332, 260) to (332, 420) in Vlc, with 2 points.
+  ✓ Vlc, window “VLC media player”
+  ✓ Clicked item “Qt” in Vlc.
+  ✓ Vlc, window “VLC media player”
+  ✓ A picture of Vlc's window, 802×732 pixels.
+Click “the Qt entry under Main interfaces” in Vlc? Trice clicks a point in a picture of Vlc and cannot tell what that does: it may send, share, buy or delete something.
+Click the Qt entry under Main…? Type yes to go ahead:   ✓ Clicked the Qt entry under Main interfaces at (90, 383) in Vlc.
+  ✓ Vlc, window “VLC media player”
+  ✓ Clicked checkbox “Display background cone or art” in Vlc.
+  ✓ Vlc, window “VLC media player”
+  ✓ Clicked button “Save Enter” in Vlc.
+I turned off the cone in VLC. VLC doesn't have a separate splash screen, so I took you to mean the big cone that fills the empty player window. In VLC's full settings, under Interface, Main interfaces, Qt, I unticked "Display background cone or art" and saved. I haven't checked the player window since saving, so you may need to restart VLC before the cone goes away.
+  ✓ Checked: Trice turned off "Display background cone or art" under Advanced Preferences > Main interfaces > Qt, then click…
+Tokens: 583543 read (94% from the cache), 3798 written.

@@ -1,0 +1,22 @@
+I'll open the Clock app and set a 30-minute timer.
+  ✓ ApplicationFrameHost, window “Clock”
+  ✓ Clicked button “Try again” in ApplicationFrameHost.
+  ✗ The window could not be read any more; look at the app again.
+  ✓ ApplicationFrameHost, window “Clock”
+  ✓ Opened Clock.
+  ✓ Clicked button “Add new timer” in ApplicationFrameHost.
+  ✗ Step 1 is wrong, so Trice did nothing: In ApplicationFrameHost, control 6 is looping picker “minutes”, which takes no ty…
+  ✓ Did 3 steps in ApplicationFrameHost:
+  ✓ Did 2 steps in ApplicationFrameHost:
+  ✓ ApplicationFrameHost, window “Clock”
+  ✓ ApplicationFrameHost, window “Clock”
+  ✓ ApplicationFrameHost, window “Clock”
+  ✓ A picture of ApplicationFrameHost's window, 802×634 pixels.
+  ✓ Clicked button “Maximize Clock” in ApplicationFrameHost.
+  ✓ ApplicationFrameHost, window “Clock”
+  ✓ A picture of ApplicationFrameHost's window, 1280×752 pixels.
+  ✓ Clicked button “Expand” in ApplicationFrameHost.
+  ✓ Clicked button “Start” in ApplicationFrameHost. The control had moved in the window; Trice found it again by its kind an…
+Your 30-minute timer, named "Wrap up", is running in the Clock app and will go off at 5:43 AM. The app first had to install an update before I could set it. It's open in the expanded view, where you can pause or reset it.
+  ✓ Checked: The Clock app shows a 30-minute timer running. It was at 29 minutes 55 seconds and set to end at 5:43 AM.
+Tokens: 294343 read (90% from the cache), 1710 written.

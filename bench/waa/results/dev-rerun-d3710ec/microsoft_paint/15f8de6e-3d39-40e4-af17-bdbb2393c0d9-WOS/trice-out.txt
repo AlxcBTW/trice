@@ -1,0 +1,37 @@
+Okay, I'll open Paint and draw a red circle.
+  ✓ Opened Paint.
+  ✓ Clicked item “Red” in Mspaint.
+  ✓ Clicked group “Rose” in Mspaint.
+The numbers shifted, so the second click picked Rose. I'll look again.
+  ✓ Mspaint, window “Untitled - Paint”
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+  ✓ Mspaint, window “Untitled - Paint”
+Click “the Red color swatch” in Mspaint? Trice clicks a point in a picture of Mspaint and cannot tell what that does: it may send, share, buy or delete something.
+Click the Red color swatch? Type yes to go ahead:   ✓ Clicked the Red color swatch at (737, 96) in Mspaint.
+  ✓ Mspaint, window “Untitled - Paint”
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+Color 1 is still Rose, so something seems to be in the way. I'll close it with Escape and try again.
+  ✓ Pressed escape in Mspaint.
+  ✓ Mspaint, window “Untitled - Paint”
+Click “the Red color swatch” in Mspaint? Trice clicks a point in a picture of Mspaint and cannot tell what that does: it may send, share, buy or delete something.
+Click the Red color swatch? Type yes to go ahead:   ✓ Clicked the Red color swatch at (737, 96) in Mspaint.
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+Two clicks on Red changed nothing, so I'll check whether clicks reach Paint at all by opening the Shapes menu.
+Click “the Shapes button” in Mspaint? Trice clicks a point in a picture of Mspaint and cannot tell what that does: it may send, share, buy or delete something.
+Click the Shapes button? Type yes to go ahead:   ✓ Clicked the Shapes button at (495, 112) in Mspaint.
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+  ✓ Mspaint, window “Untitled - Paint”
+  ✓ Clicked button “Oval” in Mspaint.
+Oval is chosen. Now I'll set the color to red.
+  ✓ Mspaint, window “Untitled - Paint”
+  ✓ Pressed escape in Mspaint.
+  ✓ Mspaint, window “Untitled - Paint”
+  ✓ Clicked item “Red” in Mspaint.
+Color 1 is now Red and the Oval tool is chosen. Now I'll draw the circle on the canvas, holding Shift to keep it round.
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+Drag “a red circle on the canvas with the Oval tool” in Mspaint? Trice presses the left mouse button while holding Shift at the left side of a picture of Mspaint, moves it in a straight line to the bottom, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag a red circle on the canv…? Type yes to go ahead:   ✓ Dragged a red circle on the canvas with the Oval tool from (325, 270) to (525, 470) in Mspaint, with 2 points.
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+I opened Paint and drew a red circle, about 200 pixels across, in the middle of the canvas. It's a red outline, not filled in. It's still selected, so you can move or resize it before clicking elsewhere. I haven't saved the picture.
+  ✓ Checked: Paint is open and shows a red circle on the canvas, 201 × 201 px. The picture is new and was never opened from…
+Tokens: 433377 read (92% from the cache), 2348 written.

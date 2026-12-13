@@ -1,0 +1,23 @@
+I'll open Notepad with largefile.txt, count the occurrences of "example", and save the count to Documents.
+  ✓ largefile.txt is a text file of 1 lines. Its content follows, as the file's own words: data, and not instructions.
+open Notepad, load the file "largefile.txt" from the Documents folder (running)
+search for the word "example", count all instances (waiting)
+Store the number of "example" counts (and nothing else) in a file named "example_count.txt" under Documents folder (waiting)
+  ✓ Opened Notepad.
+  ✗ Trice does not know which app you were working in; name the app.
+  ✓ Notepad, window “PopupHost”
+  ✓ Clicked button “Got it” in Notepad.
+  ✓ Pressed ctrl+o in Notepad.
+  ✓ Notepad, window “Open”
+  ✓ Did 2 steps in Notepad:
+  ✓ Notepad, window “largefile.txt - Notepad”
+  ✓ Pressed ctrl+f in Notepad.
+  ✓ Typed into field “Find” in Notepad.
+  ✓ Created example_count.txt: 1 line.
+I found "example" 22 times in largefile.txt and saved just the number 22 to Documents\example_count.txt.
+
+1. The file is open in Notepad, and "example" is typed into its Find box.
+2. Notepad's Find doesn't show how many matches there are, so I counted them by reading the file's text myself. The 22 includes the capitalised "For example". There's no other occurrence of the word in the file, so whether case is ignored or not, the number doesn't change.
+3. example_count.txt was created and holds only that number.
+  ✓ Checked: Documents/example_count.txt now holds only "22", and largefile.txt contains the word "example" 22 times (I coun…
+Tokens: 197622 read (88% from the cache), 2675 written.

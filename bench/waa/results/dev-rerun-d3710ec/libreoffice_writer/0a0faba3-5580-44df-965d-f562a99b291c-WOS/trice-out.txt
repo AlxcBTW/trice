@@ -1,0 +1,62 @@
+I'll check the document open in LibreOffice Writer first.
+  ✓ Soffice, window “04 CHIN9505 EBook Purchasing info 2021 Jan.docx — LibreOffice Writer”
+Let me read the document text.
+  ✓ 04 CHIN9505 EBook Purchasing info 2021 Jan.docx is a Word document of 10 paragraphs and table rows. Its content follows,…
+I'll replace the space after each paragraph's third word with a tab, then set a right-aligned tab stop at the right margin.
+  ✓ Clicked button “Find and Replace” in Soffice.
+  ✓ Did 4 steps in Soffice:
+No match; the spaces may be non-breaking. Trying a broader pattern.
+  ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “Find and Replace”
+  ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “Find and Replace”
+The Find and Replace dialog still says "Search key not found", so I'll check the document itself.
+  ✓ A picture of Soffice's window, 566×465 pixels.
+The fields look empty, so the typed text didn't stick. I'll click into the Find field and enter it again.
+Click “the Find text field” in Soffice? The amount $1 $ came from what do-steps returned. The amount $2 $ came from what do-steps returned. The amount $3 came from what do-steps returned. Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Find text field? Type yes to go ahead:   ✓ Clicked the Find text field at (305, 58) in Soffice.
+  ✓ Soffice, window “Find and Replace”
+  ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 566×465 pixels.
+Typing doesn't reach the dialog's fields, so I'll put the pattern on the clipboard and paste it in.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+While that waits, I'll set the right-aligned tab stop on all paragraphs.
+  ✓ Clicked button “Close” in Soffice.
+  ✓ Soffice, window “04 CHIN9505 EBook Purchasing info 2021 Jan.docx — LibreOffice Writer”
+  ✓ Clicked document “04 CHIN9505 EBook Purchasing info 2021 Jan - LibreOffice Document” in Soffice.
+  ✓ Pressed ctrl+a in Soffice.
+  ✓ Soffice, window “04 CHIN9505 EBook Purchasing info 2021 Jan.docx — LibreOffice Writer”
+Click menu item “Format” in Soffice? The amount $1 $ came from what do-steps returned. The amount $2 $ came from what do-steps returned. The amount $3 came from what do-steps returned. This may delete or change something in Soffice for good.
+Click Format? Type yes to go ahead:   ✓ Clicked menu item “Format” in Soffice.
+  ✓ Clicked menu item “Paragraph...” in Soffice.
+  ✓ Soffice, window “Paragraph”
+  ✓ Clicked tab “Tabs” in Soffice.
+  ✓ Soffice, window “Paragraph”
+Clicking the Tabs tab by number didn't switch to it, so I'll take a picture and click it directly.
+  ✓ A picture of Soffice's window, 709×583 pixels.
+Click “the Tabs tab” in Soffice? The amount $1 $ came from what do-steps returned. The amount $2 $ came from what do-steps returned. The amount $3 came from what do-steps returned. Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Tabs tab? Type yes to go ahead:   ✓ Clicked the Tabs tab at (384, 52) in Soffice.
+  ✓ A picture of Soffice's window, 709×583 pixels.
+  ✓ Soffice, window “Paragraph”
+  ✓ Soffice, window “Paragraph”
+  ✓ Did 3 steps in Soffice:
+The tab stop went in at 0.00″ instead, so the typed value didn't stick. I'll remove it and enter the value key by key.
+Click button “Delete” in Soffice? The amount $1 $ came from what do-steps returned. The amount $2 $ came from what do-steps returned. The amount $3 came from what do-steps returned. This may delete or change something in Soffice for good.
+Click Delete? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Did 7 steps in Soffice:
+  ✓ Soffice, window “Paragraph”
+  ✓ Clicked button “OK” in Soffice.
+The right tab stop at 6.50″ is set. Now I'll redo the find-and-replace, entering the pattern key by key.
+  ✗ Soffice could not be brought to the front.
+  ✓ Soffice, window “04 CHIN9505 EBook Purchasing info 2021 Jan.docx — LibreOffice Writer”
+  ✓ Clicked button “Find and Replace” in Soffice.
+  ✗ Step 3 of 8 did not run: Trice does not know the key "backslash".
+  ✓ Pressed \ in Soffice.
+  … Do steps
+Trice will do this:
+  Run this in PowerShell?
+    Set-Clipboard -Value '^(\S+)\s+(\S+)\s+(\S+)\s+'
+The amount $1 $ came from what do-steps returned. The amount $2 $ came from what do-steps returned. The amount $3 came from what do-steps returned. It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell. It printed nothing.
+  ✗ Not done yet: The file is unchanged. No tab was put after the third word of any sentence, because the regex search and r…
+Tokens: 879660 read (95% from the cache), 6077 written.

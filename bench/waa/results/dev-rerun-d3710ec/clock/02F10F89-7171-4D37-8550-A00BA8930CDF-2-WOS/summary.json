@@ -1,0 +1,30 @@
+{
+  "trice_commit": "d3710ec",
+  "domain": "clock",
+  "id": "02F10F89-7171-4D37-8550-A00BA8930CDF-2-WOS",
+  "instruction": "In the clock app, can you set a timer for half an hour? I need to wrap something up by then.",
+  "infeasible_task": false,
+  "started": "2026-12-13T05:11:42.196261Z",
+  "agent_seconds": 102.9,
+  "consents_asked": 0,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 62,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 294343,
+    "cached": 264908,
+    "output": 1710
+  },
+  "verb_calls": 18,
+  "steps": 22,
+  "evaluator_score": 0.0,
+  "score": 0.0,
+  "seconds": 118.6
+}
