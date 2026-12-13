@@ -16,7 +16,9 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use serde::Deserialize;
-use trice_core::{ActionClass, Autonomy, Control, Kind, Look, Operation, Reach};
+use trice_core::{
+    ActionClass, Autonomy, Button, Control, Kind, Look, Modifier, Operation, Reach, Stroke,
+};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Cache, CacheConfig, Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
@@ -41,8 +43,8 @@ mod bindings {
 }
 
 use bindings::trice::verb::desktop::{
-    Awaiting, Day as Weekday, Folder as Place, Loudness, Playback as Act, Repeating,
-    Step as Planned,
+    Awaiting, Button as Pressed, Day as Weekday, Folder as Place, Loudness, Modifier as Held,
+    Playback as Act, Point, Repeating, Step as Planned,
 };
 
 mod batch;
@@ -289,6 +291,15 @@ pub trait Desktop: Send + Sync {
     /// nothing, when the window is no longer where the picture saw it.
     fn click_at(&self, x: u32, y: u32) -> Result<(), String> {
         let _ = (x, y);
+        Err(NO_PICTURES.into())
+    }
+
+    /// Drags along `stroke`, whose points are pixels of the latest picture:
+    /// presses its button at the first, moves through the rest and lets go
+    /// at the last, whatever happens on the way. Fails, doing nothing, when
+    /// the window is no longer where the picture saw it.
+    fn drag(&self, stroke: &Stroke) -> Result<(), String> {
+        let _ = stroke;
         Err(NO_PICTURES.into())
     }
 
@@ -758,6 +769,8 @@ pub enum Permission {
     See,
     /// Click a point in a picture of an app.
     ClickAt,
+    /// Drag the mouse along a path in a picture of an app.
+    Drag,
     /// Read documents and spreadsheets in the user's files. What they say
     /// is from outside Trice.
     ReadDocument,
@@ -793,6 +806,7 @@ impl Permission {
             Self::Call => "make a server do something",
             Self::See => "take pictures of the windows of your apps",
             Self::ClickAt => "click in pictures of your apps",
+            Self::Drag => "drag the mouse in pictures of your apps",
             Self::ReadDocument => "read documents and spreadsheets in your files",
             Self::EditDocument => "make and change spreadsheets and documents in your files",
         }
@@ -810,7 +824,8 @@ impl Permission {
             | Self::Keys
             | Self::Command
             | Self::Call
-            | Self::ClickAt => ActionClass::Irreversible,
+            | Self::ClickAt
+            | Self::Drag => ActionClass::Irreversible,
             _ => ActionClass::Reversible,
         }
     }
@@ -838,6 +853,7 @@ impl Permission {
             | Self::Command
             | Self::Call
             | Self::ClickAt
+            | Self::Drag
             | Self::EditDocument => true,
             Self::Fetch
             | Self::Clock
@@ -901,6 +917,7 @@ impl Contract {
                     | Permission::Type
                     | Permission::Keys
                     | Permission::ClickAt
+                    | Permission::Drag
                     | Permission::Command
                     | Permission::Media
                     | Permission::Call
@@ -915,7 +932,11 @@ impl Contract {
         !self.permissions.iter().any(|permission| {
             matches!(
                 permission,
-                Permission::Click | Permission::Type | Permission::Keys | Permission::ClickAt
+                Permission::Click
+                    | Permission::Type
+                    | Permission::Keys
+                    | Permission::ClickAt
+                    | Permission::Drag
             )
         })
     }
@@ -1814,6 +1835,81 @@ impl bindings::trice::verb::desktop::Host for Run {
         Ok(format!("Clicked {said} at ({x}, {y}) in {app}."))
     }
 
+    fn drag(
+        &mut self,
+        start: Point,
+        then: Vec<Point>,
+        button: Pressed,
+        hold: Option<Held>,
+        what: String,
+    ) -> Result<String, String> {
+        self.may(Permission::Drag)?;
+        let what = one_line(&what);
+        if what.is_empty() {
+            return Err(
+                "Say what is dragged or drawn, in a few words, such as the volume slider.".into(),
+            );
+        }
+        let button = match button {
+            Pressed::Left => Button::Left,
+            Pressed::Right => Button::Right,
+            Pressed::Middle => Button::Middle,
+        };
+        let hold = hold.map(|key| match key {
+            Held::Shift => Modifier::Shift,
+            Held::Ctrl => Modifier::Ctrl,
+            Held::Alt => Modifier::Alt,
+        });
+        let at = |point: &Point| (point.x, point.y);
+        let points: Vec<(u32, u32)> = then.iter().map(at).collect();
+        let stroke = Stroke::new(at(&start), &points, button, hold)?;
+        let picture = self
+            .desktop
+            .latest_picture()
+            .ok_or("See the app first: drag goes by the pixels of the latest picture.")?;
+        let Picture {
+            app, width, height, ..
+        } = picture;
+        if let Some((x, y)) = stroke.outside(width, height) {
+            return Err(format!(
+                "The point ({x}, {y}) is outside the latest picture, which is {width}×{height} pixels."
+            ));
+        }
+        // A drag may draw, select, move a file or drop it on the bin, and
+        // from a picture Trice cannot tell which: it asks under every
+        // autonomy, as click-at does (ADR 0021, ADR 0036). The words for what
+        // is dragged are the model's, so they are quoted; the route is
+        // Trice's own, told by place, not by number.
+        let said = cut(&what, WHAT);
+        let consent = Consent {
+            question: format!("Drag “{said}” in {app}?"),
+            consequence: format!(
+                "{} It cannot tell what that does: it may draw, select, move, resize or \
+                 delete something.",
+                stroke.plainly(&app, width, height)
+            ),
+            act: format!("Drag {}", cut(&what, ACT)),
+            class: Reach::Unknown.class(),
+            exact: None,
+            outside: false,
+        };
+        if !(self.ask)(&consent) {
+            return Err(format!(
+                "The user chose not to drag {said} in {app}, so Trice did nothing."
+            ));
+        }
+        self.desktop.drag(&stroke)?;
+        let (from, to) = (stroke.path()[0], stroke.path()[stroke.path().len() - 1]);
+        Ok(format!(
+            "Dragged {said} from ({}, {}) to ({}, {}) in {app}, with {} points.",
+            from.0,
+            from.1,
+            to.0,
+            to.1,
+            stroke.path().len()
+        ))
+    }
+
     fn read_document(
         &mut self,
         path: String,
@@ -2423,6 +2519,24 @@ mod tests {
             Ok(())
         }
 
+        fn drag(&self, stroke: &Stroke) -> Result<(), String> {
+            let path: Vec<String> = stroke
+                .path()
+                .iter()
+                .map(|(x, y)| format!("{x},{y}"))
+                .collect();
+            self.note(format!(
+                "drag {} {}{}",
+                stroke.button().name(),
+                path.join(" "),
+                stroke
+                    .hold()
+                    .map(|key| format!(" +{}", key.name()))
+                    .unwrap_or_default()
+            ));
+            Ok(())
+        }
+
         fn shell(&self) -> Option<&'static str> {
             Some("PowerShell")
         }
@@ -2493,6 +2607,7 @@ mod tests {
                 "clock",
                 "compose-mail",
                 "do-steps",
+                "drag",
                 "edit-spreadsheet",
                 "empty-trash",
                 "exchange",
@@ -2520,6 +2635,7 @@ mod tests {
         for contract in verbs.contracts() {
             let irreversible = [
                 "do-steps",
+                "drag",
                 "empty-trash",
                 "click",
                 "click-at",
@@ -3814,6 +3930,102 @@ mod tests {
         let see = verbs.contract("see-app").unwrap();
         assert!(!see.acts() && see.confirms_itself());
         assert!(!verbs.contract("click-at").unwrap().confirms_itself());
+    }
+
+    #[test]
+    fn a_drag_follows_the_picture_and_asks_in_trices_words_every_time() {
+        let (verbs, desktop) = builtin();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answer = |yes: bool| -> Ask {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |consent: &Consent| {
+                asked.lock().unwrap().push(consent.clone());
+                yes
+            })
+        };
+        let line =
+            r#"{"from":{"x":100,"y":100},"to":[{"x":1180,"y":700}],"what":"the volume slider"}"#;
+
+        let none = verbs.run_asking("drag", line, answer(true));
+        assert!(none.said.unwrap_err().starts_with("See the app first"));
+        assert!(asked.lock().unwrap().is_empty());
+        verbs.run_asking("see-app", r#"{"app":"Outlook"}"#, answer(true));
+
+        let no = verbs.run_asking("drag", line, answer(false));
+        assert_eq!(
+            no.said.unwrap_err(),
+            "The user chose not to drag the volume slider in Outlook, so Trice did nothing."
+        );
+        assert!(!desktop.asked().iter().any(|done| done.starts_with("drag")));
+
+        let yes = verbs.run_asking("drag", line, answer(true));
+        assert_eq!(
+            yes.said.unwrap(),
+            "Dragged the volume slider from (100, 100) to (1180, 700) in Outlook, with 2 points."
+        );
+        assert!(
+            desktop
+                .asked()
+                .contains(&"drag left 100,100 1180,700".to_owned())
+        );
+
+        // A path of many points, the right button and a held key arrive whole.
+        let curve = r#"{"from":{"x":10,"y":10},"to":[{"x":20,"y":10},{"x":20,"y":20}],"button":"right","hold":"shift","what":"a corner"}"#;
+        assert!(verbs.run_asking("drag", curve, answer(true)).said.is_ok());
+        assert!(
+            desktop
+                .asked()
+                .contains(&"drag right 10,10 20,10 20,20 +Shift".to_owned())
+        );
+
+        // Nothing is asked, or done, for a path Trice will not make.
+        let before = asked.lock().unwrap().len();
+        for bad in [
+            r#"{"from":{"x":1,"y":1},"to":[],"what":"x"}"#,
+            r#"{"from":{"x":1,"y":1},"to":[{"x":1,"y":1}],"what":"x"}"#,
+            r#"{"from":{"x":1,"y":1},"to":[{"x":1280,"y":1}],"what":"x"}"#,
+            r#"{"from":{"x":1,"y":1},"to":[{"x":2,"y":2}],"what":" "}"#,
+            r#"{"from":{"x":1,"y":1},"to":[{"x":2,"y":2}],"what":"x","button":"back"}"#,
+        ] {
+            assert!(
+                verbs.run_asking("drag", bad, answer(true)).said.is_err(),
+                "{bad}"
+            );
+        }
+        let many: Vec<String> = (0..200).map(|i| format!("{{\"x\":{i},\"y\":5}}")).collect();
+        let long = format!(
+            r#"{{"from":{{"x":1,"y":1}},"to":[{}],"what":"x"}}"#,
+            many.join(",")
+        );
+        let refused = verbs
+            .run_asking("drag", &long, answer(true))
+            .said
+            .unwrap_err();
+        assert!(refused.contains("200 points at most"), "{refused}");
+        assert_eq!(asked.lock().unwrap().len(), before);
+
+        // It asks as an effect of unknown reach does, and by place, not number.
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(
+            asked[0],
+            Consent {
+                question: "Drag “the volume slider” in Outlook?".into(),
+                consequence: "Trice presses the left mouse button at the upper left of a picture \
+                              of Outlook, moves it in a straight line to the lower right, and \
+                              lets go. It cannot tell what that does: it may draw, select, \
+                              move, resize or delete something."
+                    .into(),
+                act: "Drag the volume slider".into(),
+                class: ActionClass::Irreversible,
+                exact: None,
+                outside: false,
+            }
+        );
+        for autonomy in trice_core::Autonomy::ALL.map(|(_, autonomy)| autonomy) {
+            assert!(autonomy.asks(asked[0].class), "{autonomy:?}");
+        }
+        let contract = verbs.contract("drag").unwrap();
+        assert!(contract.acts() && !contract.confirms_itself());
     }
 
     #[test]

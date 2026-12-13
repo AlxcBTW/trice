@@ -155,6 +155,14 @@ pub(crate) fn click_point(_: i32, _: i32) -> Result<(), String> {
     Err("Trice cannot click at a point on this system yet.".into())
 }
 
+pub(crate) fn drag(
+    _: &[(i32, i32)],
+    _: trice_core::Button,
+    _: Option<trice_core::Modifier>,
+) -> Result<(), String> {
+    Err("Trice cannot drag the mouse on this system yet.".into())
+}
+
 /// Nothing watches here yet.
 pub(crate) struct Watch;
 

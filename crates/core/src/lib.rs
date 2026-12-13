@@ -14,6 +14,7 @@ pub mod part;
 mod path;
 mod provenance;
 mod reaction;
+mod stroke;
 mod summary;
 mod trail;
 mod wait;
@@ -36,6 +37,7 @@ pub use path::{
 };
 pub use provenance::Provenance;
 pub use reaction::judge;
+pub use stroke::{Button, MOST_POINTS, Modifier, Stroke, place};
 pub use summary::Summary;
 pub use trail::{Taint, Trail, fingerprint};
 pub use wait::Awaited;

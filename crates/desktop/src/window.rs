@@ -5,7 +5,7 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use trice_core::{Control, Kind, Look};
+use trice_core::{Control, Kind, Look, Stroke};
 
 use crate::picture::Shot;
 use crate::{Focus, platform};
@@ -246,6 +246,37 @@ impl Window {
         front()?;
         unmoved()?;
         platform::click_point(at_x, at_y)
+    }
+
+    /// Drags along `stroke`, whose points are pixels of `shot`, a picture
+    /// of this window: the button goes down at the first, the pointer moves
+    /// through the rest and the button comes up at the last, even when a
+    /// step fails. Fails, doing nothing, when a point is outside the
+    /// picture or the window is not where the picture saw it. `front`
+    /// brings the window to the front, after which the place is checked
+    /// once more, and the cursor goes back where it was.
+    pub fn drag(
+        &self,
+        shot: &Shot,
+        stroke: &Stroke,
+        front: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let path = stroke
+            .path()
+            .iter()
+            .map(|&(x, y)| {
+                shot.on_screen(x, y)
+                    .ok_or_else(|| format!("The point ({x}, {y}) is outside the picture."))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let unmoved = || match platform::window_rect(&self.target)? == shot.rect {
+            true => Ok(()),
+            false => Err(MOVED.to_owned()),
+        };
+        unmoved()?;
+        front()?;
+        unmoved()?;
+        platform::drag(&path, stroke.button(), stroke.hold())
     }
 
     fn at(&self, number: u32) -> Result<(&[u32], &Control), String> {

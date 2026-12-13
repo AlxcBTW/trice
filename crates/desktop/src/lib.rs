@@ -25,6 +25,8 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 use other as platform;
 
+#[cfg(any(windows, target_os = "macos"))]
+mod drag;
 mod picture;
 mod shell;
 mod watch;
