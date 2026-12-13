@@ -45,15 +45,27 @@ impl TextEdit {
             .status()
             .unwrap();
         assert!(status.success(), "open -a TextEdit: {status}");
-        let window = Window::of_app("TextEdit", Duration::from_secs(60)).unwrap();
         let open = Self {
             _desktop: desktop,
             file,
         };
-        // The window may be read before its text view exists.
-        let window = until(Duration::from_secs(30), &window, |w| field(w).is_some())
-            .unwrap_or_else(|| panic!("TextEdit shows no text field:\n{}", window.look().text()));
-        (open, window)
+        // The app is listed before its window can be read, and the list may
+        // still hold the instance that was just ended: ask until the window
+        // of the new one answers with its text view.
+        let until = Instant::now() + Duration::from_secs(90);
+        let mut last = String::new();
+        loop {
+            match Window::of_app("TextEdit", Duration::from_secs(1)) {
+                Ok(window) if field(&window).is_some() => return (open, window),
+                Ok(window) => last = window.look().text(),
+                Err(said) => last = said,
+            }
+            assert!(
+                Instant::now() < until,
+                "TextEdit never showed a field:\n{last}"
+            );
+            sleep(Duration::from_millis(500));
+        }
     }
 }
 
