@@ -119,7 +119,7 @@ jobs:
           $env:TRICE_RELEASE = Join-Path $root 'bad'
           $log = . { Get-Content $installer -Raw | Invoke-Expression } *>&1 | Out-String
           Write-Host $log
-          Assert ($log -match 'SHA-256 mismatch') 'checksum: the mismatch is reported'
+          Assert ($log -match 'Install failed while checking the download: .*SHA-256 mismatch') 'checksum: the mismatch is reported, in a readable sentence'
           Assert ((State) -eq $stateV2) 'checksum: nothing changed'
           Assert (-not (Leftovers)) 'checksum: no .new or .old is left'
           exit 0

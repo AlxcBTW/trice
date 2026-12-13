@@ -67,7 +67,7 @@
     }
 
     # What the install was doing, for the error message.
-    $what = 'the download'
+    $what = 'downloading'
     try {
         $release = Get-ReleaseBase
         New-Item -ItemType Directory -Force $temp | Out-Null
@@ -77,7 +77,7 @@
         $zip = Get-ReleaseFile $asset
         $expected = ((Get-Content (Get-ReleaseFile "$asset.sha256") -Raw).Trim() -split '\s+')[0]
 
-        $what = 'the checksum'
+        $what = 'checking the download'
         $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
         if ($actual -ne $expected) { throw 'The download is damaged (SHA-256 mismatch). Run the command again.' }
         Write-Host 'Verified.'
@@ -124,7 +124,7 @@
         Write-Host "Trice is installed in $dir"
     } catch {
         Write-Host "Install failed while $what`: $($_.Exception.Message)" -ForegroundColor Yellow
-        if ($what -eq 'the download') {
+        if ($what -eq 'downloading') {
             Write-Host 'Check your internet connection and run the command again.'
         } else {
             Write-Host 'A previous version, if there was one, is still in place. Run the command again.'
