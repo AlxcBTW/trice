@@ -1,0 +1,187 @@
+name: installers
+
+# Drives both one-line installers against a fake release (a tiny stand-in
+# program, packaged like the real one), so the staged swap, the roll-back and
+# the clean-up run on every change to them, not only on a release tag. Trice
+# itself is not built. A separate workflow, because a path filter on ci.yml
+# would switch off its other jobs.
+#
+# Not covered: the Rosetta check (the runner is a real Apple silicon Mac) and
+# onboarding (TRICE_NO_ONBOARD=1).
+on:
+  push:
+    branches: [main]
+    paths:
+      - install.ps1
+      - install.sh
+      - .github/workflows/installers.yml
+  pull_request:
+    paths:
+      - install.ps1
+      - install.sh
+      - .github/workflows/installers.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, upgrade, fail on a locked file and on a bad checksum
+        shell: powershell # Windows PowerShell 5.1, which the one-liner runs in
+        run: |
+          # The step's default is 'Stop'; a user's session has 'Continue'.
+          $ErrorActionPreference = 'Continue'
+          $root = Join-Path $env:RUNNER_TEMP 'installer-test'
+          $installer = Join-Path $env:GITHUB_WORKSPACE 'install.ps1'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Trice'
+          $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+
+          function Assert($ok, $message) {
+            if (-not $ok) { Write-Host "::error::$message"; exit 1 }
+            Write-Host "ok: $message"
+          }
+
+          # A release folder with the same asset name and checksum file as the
+          # real one. trice.exe accepts `stop` and prints its version.
+          function New-Release($version, $folder, [switch]$badChecksum) {
+            $build = Join-Path $root "build-$version"
+            New-Item -ItemType Directory -Force $build, $folder | Out-Null
+            Set-Content (Join-Path $build 'fake.cs') @"
+          static class P { static int Main(string[] a) {
+            if (a.Length > 0 && a[0] == "stop") return 0;
+            System.Console.WriteLine("trice-fake $version"); return 0; } }
+          "@
+            & $csc /nologo /out:"$build\trice.exe" "$build\fake.cs"
+            if ($LASTEXITCODE -ne 0) { Write-Host '::error::csc failed'; exit 1 }
+            Remove-Item "$build\fake.cs"
+            Set-Content "$build\DirectML.dll" "dll $version" -NoNewline
+            $name = 'trice-windows-x64.zip'
+            $zip = Join-Path $folder $name
+            Compress-Archive -Path "$build\*" -DestinationPath $zip -Force
+            $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+            if ($badChecksum) { $hash = '0' * 64 }
+            Set-Content "$zip.sha256" "$hash  $name" -NoNewline
+          }
+
+          function State {
+            (Get-ChildItem $dir -Recurse -Force | Sort-Object FullName |
+              ForEach-Object { if ($_.PSIsContainer) { $_.Name } else { "$($_.Name) $((Get-FileHash $_.FullName).Hash)" } }) -join "`n"
+          }
+          function Version { (& (Join-Path $dir 'trice.exe') --version) -join '' }
+          function Leftovers { (Test-Path "$dir.new") -or (Test-Path "$dir.old") }
+
+          New-Release 'v1' (Join-Path $root 'rel1')
+          New-Release 'v2' (Join-Path $root 'rel2')
+          New-Release 'v1' (Join-Path $root 'bad') -badChecksum
+          $env:TRICE_NO_ONBOARD = '1'
+
+          # The one-liner, at this script's own scope like a typed command.
+          Assert (-not (Test-Path $dir)) 'there is no install yet'
+
+          # 1. Fresh install of v1
+          $env:TRICE_RELEASE = Join-Path $root 'rel1'
+          $before = $ErrorActionPreference
+          $log = . { Get-Content $installer -Raw | Invoke-Expression } *>&1 | Out-String
+          Write-Host $log
+          Assert ((Test-Path "$dir\trice.exe") -and (Test-Path "$dir\DirectML.dll")) 'v1: files are in the install folder'
+          Assert ((Version) -eq 'trice-fake v1') 'v1: the program runs and says v1'
+          Assert ((([Environment]::GetEnvironmentVariable('Path', 'User')) -split ';') -contains $dir) 'v1: the user PATH holds the folder'
+          Assert ($ErrorActionPreference -eq $before -and $ErrorActionPreference -eq 'Continue') 'the session keeps its ErrorActionPreference'
+          Assert (-not (Get-Command Get-ReleaseBase -ErrorAction SilentlyContinue)) 'no Get-ReleaseBase is left in the session'
+          Assert (-not (Get-Variable asset -ErrorAction SilentlyContinue)) 'no $asset is left in the session'
+          Assert (-not (Leftovers)) 'v1: no .new or .old is left'
+
+          # 2. Upgrade to v2
+          $env:TRICE_RELEASE = Join-Path $root 'rel2'
+          $log = . { Get-Content $installer -Raw | Invoke-Expression } *>&1 | Out-String
+          Write-Host $log
+          Assert ((Version) -eq 'trice-fake v2') 'upgrade: v2 is in place'
+          Assert ((Get-Content "$dir\DirectML.dll" -Raw) -eq 'dll v2') 'upgrade: the second file is v2 too'
+          Assert (-not (Leftovers)) 'upgrade: no .new or .old is left'
+
+          # 3. A file held open without share-delete
+          $stateV2 = State
+          $handle = [IO.File]::Open("$dir\DirectML.dll", 'Open', 'Read', 'Read')
+          try {
+            $env:TRICE_RELEASE = Join-Path $root 'rel1'
+            $log = . { Get-Content $installer -Raw | Invoke-Expression } *>&1 | Out-String
+            Write-Host $log
+            Assert ($log -match 'Install failed while replacing the old version') 'locked: the failure names the replacing step'
+            Assert ((State) -eq $stateV2) 'locked: the old version is intact'
+            Assert ((Version) -eq 'trice-fake v2') 'locked: v2 still runs'
+            Assert (-not (Leftovers)) 'locked: no .new or .old is left'
+          } finally { $handle.Dispose() }
+
+          # 4. A checksum mismatch
+          $env:TRICE_RELEASE = Join-Path $root 'bad'
+          $log = . { Get-Content $installer -Raw | Invoke-Expression } *>&1 | Out-String
+          Write-Host $log
+          Assert ($log -match 'Install failed while checking the download: .*SHA-256 mismatch') 'checksum: the mismatch is reported, in a readable sentence'
+          Assert ((State) -eq $stateV2) 'checksum: nothing changed'
+          Assert (-not (Leftovers)) 'checksum: no .new or .old is left'
+          exit 0
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, upgrade and fail on a bad checksum
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/installer-test"
+          bin="$HOME/.local/bin"
+          ok() { echo "ok: $1"; }
+          fail() { echo "::error::$1"; exit 1; }
+
+          # A release folder with the same asset name and checksum file as the
+          # real one. trice accepts `stop` and prints its version.
+          release() {
+            mkdir -p "$root/build-$1" "$2"
+            printf '#!/bin/sh\n[ "${1:-}" = stop ] && exit 0\necho "trice-fake %s"\n' "$1" > "$root/build-$1/trice"
+            chmod +x "$root/build-$1/trice"
+            tar -czf "$2/trice-macos-arm64.tar.gz" -C "$root/build-$1" trice
+            (cd "$2" && shasum -a 256 trice-macos-arm64.tar.gz > trice-macos-arm64.tar.gz.sha256)
+          }
+          release v1 "$root/rel1"
+          release v2 "$root/rel2"
+          release v1 "$root/bad"
+          echo "$(printf '0%.0s' $(seq 64))  trice-macos-arm64.tar.gz" > "$root/bad/trice-macos-arm64.tar.gz.sha256"
+
+          # Runs the installer with a fresh, empty TMPDIR and checks it is empty afterwards.
+          install() {
+            tmp="$(mktemp -d)"
+            rc=0
+            TMPDIR="$tmp" TRICE_RELEASE="$1" TRICE_NO_ONBOARD=1 bash install.sh || rc=$?
+            [ -z "$(ls -A "$tmp")" ] || fail "the temp folder is not empty: $(ls -A "$tmp")"
+            ok 'the temp folder is empty afterwards'
+            return $rc
+          }
+          state() { (cd "$bin" && ls -A | while read -r f; do echo "$f $(shasum -a 256 "$f")"; done); }
+          leftovers() { [ -z "$(ls -A "$bin" | grep -E '^\.trice-(new|old)\.' || true)" ]; }
+
+          mkdir -p "$bin"
+          echo "unrelated" > "$bin/other-tool"
+
+          # 1. Fresh install of v1
+          install "$root/rel1"
+          [ "$("$bin/trice")" = "trice-fake v1" ] || fail 'v1 does not run'
+          ok 'v1 is installed'
+          leftovers || fail 'v1 left .trice-new or .trice-old'
+
+          # 2. Upgrade to v2
+          install "$root/rel2"
+          [ "$("$bin/trice")" = "trice-fake v2" ] || fail 'v2 is not in place'
+          [ "$(cat "$bin/other-tool")" = "unrelated" ] || fail 'the unrelated file was touched'
+          leftovers || fail 'the upgrade left .trice-new or .trice-old'
+          ok 'v2 is in place, the unrelated file survived, nothing is left over'
+
+          # 4. A checksum mismatch
+          before="$(state)"
+          rc=0; install "$root/bad" || rc=$?
+          [ "$rc" -ne 0 ] || fail 'a checksum mismatch did not fail'
+          [ "$(state)" = "$before" ] || fail 'a checksum mismatch changed the install folder'
+          leftovers || fail 'the mismatch left .trice-new or .trice-old'
+          ok 'a checksum mismatch fails and changes nothing'
