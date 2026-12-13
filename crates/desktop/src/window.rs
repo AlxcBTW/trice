@@ -28,6 +28,18 @@ pub(crate) enum Operation<'a> {
     Type(&'a str),
 }
 
+/// Whether Trice may send input to get a control operated when its own
+/// action does not do it: a click with the mouse, the keyboard given to a
+/// field (ADR 0039).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    /// It may, as when it works in view.
+    Allowed,
+    /// It may not: a control that cannot be operated without input fails
+    /// with `trice_core::needs_screen`, having done nothing.
+    Withheld,
+}
+
 /// How text reached a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typed {
@@ -194,21 +206,21 @@ impl Window {
     /// entry or opens a menu. Fails, doing nothing, when that place in the
     /// window now holds another control and the control is not found again
     /// as the only one of its kind and name.
-    pub fn click(&self, number: u32) -> Result<Operated, String> {
+    pub fn click(&self, number: u32, input: Input) -> Result<Operated, String> {
         let (path, control) = self.at(number)?;
-        platform::operate(&self.target, path, control, Operation::Click)
+        platform::operate(&self.target, path, control, Operation::Click, input)
     }
 
     /// Puts `text` into the field the look numbers `number`. A field that
     /// takes a whole value gets exactly `text`; any other gets the keyboard,
     /// and the caller types `text` where its cursor is, after selecting all
     /// where the answer is `Typed::Replace`.
-    pub fn type_into(&self, number: u32, text: &str) -> Result<Operated, String> {
+    pub fn type_into(&self, number: u32, text: &str, input: Input) -> Result<Operated, String> {
         let (path, control) = self.at(number)?;
         if control.state.secret {
             return Err("Trice does not type passwords; type it yourself.".into());
         }
-        platform::operate(&self.target, path, control, Operation::Type(text))
+        platform::operate(&self.target, path, control, Operation::Type(text), input)
     }
 
     /// Brings the window in front of the others and gives it the keyboard,

@@ -24,6 +24,10 @@ pub struct Action {
     pub report: String,
     /// Whether it did what it was asked.
     pub done: bool,
+    /// Whether the user changed a value in it before it ran, so `input`
+    /// holds what ran and not what the model wrote (ADR 0038).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 /// How an intent reached the verb.

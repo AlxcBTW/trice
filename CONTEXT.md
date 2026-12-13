@@ -114,6 +114,14 @@ _Avoid_: approval, confirmation, permission (a Permission is what a verb may ask
 The effects of one run that need the user's yes, previewed from the live system and shown together at the end, so that one yes runs them in order. Each is asked again on its own if its preview is no longer what the user saw.
 _Avoid_: queue, batch, to-do list
 
+**Needs you**:
+The count the Island shows of questions for consent that wait for the user, such as a routine's while they are away. It goes down as they are answered.
+_Avoid_: notification, unread, inbox
+
+**Change**:
+What the user rewrites in a question for consent before saying yes: a command, or the text of a message. What they wrote is what runs, and the log marks the action as changed by the user. Nothing else in a step can be changed.
+_Avoid_: edit (a Reaction can be an edit of inserted words), override
+
 **Check**:
 Trice looking, on its own and without the model's words about the result, at what a run left in the apps, and judging whether the task was done, not done, or cannot be told.
 _Avoid_: verification, validation, review, eval
@@ -157,6 +165,14 @@ _Avoid_: risk, impact, severity
 **Autonomy**:
 How much Trice does on its own, as the user set it: look only, ask first, or autopilot. It changes who answers a question for consent and how often, never whether an effect that cannot be undone asks.
 _Avoid_: mode, permission level, trust level
+
+**Place**:
+Where Trice works, as the user set it: in view, where it may take the mouse and keyboard, or in the background, where it acts only through the apps' own controls. A routine always works in the background.
+_Avoid_: mode, focus, headless
+
+**Loan**:
+The user's yes to take the screen, asked at a step that needs the mouse or keyboard while Trice works in the background. It lasts for the rest of the job, or for one step in a routine.
+_Avoid_: override, permission (a Permission is what a verb may ask of Trice)
 
 **Document**:
 A file the user works with that Trice reads or changes directly: text, CSV, XLSX, PDF or DOCX. What a document says is data from outside Trice and counts as taint; a change to one keeps what it held, so Undo can put it back.

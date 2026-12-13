@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use trice_core::Autonomy;
+use trice_core::{Autonomy, Place};
 
 use crate::Paths;
 
@@ -19,7 +19,7 @@ use crate::Paths;
 const SECRETS: [&str; 2] = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
 
 /// Every setting, with what it does.
-pub const ALL: [(&str, &str); 6] = [
+pub const ALL: [(&str, &str); 7] = [
     (
         "ANTHROPIC_API_KEY",
         "Claude API key; answers come from Claude",
@@ -38,6 +38,10 @@ pub const ALL: [(&str, &str); 6] = [
         "TRICE_AUTONOMY",
         "how much Trice does on its own: look, ask (the default) or autopilot",
     ),
+    (
+        "TRICE_PLACE",
+        "where Trice works: view (the default) or background, off the mouse and keyboard",
+    ),
 ];
 
 /// What `TRICE_AUTONOMY` must be.
@@ -52,6 +56,21 @@ pub fn autonomy(paths: &Paths) -> Result<Autonomy, String> {
         None => Ok(Autonomy::default()),
         Some(name) => Autonomy::named(&name)
             .ok_or_else(|| format!("TRICE_AUTONOMY {name:?} must be {AUTONOMIES}")),
+    }
+}
+
+/// What `TRICE_PLACE` must be.
+const PLACES: &str = "view (Trice may take the mouse and the keyboard) or background \
+    (Trice works only through the apps' own controls, unless you lend it the screen)";
+
+/// Where Trice works: what `TRICE_PLACE` says, in view where it says nothing.
+/// The error says what it must be instead.
+pub fn place(paths: &Paths) -> Result<Place, String> {
+    match get(paths, "TRICE_PLACE") {
+        None => Ok(Place::default()),
+        Some(name) => {
+            Place::named(&name).ok_or_else(|| format!("TRICE_PLACE {name:?} must be {PLACES}"))
+        }
     }
 }
 
@@ -95,6 +114,9 @@ pub fn set(paths: &Paths, name: &str, value: &str) -> Result<(), String> {
     let value = value.trim();
     if name == "TRICE_AUTONOMY" && !value.is_empty() && Autonomy::named(value).is_none() {
         return Err(format!("TRICE_AUTONOMY must be {AUTONOMIES}"));
+    }
+    if name == "TRICE_PLACE" && !value.is_empty() && Place::named(value).is_none() {
+        return Err(format!("TRICE_PLACE must be {PLACES}"));
     }
     if SECRETS.contains(&name) {
         let entry = keychain(name).ok_or("the system keychain cannot be used")?;
@@ -188,6 +210,21 @@ mod tests {
         assert!(refused.contains("autopilot"), "{refused}");
         set(&paths, "TRICE_AUTONOMY", "Autopilot").unwrap();
         assert_eq!(autonomy(&paths), Ok(Autonomy::Autopilot));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn place_is_saved_only_by_one_of_its_names() {
+        let folder = std::env::temp_dir().join(format!("trice-place-{}", std::process::id()));
+        let paths = Paths::in_folder(&folder);
+        let _ = fs::remove_dir_all(&folder);
+        assert_eq!(place(&paths), Ok(Place::InView));
+        let refused = set(&paths, "TRICE_PLACE", "away").unwrap_err();
+        assert!(refused.contains("background"), "{refused}");
+        set(&paths, "TRICE_PLACE", "Background").unwrap();
+        assert_eq!(place(&paths), Ok(Place::Background));
+        set(&paths, "TRICE_PLACE", "").unwrap();
+        assert_eq!(place(&paths), Ok(Place::InView));
         let _ = fs::remove_dir_all(&folder);
     }
 

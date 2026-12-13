@@ -91,6 +91,13 @@
     font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .context:empty { display: none; }
+  /* How many questions wait for the user. Ink on the quiet fill, a count and words, no accent. */
+  .needs {
+    flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 8px;
+    background: var(--fill); color: var(--ink-2); font-size: 12px; font-weight: 400; white-space: nowrap;
+  }
+  .pill .needs { border-radius: 12px; }
+  .needs b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
   input {
     flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; padding: 0;
     background: transparent; color: var(--ink); font: inherit; font-size: 15px; caret-color: var(--ink);
@@ -176,6 +183,22 @@
     font: 13px/1.5 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace;
     white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto;
   }
+  /* What the user may change before saying yes: a command or the text of a message. The box above
+     mirrors it as typed; the editor opens on request, and what was changed is said in words. */
+  .consent .change { display: flex; flex-direction: column; gap: 8px; margin: 0 0 8px; }
+  .consent .change .row { display: flex; align-items: center; gap: 12px; min-height: 24px; }
+  .consent .change .changed { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
+  .consent .change .changed.invalid { color: var(--ink); }
+  .consent .change .changed.invalid svg { width: 14px; height: 14px; vertical-align: -2px; margin-inline-end: 4px; color: var(--problem); }
+  textarea.edit {
+    display: block; width: 100%; box-sizing: border-box; min-height: 72px; max-height: 160px; resize: vertical;
+    margin: 0; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--fill); color: var(--ink);
+    font: 13px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+    caret-color: var(--ink); user-select: text; cursor: text;
+  }
+  textarea.edit.command { font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace; }
+  textarea.edit:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button.small { height: 24px; padding: 0 8px; font-size: 12px; }
   /* A plan: the steps in the order they run, each with its own words; the gap between steps is wider than within one. */
   .consent .steps { margin: 8px 0 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 12px; }
   .consent .steps li::marker { color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -256,6 +279,7 @@
         <span id="speak" hidden>Hold <span class="keys" id="hotkey"></span> to speak</span>
         <span id="more" hidden></span>
         <span><kbd>Esc</kbd> to <span id="escape">close</span></span>
+        <button class="quiet small" id="place" type="button" aria-label="Works in view. Switch to the background." title="Where Trice works. In view, it may use the mouse and keyboard. In the background, it leaves them to you and asks before a step needs them.">In view</button>
       </span>
       <button class="quiet" id="undo" title="Undoes the whole job" aria-describedby="done" hidden>Undo <kbd id="undo-key">Ctrl+Z</kbd></button>
       <button id="insert" hidden>Insert <kbd>↵</kbd></button>
@@ -368,6 +392,13 @@ const island = {
   empty: false,
   teaching: false,
   learned: 0,
+  /** How many questions wait for the user, and whether the question on screen is one of them. */
+  waiting: 0,
+  routineShown: false,
+  /** What the user changed in the question on screen, by the number of the question. */
+  edits: new Map(),
+  /** The questions whose changed text is empty, which cannot be said yes to. */
+  blank: new Set(),
   /** Running animations, ended when the next view comes. */
   moving: [],
   /** What a screen reader has yet to hear, said in one breath. */
@@ -375,6 +406,48 @@ const island = {
   flushing: 0,
 
   show(state) {
+    this.routineShown = state.kind === "consent" && !!state.routine;
+    this.showView(state);
+    this.renderNeeds();
+  },
+
+  /** Where Trice works, as the footer says it and lets the user switch it. */
+  place(name) {
+    const background = name === "background";
+    const chip = $("place");
+    const changed = chip.dataset.place !== name;
+    chip.setAttribute("aria-label", background ? "Works in the background. Switch to view." : "Works in view. Switch to the background.");
+    chip.textContent = background ? "In the background" : "In view";
+    chip.dataset.place = name;
+    if (changed && this.view !== "hidden") this.say(background ? "Trice works in the background." : "Trice works in view.");
+  },
+
+  /** Sets how many questions wait for the user, and says so when it grows. */
+  needs(count) {
+    const grew = count > this.waiting;
+    this.waiting = count;
+    this.renderNeeds();
+    if (grew) this.say(`${count} ${count === 1 ? "question needs" : "questions need"} you. Close this to answer.`);
+  },
+
+  /** The count of questions that wait and are not the one on screen, beside the Island's own words. */
+  renderNeeds() {
+    const old = $("needs");
+    if (old) old.remove();
+    const count = this.waiting - (this.routineShown ? 1 : 0);
+    if (count < 1 || this.view === "hidden") return;
+    const chip = el("span", "needs");
+    chip.id = "needs";
+    chip.title = "Close this to answer";
+    chip.append(el("b", "", String(count)), count === 1 ? "needs you" : "need you");
+    if (this.view === "panel") {
+      $("ask").closest(".field").append(chip);
+    } else if (!$("pill").classList.contains("list")) {
+      $("pill").append(chip);
+    }
+  },
+
+  showView(state) {
     clearTimeout(this.timer);
     for (const motion of this.moving) motion.cancel();
     this.moving = [];
@@ -547,7 +620,7 @@ const island = {
         $("ask-bars").hidden = true;
         const box = el("div", "consent");
         box.id = "consent-text";
-        box.append(...consentParts(state));
+        box.append(...consentParts(state, 0));
         this.decide(box, state, 0);
         this.say([state.question, state.exact, state.consequence].filter(Boolean).join(" "));
         send({ type: "asking", id: state.id });
@@ -561,12 +634,12 @@ const island = {
         box.id = "consent-text";
         const [only] = state.steps;
         if (state.steps.length === 1) {
-          box.append(...consentParts(only));
+          box.append(...consentParts(only, 0));
         } else {
           const list = el("ol", "steps");
-          for (const step of state.steps) {
+          for (const [at, step] of state.steps.entries()) {
             const item = el("li");
-            item.append(...consentParts(step));
+            item.append(...consentParts(step, at));
             list.append(item);
           }
           box.append(el("p", "question", `Run these ${state.steps.length} steps?`));
@@ -675,6 +748,8 @@ const island = {
     this.waits = [];
     this.run = null;
     this.deciding = false;
+    this.edits.clear();
+    this.blank.clear();
     this.stopTeaching();
     $("consent").disabled = false;
     $("more").hidden = true;
@@ -732,7 +807,7 @@ const island = {
         unseen = 1;
       }
     }
-    $("consent").disabled = unseen > 0;
+    $("consent").disabled = unseen > 0 || this.blank.size > 0;
     $("consent").setAttribute("aria-describedby", unseen > 0 ? "consent-text more" : "consent-text");
     area.classList.toggle("fades", unseen > 0);
     $("more").hidden = unseen === 0;
@@ -1015,9 +1090,11 @@ function reachSummary(steps) {
 }
 
 // What Trice says of one effect: the question, what runs exactly as it runs, what follows.
-function consentParts(step) {
+function consentParts(step, at) {
   const parts = [el("p", "question", step.question)];
-  if (step.exact) parts.push(el("pre", "exact", step.exact));
+  const exact = step.exact ? el("pre", "exact", step.exact) : null;
+  if (exact) parts.push(exact);
+  if (exact && step.edit) parts.push(changer(step, at, exact));
   const consequence = el("p", step.reach ? "consequence reach" : "consequence");
   if (step.reach) {
     consequence.append(icon("failed"), el("span", "", step.consequence));
@@ -1028,15 +1105,98 @@ function consentParts(step) {
   return parts;
 }
 
+/** `text` as it is written inside a JSON string, which is how a call shows a message. */
+const jsonText = (text) => JSON.stringify(text).slice(1, -1);
+
+/**
+ * The way to change a command or a message before saying yes. The box above shows it as it will
+ * run, at once; Escape closes the editor first and cancels second.
+ */
+function changer(step, at, exact) {
+  const noun = step.edit.kind === "command" ? "command" : "message";
+  const box = el("div", "change");
+  const row = el("div", "row");
+  const open = el("button", "quiet small", `Change ${noun}`);
+  open.type = "button";
+  open.setAttribute("aria-expanded", "false");
+  const note = el("p", "changed");
+  note.hidden = true;
+  const reset = el("button", "quiet small", "Reset");
+  reset.type = "button";
+  reset.hidden = true;
+  const field = el("textarea", `edit ${step.edit.kind}`);
+  field.value = step.edit.text;
+  field.hidden = true;
+  field.spellcheck = noun === "message";
+  field.setAttribute("aria-label", noun[0].toUpperCase() + noun.slice(1));
+  const noteId = `change-${at}`;
+  note.id = noteId;
+  field.setAttribute("aria-describedby", noteId);
+  row.append(open, reset, note);
+  box.append(row, field);
+
+  const mirrored = (value) =>
+    step.edit.kind === "command" ? value.trim() : step.exact.replace(jsonText(step.edit.text), () => jsonText(value));
+  const sync = () => {
+    const value = field.value;
+    const blank = value.trim() === "";
+    const changed = value.trim() !== step.edit.text.trim();
+    field.setAttribute("aria-invalid", String(blank));
+    if (blank) island.blank.add(at); else island.blank.delete(at);
+    if (changed && !blank) island.edits.set(at, value); else island.edits.delete(at);
+    if (!blank) exact.textContent = mirrored(value);
+    note.hidden = !(changed || blank);
+    note.className = blank ? "changed invalid" : "changed";
+    note.replaceChildren(...(blank ? [icon("failed"), `Enter a ${noun} or reset it.`] : [`You changed the ${noun}. This is what runs.`]));
+    reset.hidden = !(changed || blank);
+    island.guard();
+  };
+  field.addEventListener("input", sync);
+  field.addEventListener("change", () => { if (island.edits.has(at)) island.say(`You changed the ${noun}. This is what runs.`); });
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.isComposing) return;
+    event.stopPropagation();
+    field.hidden = true;
+    open.setAttribute("aria-expanded", "false");
+    open.focus();
+  });
+  open.addEventListener("click", () => {
+    const opening = field.hidden;
+    // The Island keeps the keyboard from a routine's question until the key is tapped.
+    if (opening && !document.hasFocus()) {
+      note.className = "changed";
+      note.hidden = false;
+      note.textContent = "Tap the Trice key first, then change it.";
+      return;
+    }
+    field.hidden = !opening;
+    open.setAttribute("aria-expanded", String(opening));
+    if (opening) field.focus();
+  });
+  reset.addEventListener("click", () => {
+    field.value = step.edit.text;
+    sync();
+    field.hidden = true;
+    open.setAttribute("aria-expanded", "false");
+    open.focus();
+    island.say(`The ${noun} is back as it was.`);
+  });
+  return box;
+}
+
 function consent(given) {
   const choices = $("choices");
   if (choices.hidden) return;
   if (given && $("consent").disabled) return;
+  const edits = given ? [...island.edits].map(([at, text]) => ({ at, text })) : [];
   choices.hidden = true;
   $("escape").textContent = "close";
   $("ask").focus();
-  send({ type: "consent", id: Number(choices.dataset.id), given });
+  send({ type: "consent", id: Number(choices.dataset.id), given, edits });
 }
+$("place").addEventListener("click", () => {
+  send({ type: "place", place: $("place").dataset.place === "background" ? "view" : "background" });
+});
 $("decline").addEventListener("click", () => consent(false));
 $("consent").addEventListener("click", () => consent(true));
 $("answer").addEventListener("scroll", () => island.guard());
@@ -1051,7 +1211,7 @@ document.addEventListener("keydown", (event) => {
   }
   // Cancel has the keyboard, so the arrow and page keys read the list for it.
   const area = $("answer");
-  if (island.deciding && document.activeElement !== area && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (island.deciding && document.activeElement !== area && event.target.tagName !== "TEXTAREA" && !event.ctrlKey && !event.metaKey && !event.altKey) {
     const page = area.clientHeight - 40;
     const move = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page }[event.key];
     if (move) {

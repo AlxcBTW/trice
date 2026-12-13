@@ -22,17 +22,19 @@ use trice_core::Look;
 use trice_core::part::is_marker;
 use trice_core::{
     Action, Autonomy, Check, Conventions, Episode, Gate, LearnedPath, LearnedPaths, Log, Origin,
-    Outcome, Pace, Reaction, Status, Tokens, Trail, Verdict, gate,
+    Outcome, Pace, Place, Reaction, Status, Tokens, Trail, Verdict, gate,
 };
-use trice_desktop::{Focus, Selected, Shot, Typed, Window};
-use trice_verbs::{Ask, Consent, Contract, Step, Undo, Verbs};
+use trice_desktop::{Focus, Input, Selected, Shot, Typed, Window};
+use trice_verbs::{Ask, Consent, Contract, Lasts, Screen, Step, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Line, Provider, Question, Run, Unset};
 use crate::insert::Inserter;
-use crate::island::{Due, Island, Mark, Message, Planned, Reach, Secret, Teaching, View, escape};
+use crate::island::{
+    Changeable, Due, Island, Mark, Message, Planned, Reach, Secret, Teaching, View, escape,
+};
 use crate::learned;
-use crate::plan::{self, Plan};
+use crate::plan::{self, Approval, Plan};
 use crate::reaction::Reactions;
 use crate::reminders::{Reminder, Reminders};
 use crate::routines::{Clock, Due as RoutineDue, Queue, Routines};
@@ -169,8 +171,13 @@ pub fn run(paths: &Paths) -> Result {
     ));
     let forward = proxy.clone();
     let hands: Hands = Box::new(move |chore| forward.send_event(Event::Chore(chore)).is_ok());
+    let screen = Arc::new(Screen::new(
+        settings::place(paths).unwrap_or_default(),
+        Lasts::Job,
+    ));
     let desktop = Desktop::new(Some(Arc::clone(&reminders)), Some(hands))
-        .with_routines(Arc::clone(&routines));
+        .with_routines(Arc::clone(&routines))
+        .with_screen(Arc::clone(&screen));
     let verbs = match Verbs::builtin_cached(Arc::new(desktop), &paths.root.join("compiled")) {
         Ok(verbs) => {
             let keys: Arc<dyn servers::Keychain> = Arc::new(servers::System);
@@ -206,6 +213,7 @@ pub fn run(paths: &Paths) -> Result {
         provider,
         verbs,
         routines,
+        screen,
         routine_verbs,
         queue: Queue::default(),
         routine: None,
@@ -336,14 +344,14 @@ enum Event {
     Asked {
         generation: u64,
         consent: Consent,
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<Approval>,
     },
     /// The panel's question number `generation` ended with steps that wait
     /// for the user's yes; `reply` carries their answer to the whole plan.
     Planned {
         generation: u64,
         consents: Vec<Consent>,
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<Approval>,
     },
     /// A reminder came due.
     Reminded(Reminder),
@@ -359,7 +367,7 @@ enum Event {
     RoutineAsked {
         id: u64,
         consent: Consent,
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<Approval>,
     },
     /// Nobody answered routine run `id`'s question in time.
     RoutineUnasked {
@@ -519,7 +527,7 @@ struct Asking {
     /// The question and its consequence, for the record.
     said: String,
     /// Where the user's answer goes.
-    reply: mpsc::Sender<bool>,
+    reply: mpsc::Sender<Approval>,
 }
 
 /// Brings `window` in front of the others, where keys reach it.
@@ -596,6 +604,8 @@ struct Gesture {
     /// is among them.
     due: Vec<Reminder>,
     routines: Arc<Routines>,
+    /// Where Trice works for the panel's jobs, and whether the screen is lent.
+    screen: Arc<Screen>,
     /// What a routine may do: the verbs, without those that make routines.
     routine_verbs: Option<Arc<Verbs>>,
     /// Routines that came due and wait for the Island, and the one that runs.
@@ -709,7 +719,9 @@ impl Gesture {
             return; // the key repeats while held
         }
         if self.routine_asks() {
-            // The question on the Island is answered from the keyboard.
+            // What waits for the user comes first, wherever the Island was:
+            // the question shows, and the key answers it.
+            self.paint_routine();
             self.island.take_keyboard();
             return;
         }
@@ -876,6 +888,7 @@ impl Gesture {
             Message::Insert => self.insert(),
             Message::Dismiss => self.close_panel(),
             Message::Undo => self.undo(),
+            Message::Place { place } => self.switch_place(&place),
             Message::SaveKey { key } => self.save_key(&key),
             Message::Faded
                 if self.panel.is_none() && self.press.is_none() && !self.island.idle() =>
@@ -889,7 +902,7 @@ impl Gesture {
                     println!("trice: asks: {}", asking.said);
                 }
             }
-            Message::Consent { id, given } => self.consented(id, given),
+            Message::Consent { id, given, edits } => self.consented(id, Approval { given, edits }),
             Message::Size { height } => self.island.fit(height),
         }
     }
@@ -977,7 +990,7 @@ impl Gesture {
                             reply,
                         })
                         .is_err()
-                        || !answer.recv().unwrap_or(false)
+                        || !answer.recv().is_ok_and(|a| a.given)
                     {
                         let _ = proxy.send_event(Event::Kept { generation });
                         return;
@@ -1065,7 +1078,7 @@ impl Gesture {
 
     /// Asks the user for consent in the panel, if the question it is for
     /// is still the panel's; otherwise the answer is no.
-    fn asked(&mut self, generation: u64, consent: &Consent, reply: mpsc::Sender<bool>) {
+    fn asked(&mut self, generation: u64, consent: &Consent, reply: mpsc::Sender<Approval>) {
         let Some(panel) = &mut self.panel else {
             return;
         };
@@ -1086,6 +1099,8 @@ impl Gesture {
             consequence: &consent.consequence,
             act: &consent.act,
             reach: Reach::of(consent.class),
+            edit: Changeable::of(consent),
+            routine: false,
         });
         // Trice may have brought an app to the front; the answer is the
         // user's to give from the keyboard too.
@@ -1094,7 +1109,7 @@ impl Gesture {
 
     /// Shows the plan in the panel, if the question it is for is still the
     /// panel's; otherwise the answer is no. One yes or no covers all of it.
-    fn planned(&mut self, generation: u64, consents: &[Consent], reply: mpsc::Sender<bool>) {
+    fn planned(&mut self, generation: u64, consents: &[Consent], reply: mpsc::Sender<Approval>) {
         let Some(panel) = &mut self.panel else {
             return;
         };
@@ -1133,7 +1148,8 @@ impl Gesture {
 
     /// The user answered the question `id`; the model goes on. An answer
     /// to a question that no longer waits reaches nothing.
-    fn consented(&mut self, id: u64, given: bool) {
+    fn consented(&mut self, id: u64, approval: Approval) {
+        let given = approval.given;
         let routine = (self.routine.as_mut())
             .filter(|running| running.waiting.as_ref().is_some_and(|w| w.asking.id == id))
             .and_then(|running| running.waiting.take());
@@ -1142,7 +1158,8 @@ impl Gesture {
                 "trice: routine consent {}",
                 if given { "given" } else { "refused" }
             );
-            let _ = waiting.asking.reply.send(given);
+            let _ = waiting.asking.reply.send(approval);
+            self.count_needs();
             self.island.release();
             if self.press.is_none() && self.panel.is_none() {
                 self.paint_routine();
@@ -1156,7 +1173,7 @@ impl Gesture {
             return;
         };
         println!("trice: consent {}", if given { "given" } else { "refused" });
-        let _ = asking.reply.send(given);
+        let _ = asking.reply.send(approval);
         match &self.panel {
             Some(panel) if !panel.run.lines.is_empty() => self.island.show(&View::Answer {
                 lines: &panel.run.lines,
@@ -1212,12 +1229,22 @@ impl Gesture {
         self.island.show(&View::Reminders { due: &due });
     }
 
-    /// Whether a routine's question shows on the Island, which the key
-    /// then answers instead of starting a gesture.
+    /// Whether a routine's question waits and the panel is not open, so
+    /// the key shows it and answers it instead of starting a gesture.
     fn routine_asks(&self) -> bool {
-        self.panel.is_none()
-            && !self.island.idle()
-            && (self.routine.as_ref()).is_some_and(|running| running.waiting.is_some())
+        self.panel.is_none() && self.needs_you() > 0
+    }
+
+    /// How many questions wait for the user: those a routine has asked and
+    /// nobody has answered. The routines' own queue is all there is; a
+    /// question of the panel is answered where the user is.
+    fn needs_you(&self) -> usize {
+        usize::from((self.routine.as_ref()).is_some_and(|running| running.waiting.is_some()))
+    }
+
+    /// Tells the Island the count of questions that wait.
+    fn count_needs(&self) {
+        self.island.needs(self.needs_you());
     }
 
     /// Starts the routine that waits longest, if nothing else has the
@@ -1288,7 +1315,9 @@ impl Gesture {
             if forward.send_event(asked).is_err() {
                 return false;
             }
-            let given = answer.recv_timeout(ROUTINE_WAITS).unwrap_or(false);
+            let given = answer
+                .recv_timeout(ROUTINE_WAITS)
+                .is_ok_and(|approval| approval.answers(consent));
             if !given {
                 let _ = forward.send_event(Event::RoutineUnasked { id });
             }
@@ -1342,7 +1371,7 @@ impl Gesture {
 
     /// The routine's question for consent, which waits for the user, who
     /// may be away. It shows once nothing else has the Island.
-    fn routine_asked(&mut self, id: u64, consent: &Consent, reply: mpsc::Sender<bool>) {
+    fn routine_asked(&mut self, id: u64, consent: &Consent, reply: mpsc::Sender<Approval>) {
         let Some(running) = self.routine.as_mut().filter(|running| running.id == id) else {
             return;
         };
@@ -1357,6 +1386,7 @@ impl Gesture {
             },
             consent: consent.clone(),
         });
+        self.count_needs();
         self.show_routine();
     }
 
@@ -1369,6 +1399,7 @@ impl Gesture {
             return;
         }
         println!("trice: routine: no answer in time, so no");
+        self.count_needs();
         self.island.release();
         if self.press.is_none() && self.panel.is_none() {
             self.paint_routine();
@@ -1402,6 +1433,8 @@ impl Gesture {
                     consequence: &consent.consequence,
                     act: &consent.act,
                     reach: Reach::of(consent.class),
+                    edit: Changeable::of(consent),
+                    routine: true,
                 });
                 self.island.allow_clicks();
             }
@@ -1425,6 +1458,7 @@ impl Gesture {
             return;
         };
         self.queue.finished();
+        self.count_needs();
         let Done {
             actions,
             undo,
@@ -1562,6 +1596,7 @@ impl Gesture {
             released: panel.opened,
         };
         let autonomy = self.autonomy();
+        self.begin_job();
         let plan = Plan::new(autonomy);
         let forward = self.proxy.clone();
         let ask: Ask = Arc::new(move |consent: &Consent| {
@@ -1574,7 +1609,10 @@ impl Gesture {
                 consent: consent.clone(),
                 reply,
             };
-            forward.send_event(asked).is_ok() && answer.recv().unwrap_or(false)
+            forward.send_event(asked).is_ok()
+                && answer
+                    .recv()
+                    .is_ok_and(|approval| approval.answers(consent))
         });
         // Words the model always answered alike need no model (ADR 0014),
         // unless they are about a selection, which differs each time.
@@ -1637,8 +1675,12 @@ impl Gesture {
                         consents,
                         reply: answer,
                     };
-                    let approved =
-                        proxy.send_event(shown).is_ok() && approval.recv().unwrap_or(false);
+                    let answered = match proxy.send_event(shown).is_ok() {
+                        true => approval.recv().unwrap_or_default(),
+                        false => Approval::default(),
+                    };
+                    let approved = answered.given;
+                    plan.edit(&answered.edits);
                     plan.resolve(&mut reply, verbs, approved, &ask);
                     let (actions, run, tokens) =
                         (&reply.actions, &mut reply.run, &mut reply.tokens);
@@ -1774,6 +1816,7 @@ impl Gesture {
                         input,
                         report,
                         done,
+                        edited: false,
                     });
                     if !done {
                         break;
@@ -2064,6 +2107,37 @@ impl Gesture {
             eprintln!("trice: {why}; Trice asks first");
             Autonomy::default()
         })
+    }
+
+    /// Where Trice works, as the user set it now; in view where the setting
+    /// is not one Trice knows.
+    fn place(&self) -> Place {
+        settings::place(&self.paths).unwrap_or_else(|why| {
+            eprintln!("trice: {why}; Trice works in view");
+            Place::default()
+        })
+    }
+
+    /// The user switched where Trice works, on the Island: it is kept for
+    /// the jobs to come and holds for the one under way, and what was lent
+    /// for it is taken back.
+    fn switch_place(&mut self, name: &str) {
+        let Some(place) = Place::named(name) else {
+            return;
+        };
+        if let Err(why) = settings::set(&self.paths, "TRICE_PLACE", place.name()) {
+            eprintln!("trice: the place could not be saved: {why}");
+        }
+        self.screen.begin(place);
+        self.island.set_place(place);
+    }
+
+    /// A job of the panel begins: it works where the setting says, and what
+    /// the user lent for an earlier job is taken back (ADR 0039).
+    fn begin_job(&mut self) {
+        let place = self.place();
+        self.screen.begin(place);
+        self.island.set_place(place);
     }
 
     /// Does what a verb needs of the event loop.
@@ -2408,6 +2482,9 @@ pub(crate) struct Desktop {
     remarked: Mutex<Vec<&'static str>>,
     /// How many times a look made another window the latest look.
     looks: std::sync::atomic::AtomicU64,
+    /// Where Trice works, and whether the user lent it the screen; none
+    /// where it always works in view.
+    screen: Option<Arc<Screen>>,
 }
 
 /// A window and the picture Trice took of it.
@@ -2461,6 +2538,12 @@ fn closing(ended: &std::result::Result<String, String>, words: &str) -> Option<S
 /// What Trice says when a control had moved and was found again.
 const REFOUND: &str =
     "The control had moved in the window; Trice found it again by its kind and name.";
+
+/// What Trice says when the window it looked at last could not be brought
+/// forward, such as a dialog that has closed, and the app's front window
+/// took the keys instead.
+const MOVED_ON: &str =
+    "The window looked at last could not be brought forward; the app's front window got the keys.";
 
 /// What Trice says when it selected a field's old text before typing.
 const REPLACED: &str = "The field kept its old text, so Trice selected it first and typed over it.";
@@ -2531,6 +2614,22 @@ impl Desktop {
             acted: Mutex::new(None),
             remarked: Mutex::new(Vec::new()),
             looks: std::sync::atomic::AtomicU64::new(0),
+            screen: None,
+        }
+    }
+
+    /// The same desktop, working where `screen` says (ADR 0039).
+    pub(crate) fn with_screen(mut self, screen: Arc<Screen>) -> Self {
+        self.screen = Some(screen);
+        self
+    }
+
+    /// Whether Trice may fall back on the mouse and the keyboard to operate
+    /// a control. The verbs ask the user before they let it (ADR 0039).
+    fn input(&self) -> Input {
+        match self.screen.as_deref().is_none_or(Screen::allows_input) {
+            true => Input::Allowed,
+            false => Input::Withheld,
         }
     }
 
@@ -2666,7 +2765,19 @@ impl Desktop {
                 &theirs
             }
         };
-        forward(window)?;
+        let front;
+        let window = match forward(window) {
+            Ok(()) => window,
+            // A dialog that closed takes its window with it: the keys go to
+            // the app's front window instead, as they would for the user.
+            Err(refused) => {
+                front = Window::of_app(&window.look().app, Duration::ZERO)
+                    .map_err(|_| refused.clone())?;
+                forward(&front).map_err(|_| refused)?;
+                self.remark(MOVED_ON);
+                &front
+            }
+        };
         with(window)
     }
 
@@ -2699,6 +2810,10 @@ fn to_folder(folder: trice_verbs::Folder) -> trice_desktop::Folder {
 }
 
 impl trice_verbs::Desktop for Desktop {
+    fn screen(&self) -> Option<&Screen> {
+        self.screen.as_deref()
+    }
+
     fn open_link(&self, url: &str) -> std::result::Result<(), String> {
         trice_desktop::open_link(url)?;
         self.acted();
@@ -2765,14 +2880,14 @@ impl trice_verbs::Desktop for Desktop {
             Step::Click(number) => {
                 let seen = self.seen();
                 let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-                if window.click(number)?.refound {
+                if window.click(number, self.input())?.refound {
                     self.remark(REFOUND);
                 }
             }
             Step::Type(number, text) => {
                 let seen = self.seen();
                 let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-                let first = window.type_into(number, text)?;
+                let first = window.type_into(number, text, self.input())?;
                 if first.refound {
                     self.remark(REFOUND);
                 }
@@ -2780,7 +2895,7 @@ impl trice_verbs::Desktop for Desktop {
                     // The field takes keys only: it gets them once its window
                     // is in front and it has the keyboard again.
                     forward(window)?;
-                    let again = window.type_into(number, text)?;
+                    let again = window.type_into(number, text, self.input())?;
                     if again.typed == Typed::Replace || first.typed == Typed::Replace {
                         // The field kept its old text: typing alone would add
                         // to it, so the old text is selected and typed over.
@@ -3021,6 +3136,7 @@ fn routine_desktop(reminders: &Arc<Reminders>, proxy: EventLoopProxy<Event>) -> 
         keys @ Chore::Keys { .. } => proxy.send_event(Event::Chore(keys)).is_ok(),
     });
     Desktop::new(Some(Arc::clone(reminders)), Some(hands))
+        .with_screen(Arc::new(Screen::new(Place::Background, Lasts::Step)))
 }
 
 fn millis(d: Duration) -> u64 {
@@ -3053,6 +3169,7 @@ mod tests {
             input: "{}".into(),
             report: String::new(),
             done,
+            edited: false,
         };
         let used = [
             action("weather", true),

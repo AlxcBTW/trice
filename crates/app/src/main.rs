@@ -39,9 +39,10 @@ const USAGE: &str = "\
 usage: trice [command]
 
   (none)       set Trice up the first time, start it afterwards
-  do [--verbose] REQUEST
+  do [--verbose] [--background|--in-view] REQUEST
                do what REQUEST asks, here in the terminal; --verbose adds the
-               tokens it used
+               tokens it used; --background keeps it off the mouse and
+               keyboard, --in-view lets it take them (else TRICE_PLACE says)
   onboard      set Trice up: model, microphone, key, start at login
   start        start Trice in the background
   stop         stop it
@@ -118,11 +119,12 @@ fn main() -> ExitCode {
         ["config", "set", name] => config_set(&paths, name, None),
         ["config", "set", name, value] => config_set(&paths, name, Some(value)),
         ["config", "unset", name] => config_set(&paths, name, Some("")),
-        ["do", "--verbose", words @ ..] if !words.is_empty() => {
-            request::run(&paths, &words.join(" "), true).map_err(Into::into)
-        }
-        ["do", words @ ..] if !words.is_empty() => {
-            request::run(&paths, &words.join(" "), false).map_err(Into::into)
+        ["do", rest @ ..] if !rest.is_empty() => {
+            let (options, words) = request::options(rest);
+            match words.is_empty() {
+                true => Err(USAGE.into()),
+                false => request::run(&paths, &words.join(" "), options).map_err(Into::into),
+            }
         }
         ["add", rest @ ..] if !rest.is_empty() => {
             servers::add_command(&paths, rest).map_err(Into::into)
