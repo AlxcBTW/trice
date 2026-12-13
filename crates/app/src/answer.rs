@@ -1355,7 +1355,7 @@ impl<'a> Streamed<'a> {
                                      Look at the app as it is now, then go on."
                                 ),
                                 done: false,
-                                edited: false,
+                                changed: false,
                             },
                             Undo::default(),
                             Vec::new(),
@@ -1374,7 +1374,7 @@ impl<'a> Streamed<'a> {
                                     self.replaced.as_deref().unwrap_or("another run")
                                 ),
                                 done: false,
-                                edited: false,
+                                changed: false,
                             },
                             Undo::default(),
                             Vec::new(),
@@ -1668,11 +1668,12 @@ fn act(
     let inner = ask;
     let ask: Ask = Arc::new(move |consent: &Consent| {
         let yes = inner(consent);
-        if let (true, Some(text), Some(editable)) = (yes, consent.edited.peek(), &consent.editable)
+        if let (true, Some(text), Some(changeable)) =
+            (yes, consent.changed.peek(), &consent.changeable)
         {
             seen.lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .push((editable.field.clone(), text));
+                .push((changeable.field.clone(), text));
         }
         yes
     });
@@ -1697,7 +1698,7 @@ fn act(
         },
         report,
         done,
-        edited: !changed.is_empty(),
+        changed: !changed.is_empty(),
     };
     (action, ran.undo, ran.pictures)
 }
@@ -2419,7 +2420,7 @@ mod tests {
             input: "{}".into(),
             report: format!("{}\nmore", "x".repeat(SHOWN + 5)),
             done: false,
-            edited: false,
+            changed: false,
         };
         run.end(at, &failed);
         let Line::Step { text, state } = &run.lines[0] else {
@@ -3179,7 +3180,7 @@ mod tests {
             input: "{}".into(),
             report: "A picture of Editor's window, 640×480 pixels.".into(),
             done: true,
-            edited: false,
+            changed: false,
         };
         let pictured = claude.result(&call, &action, &[drawing()]);
         assert_eq!(
@@ -3557,7 +3558,7 @@ mod tests {
             input: "{}".into(),
             report: "ok".into(),
             done,
-            edited: false,
+            changed: false,
         };
         let told = owed(&verbs, &[step("click", true), step("type-into", true)]);
         assert!(told.starts_with("\n<done>\n"), "{told}");
@@ -3578,7 +3579,7 @@ mod tests {
             input: "{}".into(),
             report: "It printed:\nGrüße: 42".into(),
             done: true,
-            edited: false,
+            changed: false,
         };
         let mut run = Run::default();
         let mut tokens = Tokens::default();
@@ -3846,7 +3847,7 @@ mod tests {
             input: input.into(),
             report: format!("{verb} {input}"),
             done: true,
-            edited: false,
+            changed: false,
         };
         let steps = vec![
             call("open-app", r#"{"name":"Spotify"}"#),

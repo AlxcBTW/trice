@@ -216,7 +216,7 @@ mod tests {
             input: input.into(),
             report: String::new(),
             done,
-            edited: false,
+            changed: false,
         }
     }
 

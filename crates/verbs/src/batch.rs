@@ -2,7 +2,7 @@
 //! right before it runs, the batch stops at the first that fails, and one
 //! report says how far it got (ADR 0032).
 
-use trice_core::{Kind, Operation};
+use trice_core::{Kind, Look, Operation};
 
 use super::{ACT, KEYS, Permission, Planned, Run, Step, WRITE, cut, takes_no_text, told};
 
@@ -37,12 +37,15 @@ impl Run {
         }
         // The window every step goes by: the latest look, or for keys alone
         // the one in front.
-        let first = match steps.iter().any(|step| !matches!(step, Planned::Press(_))) {
-            true => self
-                .desktop
-                .latest()
-                .ok_or("Look at the app first: steps go by the numbers of the latest look.")?,
-            false => self.hands().bring_forward("press keys")?,
+        // A batch of keys alone has no look yet: its first step brings the
+        // window forward and reads it, under that step's one yes.
+        let mut first = match steps.iter().any(|step| !matches!(step, Planned::Press(_))) {
+            true => Some(
+                self.desktop
+                    .latest()
+                    .ok_or("Look at the app first: steps go by the numbers of the latest look.")?,
+            ),
+            false => None,
         };
         // Everything that can be known before the first step is checked
         // before it, so a batch that cannot work does nothing.
@@ -56,17 +59,20 @@ impl Run {
         let total = ready.len();
         let mut done: Vec<String> = Vec::with_capacity(total);
         for (i, step) in ready.iter().enumerate() {
-            match self.one(step) {
+            match self.one(step, &mut first) {
                 Ok(said) => done.push(said),
                 Err(why) => {
-                    let after = match done.is_empty() {
-                        true => None,
-                        false => Some(told(&first, self.desktop.settle().unwrap_or(None))),
+                    let after = match (done.is_empty(), &first) {
+                        (false, Some(first)) => {
+                            Some(told(first, self.desktop.settle().unwrap_or(None)))
+                        }
+                        _ => None,
                     };
                     return Err(stopped(i, total, why, &done, after));
                 }
             }
         }
+        let first = first.ok_or("Trice did nothing.")?;
         let after = told(&first, self.desktop.settle().unwrap_or(None));
         Ok(format!(
             "Did {total} {} in {}:\n{}{after}",
@@ -109,7 +115,7 @@ impl Run {
 
     /// Runs one step, asking the user first where it may reach beyond them,
     /// and says what it did.
-    fn one(&self, step: &Ready) -> Result<String, String> {
+    fn one(&self, step: &Ready, first: &mut Option<Look>) -> Result<String, String> {
         match step {
             Ready::Click(control) => {
                 let (look, target) = self.seen(*control)?;
@@ -134,16 +140,20 @@ impl Run {
             }
             Ready::Press(keys) => {
                 // Where the keyboard is now, which earlier steps may have moved.
-                let now = self.hands().bring_forward(&format!("press {keys}"))?;
-                let focused = now.focused();
-                let reach = trice_core::reach(Operation::Press { keys, focused });
-                let doing = match focused {
-                    Some(control) => format!("press {keys} on {}", control.called()),
-                    None => format!("press {keys}"),
-                };
-                self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
-                self.hands()
-                    .step(Step::Press(keys), &format!("press {keys}"))?;
+                // Bringing forward and pressing take one yes to the screen.
+                let now = self.hands().in_front(&format!("press {keys}"), |now| {
+                    let focused = now.focused();
+                    let reach = trice_core::reach(Operation::Press { keys, focused });
+                    let doing = match focused {
+                        Some(control) => format!("press {keys} on {}", control.called()),
+                        None => format!("press {keys}"),
+                    };
+                    self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
+                    self.hands()
+                        .step(Step::Press(keys), &format!("press {keys}"))?;
+                    Ok(now)
+                })?;
+                first.get_or_insert(now);
                 Ok(format!("Pressed {keys}."))
             }
         }

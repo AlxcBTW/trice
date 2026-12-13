@@ -399,10 +399,10 @@ pub struct Consent {
     pub outside: bool,
     /// A value in `exact` that the user may change before saying yes
     /// (ADR 0038). Only a command or the text of a message is offered.
-    pub editable: Option<Editable>,
+    pub changeable: Option<Changeable>,
     /// Where the user's change goes back to the verb that asked. It takes
     /// no part in comparing one preview with another.
-    pub edited: Edited,
+    pub changed: Changed,
 }
 
 /// What kind of value the user may change in a question for consent.
@@ -417,30 +417,66 @@ pub enum Value {
 
 /// A value of a question for consent that the user may change.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Editable {
+pub struct Changeable {
     /// Which kind it is.
     pub value: Value,
     /// The field of the verb's input that holds it.
     pub field: String,
     /// What it holds as the model wrote it.
     pub text: String,
+    /// What `exact` shows before the value, so that the question reads as it
+    /// will run whatever the user changes it to.
+    pub before: String,
+    /// What `exact` shows after the value.
+    pub after: String,
+    /// The most characters it may have, which the verb holds it to.
+    pub most: usize,
 }
 
-/// The user's change to an [`Editable`], handed from whoever asked to the
+impl Changeable {
+    /// What `exact` reads once the user has changed the value to `text`. The
+    /// Island draws this and the verb sends the same text: a message goes
+    /// into the call as a JSON string, between what stands before and after
+    /// it, so no other part of the call can be mistaken for it.
+    pub fn shown(&self, text: &str) -> String {
+        match self.value {
+            Value::Command => text.trim().to_owned(),
+            Value::Message => format!("{}{}{}", self.before, escaped(text), self.after),
+        }
+    }
+
+    /// Whether `text` may replace the value, and why not if it may not.
+    pub fn allows(&self, text: &str) -> Result<(), String> {
+        let (noun, least) = match self.value {
+            Value::Command => ("command", "1"),
+            Value::Message => ("message", "1"),
+        };
+        if text.trim().is_empty() || text.chars().count() > self.most {
+            return Err(format!(
+                "The user's changed {noun} was refused, so Trice did nothing: a {noun} has \
+                 {least} to {} characters. Do not send your own text in its place; ask the user.",
+                self.most
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The user's change to an [`Changeable`], handed from whoever asked to the
 /// verb that waits for the answer. Equal to every other, so a preview
 /// that carries one still equals the preview the user saw.
 #[derive(Debug, Clone, Default)]
-pub struct Edited(Arc<Mutex<Option<String>>>);
+pub struct Changed(Arc<Mutex<Option<String>>>);
 
-impl PartialEq for Edited {
+impl PartialEq for Changed {
     fn eq(&self, _: &Self) -> bool {
         true
     }
 }
 
-impl Eq for Edited {}
+impl Eq for Changed {}
 
-impl Edited {
+impl Changed {
     /// Records `text` as what the user wants run instead.
     pub fn set(&self, text: String) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
@@ -462,39 +498,46 @@ impl Consent {
     pub fn asks(&self, autonomy: Autonomy) -> bool {
         autonomy.asks(self.class) || (self.outside && self.class >= ActionClass::Shared)
     }
-
-    /// The question as it reads once the user has changed its value to
-    /// `text`, which is what a changed step is shown as.
-    pub fn amended(&self, text: &str) -> Self {
-        let Some(editable) = &self.editable else {
-            return self.clone();
-        };
-        let exact = self.exact.as_ref().map(|exact| match editable.value {
-            Value::Command => text.trim().to_owned(),
-            Value::Message => exact.replace(&escaped(&editable.text), &escaped(text)),
-        });
-        Self {
-            exact,
-            editable: Some(Editable {
-                text: text.to_owned(),
-                ..editable.clone()
-            }),
-            ..self.clone()
-        }
-    }
 }
 
 /// The arguments that hold the text of a message, in the words servers use.
 const MESSAGE_FIELDS: [&str; 5] = ["text", "message", "body", "comment", "content"];
 
-/// The text of the message `arguments` carry, if they carry one.
-fn message_of(arguments: &serde_json::Value) -> Option<Editable> {
+/// The text of the message `arguments` carry, if they carry one, and where
+/// it stands in what follows `head` when the call is shown pretty-printed.
+fn message_of(head: &str, arguments: &serde_json::Value) -> Option<Changeable> {
     MESSAGE_FIELDS.iter().find_map(|field| {
         let text = arguments.get(field)?.as_str()?;
-        (!text.trim().is_empty()).then(|| Editable {
+        if text.trim().is_empty() {
+            return None;
+        }
+        // Mark the value with a word that stands nowhere else in the call,
+        // and cut the call at the mark.
+        let mut mark = String::from("\u{1}");
+        let (before, after) = loop {
+            let mut marked = arguments.clone();
+            marked[*field] = serde_json::Value::String(mark.clone());
+            let shown = serde_json::to_string_pretty(&marked).ok()?;
+            let needle = escaped(&mark);
+            if shown.matches(&needle).count() == 1 {
+                let at = shown.find(&needle)?;
+                break (
+                    shown[..at].to_owned(),
+                    shown[at + needle.len()..].to_owned(),
+                );
+            }
+            mark.push('\u{1}');
+            if mark.len() > 64 {
+                return None;
+            }
+        };
+        Some(Changeable {
             value: Value::Message,
             field: (*field).to_owned(),
             text: text.to_owned(),
+            before: format!("{head}{before}"),
+            after,
+            most: WRITE,
         })
     })
 }
@@ -1450,15 +1493,16 @@ fn call_tool(
             ),
         };
         let sent = serde_json::to_string_pretty(&arguments).unwrap_or_default();
+        let head = format!("{tool} on {label} ({})\n", server.host());
         let consent = Consent {
             question: format!("Call {tool} on {label} ({})?", server.host()),
             consequence,
             act: format!("Call {}", cut(tool, ACT - 5)),
             class: contract.class,
-            exact: Some(format!("{tool} on {label} ({})\n{sent}", server.host())),
+            exact: Some(format!("{head}{sent}")),
             outside: false,
-            editable: message_of(&arguments),
-            edited: Default::default(),
+            changeable: message_of(&head, &arguments),
+            changed: Default::default(),
         };
         if !ask(&consent) {
             return Err(format!(
@@ -1466,11 +1510,9 @@ fn call_tool(
             ));
         }
         // The text the user changed is what is sent.
-        if let (Some(text), Some(editable)) = (consent.edited.take(), &consent.editable) {
-            if text.trim().is_empty() || text.chars().count() > WRITE {
-                return Err(format!("A message has 1 to {WRITE} characters."));
-            }
-            arguments[editable.field.as_str()] = serde_json::Value::String(text);
+        if let (Some(text), Some(changeable)) = (consent.changed.take(), &consent.changeable) {
+            changeable.allows(&text)?;
+            arguments[changeable.field.as_str()] = serde_json::Value::String(text);
         }
     }
     let called = server.call(tool, &arguments)?;
@@ -1762,8 +1804,8 @@ impl Run {
             class: reach.class(),
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         };
         if (self.ask)(&consent) {
             Ok(())
@@ -1811,12 +1853,14 @@ impl bindings::trice::verb::desktop::Host for Run {
                 "{url} is not a web address; only http and https links open."
             ));
         }
-        self.desktop.open_link(&url)
+        let doing = format!("open {}", cut(&url, WHAT));
+        self.hands().open(&doing, || self.desktop.open_link(&url))
     }
 
     fn open_app(&mut self, name: String) -> Result<String, String> {
         self.may(Permission::OpenApp)?;
-        self.desktop.open_app(&name)
+        let doing = format!("open {}", cut(&name, ACT));
+        self.hands().open(&doing, || self.desktop.open_app(&name))
     }
 
     fn write(&mut self, text: String) -> Result<String, String> {
@@ -1890,18 +1934,22 @@ impl bindings::trice::verb::desktop::Host for Run {
         if keys.is_empty() || keys.chars().count() > KEYS {
             return Err("Name one key or shortcut, such as enter or ctrl+n.".into());
         }
-        let now = self.hands().bring_forward(&format!("press {keys}"))?;
-        let focused = now.focused();
-        let reach = trice_core::reach(Operation::Press {
-            keys: &keys,
-            focused,
-        });
-        let doing = match focused {
-            Some(control) => format!("press {keys} on {}", control.called()),
-            None => format!("press {keys}"),
-        };
-        self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
-        let after = self.hands().press(&keys)?;
+        // Bringing the window forward and pressing are one step: one yes to
+        // the screen covers both (ADR 0039).
+        let (now, after) = self.hands().in_front(&format!("press {keys}"), |now| {
+            let focused = now.focused();
+            let reach = trice_core::reach(Operation::Press {
+                keys: &keys,
+                focused,
+            });
+            let doing = match focused {
+                Some(control) => format!("press {keys} on {}", control.called()),
+                None => format!("press {keys}"),
+            };
+            self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
+            let after = self.hands().press(&keys)?;
+            Ok((now, after))
+        })?;
         Ok(format!(
             "Pressed {keys} in {}.{}",
             now.app,
@@ -1969,8 +2017,8 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: Reach::Unknown.class(),
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -2038,8 +2086,8 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: Reach::Unknown.class(),
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -2112,19 +2160,25 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: ActionClass::Irreversible,
             exact: Some(command.to_owned()),
             outside: false,
-            editable: Some(Editable {
+            changeable: Some(Changeable {
                 value: Value::Command,
                 field: "command".into(),
                 text: command.to_owned(),
+                before: String::new(),
+                after: String::new(),
+                most: COMMAND,
             }),
-            edited: Default::default(),
+            changed: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err("The user chose not to run the command, so Trice ran nothing.".into());
         }
         // What the user changed it to runs, held to the same rules.
-        let changed = consent.edited.take();
+        let changed = consent.changed.take();
         let command = changed.as_deref().map_or(command, str::trim);
+        if let (Some(text), Some(changeable)) = (&changed, &consent.changeable) {
+            changeable.allows(text)?;
+        }
         command_ok(shell, command)?;
         let printed = self.desktop.run_command(command)?;
         let ended = match printed.code {
@@ -2146,7 +2200,10 @@ impl bindings::trice::verb::desktop::Host for Run {
 
     fn open_folder(&mut self, folder: Place) -> Result<(), String> {
         self.may(Permission::OpenFolder)?;
-        self.desktop.open_folder(folder.into())
+        let doing = format!("open the folder {folder:?}");
+        let folder = Folder::from(folder);
+        self.hands()
+            .open(&doing, || self.desktop.open_folder(folder))
     }
 
     fn compose_mail(
@@ -2157,7 +2214,9 @@ impl bindings::trice::verb::desktop::Host for Run {
     ) -> Result<(), String> {
         self.may(Permission::ComposeMail)?;
         let mailto = mailto(&to, &subject, &body)?;
-        self.desktop.compose_mail(&mailto)
+        self.hands().open("open a draft in the mail app", || {
+            self.desktop.compose_mail(&mailto)
+        })
     }
 
     fn remind(&mut self, at: String, text: String) -> Result<String, String> {
@@ -2241,8 +2300,8 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: ActionClass::Irreversible,
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -3911,11 +3970,14 @@ mod tests {
         let (verbs, _) = builtin();
         let changing = |to: &'static str| -> Ask {
             Arc::new(move |consent: &Consent| {
-                let editable = consent.editable.as_ref().expect("a command can be changed");
-                assert_eq!(editable.value, Value::Command);
-                assert_eq!(editable.field, "command");
-                assert_eq!(editable.text, "Remove-Item x");
-                consent.edited.set(to.into());
+                let changeable = consent
+                    .changeable
+                    .as_ref()
+                    .expect("a command can be changed");
+                assert_eq!(changeable.value, Value::Command);
+                assert_eq!(changeable.field, "command");
+                assert_eq!(changeable.text, "Remove-Item x");
+                consent.changed.set(to.into());
                 true
             })
         };
@@ -3934,11 +3996,10 @@ mod tests {
             r#"{"command":"Remove-Item x"}"#,
             changing(" "),
         );
+        let said = empty.said.unwrap_err();
         assert!(
-            empty
-                .said
-                .unwrap_err()
-                .starts_with("Give one command of 1 to")
+            said.contains("user's changed command was refused"),
+            "{said}"
         );
     }
 
@@ -3951,38 +4012,79 @@ mod tests {
             class: ActionClass::Irreversible,
             exact: Some("Remove-Item x".into()),
             outside: false,
-            editable: Some(Editable {
+            changeable: Some(Changeable {
                 value: Value::Command,
                 field: "command".into(),
                 text: "Remove-Item x".into(),
+                before: String::new(),
+                after: String::new(),
+                most: COMMAND,
             }),
-            edited: Default::default(),
+            changed: Default::default(),
         };
-        let changed = command.amended(" Get-Date ");
-        assert_eq!(changed.exact.as_deref(), Some("Get-Date"));
+        let shown = command.changeable.as_ref().unwrap().shown(" Get-Date ");
+        assert_eq!(shown, "Get-Date");
         let call = serde_json::json!({"text": "Hi \"Sam\"", "to": "sam"});
+        let head = "post on Chat (example.com)\n";
         let sent = serde_json::to_string_pretty(&call).unwrap();
         let message = Consent {
-            exact: Some(format!("post on Chat (example.com)\n{sent}")),
-            editable: message_of(&call),
+            exact: Some(format!("{head}{sent}")),
+            changeable: message_of(head, &call),
             ..command
         };
-        let editable = message.editable.clone().unwrap();
+        let changeable = message.changeable.clone().unwrap();
         assert_eq!(
-            (editable.value, editable.field.as_str()),
+            (changeable.value, changeable.field.as_str()),
             (Value::Message, "text")
         );
-        let changed = message.amended("Later \"Sam\"");
         assert!(
-            changed
-                .exact
-                .unwrap()
+            changeable
+                .shown("Later \"Sam\"")
                 .contains(r#""text": "Later \"Sam\"""#)
         );
+        // Unchanged, the preview is the question's own.
+        assert_eq!(Some(changeable.shown("Hi \"Sam\"")), message.exact);
         // The change goes along unseen when previews are compared.
         let seen = message.clone();
-        message.edited.set("x".into());
+        message.changed.set("x".into());
         assert_eq!(seen, message);
+    }
+
+    #[test]
+    fn a_changed_message_is_previewed_exactly_as_it_is_sent() {
+        // Short texts that also stand in the header and in the keys.
+        let call = serde_json::json!({"text": "post", "to": "text", "body": {"text": "ok"}});
+        let head = "post on text (post.example.com)\n";
+        let changeable = message_of(head, &call).unwrap();
+        for text in [
+            "post",
+            "ok",
+            "text",
+            "t",
+            "\"quoted\"\nnew line",
+            "ünï ✓",
+            "\u{1}",
+        ] {
+            let mut sent = call.clone();
+            sent["text"] = serde_json::Value::String(text.into());
+            let sent = format!("{head}{}", serde_json::to_string_pretty(&sent).unwrap());
+            assert_eq!(changeable.shown(text), sent, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_changed_message_over_the_limit_is_refused_in_the_users_name() {
+        let call = serde_json::json!({"text": "hi"});
+        let changeable = message_of("h\n", &call).unwrap();
+        assert!(changeable.allows("fine").is_ok());
+        let long = "x".repeat(WRITE + 1);
+        let said = changeable.allows(&long).unwrap_err();
+        assert!(
+            said.contains("user's changed message was refused"),
+            "{said}"
+        );
+        assert!(said.contains("Do not send your own text"), "{said}");
+        assert!(changeable.allows("  ").is_err());
     }
 
     #[test]
@@ -4096,8 +4198,8 @@ mod tests {
                 class: ActionClass::Shared,
                 exact: None,
                 outside: false,
-                editable: None,
-                edited: Default::default(),
+                changeable: None,
+                changed: Default::default(),
             }
         );
         assert_eq!(
@@ -4195,8 +4297,8 @@ mod tests {
                 class: ActionClass::Irreversible,
                 exact: None,
                 outside: false,
-                editable: None,
-                edited: Default::default(),
+                changeable: None,
+                changed: Default::default(),
             }
         );
         for autonomy in trice_core::Autonomy::ALL.map(|(_, autonomy)| autonomy) {
@@ -4294,8 +4396,8 @@ mod tests {
                 class: ActionClass::Irreversible,
                 exact: None,
                 outside: false,
-                editable: None,
-                edited: Default::default(),
+                changeable: None,
+                changed: Default::default(),
             }
         );
         for autonomy in trice_core::Autonomy::ALL.map(|(_, autonomy)| autonomy) {
@@ -4575,8 +4677,8 @@ mod tests {
                 class: ActionClass::Irreversible,
                 exact: None,
                 outside: false,
-                editable: None,
-                edited: Default::default(),
+                changeable: None,
+                changed: Default::default(),
             }
         );
         assert_eq!(
@@ -4907,7 +5009,7 @@ mod tests {
                 input,
                 report: "ok".into(),
                 done: true,
-                edited: false,
+                changed: false,
             })
             .to_vec(),
             by_convention: false,

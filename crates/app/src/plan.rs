@@ -41,7 +41,7 @@ pub struct Step {
     pub note: Option<String>,
     /// What the user changed before saying yes: the number of the
     /// question among the step's, and the new text.
-    pub edits: Vec<(usize, String)>,
+    pub changes: Vec<(usize, String)>,
 }
 
 /// The user's answer to a question for consent or to a plan, with what they
@@ -49,7 +49,7 @@ pub struct Step {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Approval {
     pub given: bool,
-    pub edits: Vec<Edit>,
+    pub changes: Vec<Change>,
 }
 
 impl Approval {
@@ -57,24 +57,24 @@ impl Approval {
     /// change they made goes back to the verb that waits for it.
     pub fn answers(&self, consent: &Consent) -> bool {
         if self.given
-            && let (Some(edit), Some(editable)) = (self.edits.first(), &consent.editable)
-            && changes(editable, &edit.text)
+            && let (Some(change), Some(changeable)) = (self.changes.first(), &consent.changeable)
+            && differs(changeable, &change.text)
         {
-            consent.edited.set(edit.text.clone());
+            consent.changed.set(change.text.clone());
         }
         self.given
     }
 }
 
 /// Whether `text` is not what the model wrote.
-fn changes(editable: &trice_verbs::Editable, text: &str) -> bool {
-    text.trim() != editable.text.trim()
+fn differs(changeable: &trice_verbs::Changeable, text: &str) -> bool {
+    text.trim() != changeable.text.trim()
 }
 
 /// A change the user made to one question of the plan before saying yes:
 /// `at` counts the questions of all steps in order, as `consents` lists them.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-pub struct Edit {
+pub struct Change {
     pub at: usize,
     pub text: String,
 }
@@ -170,7 +170,7 @@ impl Plan {
                         input: input.clone(),
                         consents: Vec::new(),
                         note: note.clone(),
-                        edits: Vec::new(),
+                        changes: Vec::new(),
                     });
                     steps.len() - 1
                 })
@@ -189,18 +189,18 @@ impl Plan {
 
     /// Takes in what the user changed before saying yes. A change to a
     /// question that has no value to change is ignored.
-    pub fn edit(&self, edits: &[Edit]) {
+    pub fn change(&self, changes: &[Change]) {
         let mut steps = locked(&self.steps);
-        for edit in edits {
+        for change in changes {
             let mut before = 0;
             for step in steps.iter_mut() {
                 let n = step.consents.len();
-                if edit.at < before + n {
-                    let nth = edit.at - before;
-                    let editable = step.consents[nth].editable.as_ref();
-                    if editable.is_some_and(|editable| changes(editable, &edit.text)) {
-                        step.edits.retain(|(at, _)| *at != nth);
-                        step.edits.push((nth, edit.text.clone()));
+                if change.at < before + n {
+                    let nth = change.at - before;
+                    let changeable = step.consents[nth].changeable.as_ref();
+                    if changeable.is_some_and(|changeable| differs(changeable, &change.text)) {
+                        step.changes.retain(|(at, _)| *at != nth);
+                        step.changes.push((nth, change.text.clone()));
                     }
                     break;
                 }
@@ -236,7 +236,7 @@ impl Plan {
                 action.done = outcome.done;
                 // What ran is what the log holds, marked as the user's.
                 action.input.clone_from(&outcome.input);
-                action.edited = outcome.edited;
+                action.changed = outcome.changed;
             }
             reply.run.finished(outcome);
         }
@@ -307,7 +307,7 @@ fn outcome(step: &Step, report: &str, done: bool) -> Action {
         input: step.input.clone(),
         report: report.into(),
         done,
-        edited: false,
+        changed: false,
     }
 }
 
@@ -324,7 +324,7 @@ fn run_steps(
     for (n, step) in steps.iter().enumerate() {
         let (approved, passed) = (step.consents.clone(), Arc::clone(ask));
         let note = step.note.clone();
-        let edits = step.edits.clone();
+        let changes = step.changes.clone();
         let changed: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
         let applied = Arc::clone(&changed);
         let asked = AtomicUsize::new(0);
@@ -337,10 +337,10 @@ fn run_steps(
             if approved.get(nth) != Some(seen) {
                 return passed(seen);
             }
-            let edit = edits.iter().find(|(at, _)| *at == nth);
-            if let (Some((_, text)), Some(editable)) = (edit, &consent.editable) {
-                consent.edited.set(text.clone());
-                locked(&applied).push((editable.field.clone(), text.clone()));
+            let change = changes.iter().find(|(at, _)| *at == nth);
+            if let (Some((_, text)), Some(changeable)) = (change, &consent.changeable) {
+                consent.changed.set(text.clone());
+                locked(&applied).push((changeable.field.clone(), text.clone()));
             }
             true
         });
@@ -354,7 +354,7 @@ fn run_steps(
         let changed = locked(&changed).clone();
         if !changed.is_empty() {
             result.input = changed_input(&step.input, &changed);
-            result.edited = true;
+            result.changed = true;
         }
         outcomes.push(result);
         if !done {
@@ -379,8 +379,8 @@ mod tests {
             class,
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         }
     }
 
@@ -483,7 +483,7 @@ mod tests {
             input: "{}".into(),
             consents: vec![seen.clone()],
             note: None,
-            edits: Vec::new(),
+            changes: Vec::new(),
         }];
         let (outcomes, _) = run_steps(&steps, &nobody(), |_, ask| {
             assert!(ask(&seen));
@@ -501,12 +501,15 @@ mod tests {
             class: ActionClass::Irreversible,
             exact: Some("Remove-Item x".into()),
             outside: false,
-            editable: Some(trice_verbs::Editable {
+            changeable: Some(trice_verbs::Changeable {
                 value: trice_verbs::Value::Command,
                 field: "command".into(),
                 text: "Remove-Item x".into(),
+                before: String::new(),
+                after: String::new(),
+                most: 2_000,
             }),
-            edited: Default::default(),
+            changed: Default::default(),
         }
     }
 
@@ -516,7 +519,7 @@ mod tests {
             input: r#"{"command":"Remove-Item x"}"#.into(),
             consents: vec![consent],
             note: None,
-            edits: Vec::new(),
+            changes: Vec::new(),
         }
     }
 
@@ -531,38 +534,38 @@ mod tests {
         );
         assert!(!(attempt.ask())(&command()));
         // Changing a question to what it already says is no change.
-        plan.edit(&[Edit {
+        plan.change(&[Change {
             at: 0,
             text: " Remove-Item x ".into(),
         }]);
-        assert!(locked(&plan.steps)[0].edits.is_empty());
-        plan.edit(&[
-            Edit {
+        assert!(locked(&plan.steps)[0].changes.is_empty());
+        plan.change(&[
+            Change {
                 at: 0,
                 text: "Get-Date".into(),
             },
-            Edit {
+            Change {
                 at: 7,
                 text: "nowhere".into(),
             },
         ]);
         let steps = locked(&plan.steps).clone();
-        assert_eq!(steps[0].edits, [(0, "Get-Date".to_owned())]);
+        assert_eq!(steps[0].changes, [(0, "Get-Date".to_owned())]);
         let (outcomes, _) = run_steps(&steps, &nobody(), |_, ask| {
             let live = command();
             assert!(ask(&live));
             // The verb finds what the user wrote waiting for it.
-            assert_eq!(live.edited.take().as_deref(), Some("Get-Date"));
+            assert_eq!(live.changed.take().as_deref(), Some("Get-Date"));
             said("Ran it.")
         });
-        assert!(outcomes[0].done && outcomes[0].edited);
+        assert!(outcomes[0].done && outcomes[0].changed);
         assert_eq!(outcomes[0].input, r#"{"command":"Get-Date"}"#);
     }
 
     #[test]
     fn a_change_never_reaches_a_question_that_is_not_the_one_the_user_saw() {
         let mut step = step_of(command());
-        step.edits.push((0, "Get-Date".into()));
+        step.changes.push((0, "Get-Date".into()));
         let asked = Arc::new(Mutex::new(0));
         let counted = Arc::clone(&asked);
         let no: Ask = Arc::new(move |_| {
@@ -573,7 +576,7 @@ mod tests {
         now.exact = Some("Remove-Item y".into());
         let (outcomes, _) = run_steps(&[step], &no, |_, ask| {
             assert!(!ask(&now));
-            assert!(now.edited.take().is_none());
+            assert!(now.changed.take().is_none());
             Ran {
                 said: Err("No.".into()),
                 undo: Undo::default(),
@@ -581,7 +584,7 @@ mod tests {
             }
         });
         assert_eq!(*asked.lock().unwrap(), 1);
-        assert!(!outcomes[0].edited);
+        assert!(!outcomes[0].changed);
         assert_eq!(outcomes[0].input, r#"{"command":"Remove-Item x"}"#);
     }
 
@@ -589,20 +592,20 @@ mod tests {
     fn a_single_question_hands_the_change_to_the_verb_that_waits() {
         let yes = Approval {
             given: true,
-            edits: vec![Edit {
+            changes: vec![Change {
                 at: 0,
                 text: "Get-Date".into(),
             }],
         };
         let consent = command();
         assert!(yes.answers(&consent));
-        assert_eq!(consent.edited.take().as_deref(), Some("Get-Date"));
+        assert_eq!(consent.changed.take().as_deref(), Some("Get-Date"));
         let no = Approval {
             given: false,
             ..yes
         };
         assert!(!no.answers(&consent));
-        assert!(consent.edited.take().is_none());
+        assert!(consent.changed.take().is_none());
     }
 
     #[test]
@@ -622,14 +625,14 @@ mod tests {
                 input: "{}".into(),
                 consents: vec![seen],
                 note: None,
-                edits: Vec::new(),
+                changes: Vec::new(),
             },
             Step {
                 verb: "volume".into(),
                 input: "{}".into(),
                 consents: vec![],
                 note: None,
-                edits: Vec::new(),
+                changes: Vec::new(),
             },
         ];
         let (outcomes, _) = run_steps(&steps, &no, |_, ask| match ask(&now) {

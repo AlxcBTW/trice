@@ -157,7 +157,7 @@ mod tests {
             input: input.into(),
             report: String::new(),
             done: true,
-            edited: false,
+            changed: false,
         }
     }
 

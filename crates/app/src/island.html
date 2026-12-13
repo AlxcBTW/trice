@@ -190,14 +190,14 @@
   .consent .change .changed { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
   .consent .change .changed.invalid { color: var(--ink); }
   .consent .change .changed.invalid svg { width: 14px; height: 14px; vertical-align: -2px; margin-inline-end: 4px; color: var(--problem); }
-  textarea.edit {
+  textarea.change-text {
     display: block; width: 100%; box-sizing: border-box; min-height: 72px; max-height: 160px; resize: vertical;
     margin: 0; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--fill); color: var(--ink);
     font: 13px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
     caret-color: var(--ink); user-select: text; cursor: text;
   }
-  textarea.edit.command { font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace; }
-  textarea.edit:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  textarea.change-text.command { font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace; }
+  textarea.change-text:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   button.small { height: 24px; padding: 0 8px; font-size: 12px; }
   /* A plan: the steps in the order they run, each with its own words; the gap between steps is wider than within one. */
   .consent .steps { margin: 8px 0 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 12px; }
@@ -396,9 +396,9 @@ const island = {
   waiting: 0,
   routineShown: false,
   /** What the user changed in the question on screen, by the number of the question. */
-  edits: new Map(),
-  /** The questions whose changed text is empty, which cannot be said yes to. */
-  blank: new Set(),
+  changes: new Map(),
+  /** The questions whose changed text is empty or too long, which cannot be said yes to. */
+  unfit: new Set(),
   /** Running animations, ended when the next view comes. */
   moving: [],
   /** What a screen reader has yet to hear, said in one breath. */
@@ -424,10 +424,15 @@ const island = {
 
   /** Sets how many questions wait for the user, and says so when it grows. */
   needs(count) {
-    const grew = count > this.waiting;
+    // Only what waits beyond the question on screen is news, as renderNeeds counts it.
+    const beyond = (n) => Math.max(n - (this.routineShown ? 1 : 0), 0);
+    const grew = beyond(count) > beyond(this.waiting);
     this.waiting = count;
     this.renderNeeds();
-    if (grew) this.say(`${count} ${count === 1 ? "question needs" : "questions need"} you. Close this to answer.`);
+    if (grew) {
+      const more = beyond(count);
+      this.say(`${more}${this.routineShown ? " more" : ""} ${more === 1 ? "question needs" : "questions need"} you. Close this to answer.`);
+    }
   },
 
   /** The count of questions that wait and are not the one on screen, beside the Island's own words. */
@@ -748,8 +753,8 @@ const island = {
     this.waits = [];
     this.run = null;
     this.deciding = false;
-    this.edits.clear();
-    this.blank.clear();
+    this.changes.clear();
+    this.unfit.clear();
     this.stopTeaching();
     $("consent").disabled = false;
     $("more").hidden = true;
@@ -807,7 +812,7 @@ const island = {
         unseen = 1;
       }
     }
-    $("consent").disabled = unseen > 0 || this.blank.size > 0;
+    $("consent").disabled = unseen > 0 || this.unfit.size > 0;
     $("consent").setAttribute("aria-describedby", unseen > 0 ? "consent-text more" : "consent-text");
     area.classList.toggle("fades", unseen > 0);
     $("more").hidden = unseen === 0;
@@ -1094,7 +1099,7 @@ function consentParts(step, at) {
   const parts = [el("p", "question", step.question)];
   const exact = step.exact ? el("pre", "exact", step.exact) : null;
   if (exact) parts.push(exact);
-  if (exact && step.edit) parts.push(changer(step, at, exact));
+  if (exact && step.change) parts.push(changer(step, at, exact));
   const consequence = el("p", step.reach ? "consequence reach" : "consequence");
   if (step.reach) {
     consequence.append(icon("failed"), el("span", "", step.consequence));
@@ -1113,7 +1118,7 @@ const jsonText = (text) => JSON.stringify(text).slice(1, -1);
  * run, at once; Escape closes the editor first and cancels second.
  */
 function changer(step, at, exact) {
-  const noun = step.edit.kind === "command" ? "command" : "message";
+  const noun = step.change.kind === "command" ? "command" : "message";
   const box = el("div", "change");
   const row = el("div", "row");
   const open = el("button", "quiet small", `Change ${noun}`);
@@ -1124,8 +1129,8 @@ function changer(step, at, exact) {
   const reset = el("button", "quiet small", "Reset");
   reset.type = "button";
   reset.hidden = true;
-  const field = el("textarea", `edit ${step.edit.kind}`);
-  field.value = step.edit.text;
+  const field = el("textarea", `change-text ${step.change.kind}`);
+  field.value = step.change.text;
   field.hidden = true;
   field.spellcheck = noun === "message";
   field.setAttribute("aria-label", noun[0].toUpperCase() + noun.slice(1));
@@ -1136,23 +1141,27 @@ function changer(step, at, exact) {
   box.append(row, field);
 
   const mirrored = (value) =>
-    step.edit.kind === "command" ? value.trim() : step.exact.replace(jsonText(step.edit.text), () => jsonText(value));
+    step.change.kind === "command" ? value.trim() : step.change.before + jsonText(value) + step.change.after;
   const sync = () => {
     const value = field.value;
     const blank = value.trim() === "";
-    const changed = value.trim() !== step.edit.text.trim();
-    field.setAttribute("aria-invalid", String(blank));
-    if (blank) island.blank.add(at); else island.blank.delete(at);
-    if (changed && !blank) island.edits.set(at, value); else island.edits.delete(at);
-    if (!blank) exact.textContent = mirrored(value);
-    note.hidden = !(changed || blank);
-    note.className = blank ? "changed invalid" : "changed";
-    note.replaceChildren(...(blank ? [icon("failed"), `Enter a ${noun} or reset it.`] : [`You changed the ${noun}. This is what runs.`]));
-    reset.hidden = !(changed || blank);
+    const length = [...value].length;
+    const long = length > step.change.most;
+    const unfit = blank || long;
+    const changed = value.trim() !== step.change.text.trim();
+    field.setAttribute("aria-invalid", String(unfit));
+    if (unfit) island.unfit.add(at); else island.unfit.delete(at);
+    if (changed && !unfit) island.changes.set(at, value); else island.changes.delete(at);
+    if (!unfit) exact.textContent = mirrored(value);
+    note.hidden = !(changed || unfit);
+    note.className = unfit ? "changed invalid" : "changed";
+    const problem = blank ? `Enter a ${noun} or reset it.` : `A ${noun} has at most ${step.change.most.toLocaleString("en-US")} characters; this one has ${length.toLocaleString("en-US")}. Shorten it or reset it.`;
+    note.replaceChildren(...(unfit ? [icon("failed"), problem] : [`You changed the ${noun}. This is what runs.`]));
+    reset.hidden = !(changed || unfit);
     island.guard();
   };
   field.addEventListener("input", sync);
-  field.addEventListener("change", () => { if (island.edits.has(at)) island.say(`You changed the ${noun}. This is what runs.`); });
+  field.addEventListener("change", () => { if (island.changes.has(at)) island.say(`You changed the ${noun}. This is what runs.`); });
   field.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.isComposing) return;
     event.stopPropagation();
@@ -1174,7 +1183,7 @@ function changer(step, at, exact) {
     if (opening) field.focus();
   });
   reset.addEventListener("click", () => {
-    field.value = step.edit.text;
+    field.value = step.change.text;
     sync();
     field.hidden = true;
     open.setAttribute("aria-expanded", "false");
@@ -1188,11 +1197,11 @@ function consent(given) {
   const choices = $("choices");
   if (choices.hidden) return;
   if (given && $("consent").disabled) return;
-  const edits = given ? [...island.edits].map(([at, text]) => ({ at, text })) : [];
+  const changes = given ? [...island.changes].map(([at, text]) => ({ at, text })) : [];
   choices.hidden = true;
   $("escape").textContent = "close";
   $("ask").focus();
-  send({ type: "consent", id: Number(choices.dataset.id), given, edits });
+  send({ type: "consent", id: Number(choices.dataset.id), given, changes });
 }
 $("place").addEventListener("click", () => {
   send({ type: "place", place: $("place").dataset.place === "background" ? "view" : "background" });

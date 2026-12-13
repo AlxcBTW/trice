@@ -35,8 +35,6 @@ enum Message {
     Done(Box<Reply>, bool, Trail),
 }
 
-/// Does what `text` asks, and says whether it was done.
-///
 /// What the command line says about how a request runs.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
@@ -63,6 +61,8 @@ pub fn options<'a>(args: &'a [&'a str]) -> (Options, &'a [&'a str]) {
     (options, rest)
 }
 
+/// Does what `text` asks, and says whether it was done.
+///
 /// On a terminal it shows a status line while it works, ends on a line that
 /// says whether the task was done, and leaves the tokens to `verbose`. When
 /// standard output is a file or a pipe, as for a script or the benchmark, it

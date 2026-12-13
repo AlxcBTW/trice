@@ -272,8 +272,8 @@ fn do_step(hands: &dyn Hands, step: &Planned, ask: &Ask, patience: Duration) -> 
                 class,
                 exact: None,
                 outside: false,
-                editable: None,
-                edited: Default::default(),
+                changeable: None,
+                changed: Default::default(),
             };
             if !ask(&consent) {
                 return Err("You said no, so Trice stopped there.".into());
@@ -498,8 +498,8 @@ fn repeated(
             class: ActionClass::Shared,
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         };
         if !first(&consent) {
             return ("Nothing done.".into(), false);
