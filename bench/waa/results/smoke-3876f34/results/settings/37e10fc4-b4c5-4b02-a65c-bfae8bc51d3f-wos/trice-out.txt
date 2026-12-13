@@ -1,0 +1,8 @@
+I'll open the system settings and turn notifications off.
+  ✓ Opened Settings.
+  ✓ ApplicationFrameHost, window “Settings”
+  ✓ Clicked item “Notifications” in ApplicationFrameHost.
+  ✓ Clicked button “Get notifications from apps and other senders” in ApplicationFrameHost.
+I've turned notifications off. In Settings, under System > Notifications, the switch "Get notifications from apps and other senders" is now off, which stops alerts from all apps and senders.
+  ✓ Checked: In Settings > System > Notifications, the "Get notifications from apps and other senders" switch is now off. Wi…
+Tokens: 71977 read (74% from the cache), 433 written.

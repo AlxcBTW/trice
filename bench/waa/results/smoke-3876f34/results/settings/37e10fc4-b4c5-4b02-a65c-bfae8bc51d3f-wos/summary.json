@@ -1,0 +1,30 @@
+{
+  "trice_commit": "3876f34",
+  "domain": "settings",
+  "id": "37e10fc4-b4c5-4b02-a65c-bfae8bc51d3f-wos",
+  "instruction": "I need to \"turn off\" notifications for my system in the settings.",
+  "infeasible_task": false,
+  "started": "2026-12-13T06:27:05.239024Z",
+  "agent_seconds": 36.6,
+  "consents_asked": 0,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 20,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 71977,
+    "cached": 53262,
+    "output": 433
+  },
+  "verb_calls": 4,
+  "steps": 4,
+  "evaluator_score": 1.0,
+  "score": 1.0,
+  "seconds": 50.1
+}

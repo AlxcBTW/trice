@@ -1,0 +1,14 @@
+I'll open Notepad, type the text and save it as draft.txt in Documents.
+  ✓ Opened Notepad.
+  ✓ Notepad, window “PopupHost”
+  ✓ Clicked button “Got it” in Notepad.
+  ✓ Notepad, window “Untitled - Notepad”
+  ✓ Did 2 steps in Notepad:
+  ✓ Notepad, window “Save as”
+  ✓ Typed into field “File name:” in Notepad.
+Press enter on field “File name:” in Notepad? This may send, share, post or buy something in Notepad in your name.
+Press enter? Type yes to go ahead:   ✓ Pressed enter in Notepad.
+  ✓ Notepad, window “draft.txt - Notepad”
+I typed "This is a draft." into Notepad and saved it as draft.txt in your Documents folder. Notepad now shows the file as draft.txt with no unsaved changes.
+  ✓ Checked: Documents\draft.txt exists and contains "This is a draft.", and Notepad shows draft.txt with no unsaved changes…
+Tokens: 123391 read (84% from the cache), 1006 written.

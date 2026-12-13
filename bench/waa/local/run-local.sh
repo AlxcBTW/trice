@@ -15,7 +15,7 @@ export MSYS_NO_PATHCONV=1
 SEL="$1"; NAME="$2"; MODEL="${3:-claude-opus-5-5}"; MAXMIN="${4:-10}"
 HERE="$(cd "$(dirname "$0")/.." && pwd -W)"
 TRICE_ZIP="${TRICE_ZIP:?path to trice.zip}"
-OUT="${OUT:?results folder}/$NAME"; mkdir -p "$OUT/results"
+OUT="${OUT:?results folder}/$NAME"; mkdir -p "$OUT/results"; OUT="$(cygpath -m "$OUT")"   # C:/... form: node and docker cp need it
 RAM="${RAM:-8G}"; CORES="${CORES:-8}"; MIN_FREE_GB="${MIN_FREE_GB:-22}"
 # Hard stop on estimated spend: before each task the cost of the finished tasks is added up from their
 # summary.json (claude-opus-5-5: $4 in, $0.20 cached, $20 out per million tokens) and the loop stops at
