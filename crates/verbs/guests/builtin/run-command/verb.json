@@ -1,6 +1,6 @@
 {
   "name": "run-command",
-  "does": "Runs a command in the computer's own shell, Windows PowerShell on Windows and zsh on macOS, in the user's home folder, and returns what it printed and its exit code. Use it for files and folders, for facts about the computer, and for work no window shows, such as renaming many files, counting lines or finding a document. The user sees the command exactly as written and says yes or no first, so keep it short and readable, and do the whole job in one command where you can. It cannot answer prompts and is stopped after a minute.",
+  "does": "Runs a command in the computer's own shell, Windows PowerShell on Windows and zsh on macOS, in the user's home folder, and returns what it printed and its exit code. Use it for files and folders, for facts about the computer, and for work no window shows, such as renaming many files, counting lines or finding a document. The user sees the command exactly as written and says yes or no first, so keep it short and readable, and do the whole job in one command where you can. To write JSON, YAML or TOML in Windows PowerShell, use [System.IO.File]::WriteAllText with (New-Object System.Text.UTF8Encoding($false)): -Encoding UTF8, Out-File and > add a byte order mark that breaks those files, and Trice refuses such a command. It cannot answer prompts and is stopped after a minute.",
   "input": {
     "type": "object",
     "properties": {
