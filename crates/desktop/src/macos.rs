@@ -453,10 +453,16 @@ fn ns_window(window: &impl HasWindowHandle) -> Option<Retained<NSWindow>> {
     }
 }
 
+/// Virtual key codes of the modifier keys (`kVK_Shift`, `kVK_Control`,
+/// `kVK_Option` in `Events.h`), which do not depend on the keyboard layout.
+const KEY_SHIFT: u16 = 0x38;
+const KEY_CONTROL: u16 = 0x3B;
+const KEY_OPTION: u16 = 0x3A;
+
 /// A mouse that posts mouse events to the system, as the hardware would.
 /// Positions are points on the screen, as Trice's pictures are measured
-/// in here. Held keys are carried as flags on every event, the way the
-/// system itself reports them to apps.
+/// in here. A held key is pressed as a real key event and also carried as a
+/// flag on every mouse event, the way the system itself reports it to apps.
 struct Mouse {
     at: (f64, f64),
     down: Option<Button>,
@@ -522,12 +528,16 @@ impl Pointer for Mouse {
     }
 
     fn hold(&mut self, key: Modifier, down: bool) -> Result<(), String> {
-        let flag = match key {
-            Modifier::Shift => CGEventFlags::MaskShift,
-            Modifier::Ctrl => CGEventFlags::MaskControl,
-            Modifier::Alt => CGEventFlags::MaskAlternate,
+        let (flag, code) = match key {
+            Modifier::Shift => (CGEventFlags::MaskShift, KEY_SHIFT),
+            Modifier::Ctrl => (CGEventFlags::MaskControl, KEY_CONTROL),
+            Modifier::Alt => (CGEventFlags::MaskAlternate, KEY_OPTION),
         };
         self.flags.set(flag, down);
+        let event = CGEvent::new_keyboard_event(None, code, down)
+            .ok_or("macOS would not make a key event.")?;
+        CGEvent::set_flags(Some(&event), self.flags);
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
         Ok(())
     }
 }

@@ -390,6 +390,14 @@ impl Pointer for Mouse {
     }
 }
 
+/// How far, in pixels, the pointer may be from the last point of a drag and
+/// still be taken to have arrived: the system maps positions onto a grid.
+const ARRIVED: i32 = 2;
+
+fn is_near(now: (i32, i32), last: (i32, i32)) -> bool {
+    (now.0 - last.0).abs() <= ARRIVED && (now.1 - last.1).abs() <= ARRIVED
+}
+
 /// Drags along `path`, points on the screen in physical pixels, with
 /// `button` down and `hold` held, after which the cursor goes back to
 /// where it was.
@@ -404,6 +412,23 @@ pub(crate) fn drag(
     let had = unsafe { GetCursorPos(&mut before) } != 0;
     let dragged = drag::perform(&mut Mouse::new(), path, button, hold, &drag::PACE);
     thread::sleep(SETTLE);
+    // `SendInput` returning means the events were queued, not that they
+    // arrived: input to a window of a higher integrity level is dropped
+    // without an error. Where the pointer ended says which it was.
+    let dragged = dragged.and_then(|()| {
+        let mut now = POINT { x: 0, y: 0 };
+        // SAFETY: the pointer is to a POINT.
+        let known = unsafe { GetCursorPos(&mut now) } != 0;
+        match (known, path.last()) {
+            (true, Some(&last)) if !is_near((now.x, now.y), last) => Err(format!(
+                "The pointer did not end where the drag was meant to: it is at ({}, {}) and \
+                 should be at ({}, {}). The app may run as administrator, which Trice cannot \
+                 send input to, or the mouse was moved meanwhile. Do not take the drag as done.",
+                now.x, now.y, last.0, last.1
+            )),
+            _ => Ok(()),
+        }
+    });
     if had {
         // SAFETY: moves the cursor, which any process may.
         unsafe { SetCursorPos(before.x, before.y) };
@@ -425,6 +450,14 @@ mod tests {
                 assert_eq!(n * i64::from(size) / 65536, i64::from(at), "{at} of {size}");
             }
         }
+    }
+
+    #[test]
+    fn a_pointer_that_ended_elsewhere_has_not_arrived() {
+        assert!(is_near((100, 50), (100, 50)));
+        assert!(is_near((101, 49), (100, 50)));
+        assert!(!is_near((100, 50), (400, 50)));
+        assert!(!is_near((100, 50), (100, 53)));
     }
 
     #[test]

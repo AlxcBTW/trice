@@ -2520,7 +2520,7 @@ pub(crate) struct Desktop {
     seen: Mutex<Option<Window>>,
     /// The window Trice took a picture of last, with the picture, which
     /// clicking at a point goes by.
-    sight: Mutex<Option<Sight>>,
+    sight: Mutex<Option<Arc<Sight>>>,
     /// When Trice last opened, clicked or pressed something.
     acted: Mutex<Option<Instant>>,
     /// What the steps since the last report did beyond what was asked.
@@ -2803,10 +2803,16 @@ impl Desktop {
     }
 
     /// The window Trice took a picture of last, locked for one use.
-    fn sight(&self) -> std::sync::MutexGuard<'_, Option<Sight>> {
+    fn sight(&self) -> std::sync::MutexGuard<'_, Option<Arc<Sight>>> {
         self.sight
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The latest picture, taken out of its lock: a click or a drag can take
+    /// seconds and must not keep a new look waiting meanwhile.
+    fn latest_sight(&self) -> std::result::Result<Arc<Sight>, String> {
+        self.sight().clone().ok_or_else(|| SEE_FIRST.to_owned())
     }
 
     /// Runs `with` on the window of the latest look, or else on the one
@@ -3007,18 +3013,17 @@ impl trice_verbs::Desktop for Desktop {
         let shot = window.see()?;
         let sight = Sight { window, shot };
         let picture = sight.picture();
-        *self.sight() = Some(sight);
+        *self.sight() = Some(Arc::new(sight));
         Ok(picture)
     }
 
     fn latest_picture(&self) -> Option<trice_verbs::Picture> {
-        self.sight().as_ref().map(Sight::picture)
+        self.sight().as_ref().map(|sight| sight.picture())
     }
 
     fn click_at(&self, x: u32, y: u32) -> std::result::Result<(), String> {
         self.allow_input()?;
-        let sight = self.sight();
-        let sight = sight.as_ref().ok_or(SEE_FIRST)?;
+        let sight = self.latest_sight()?;
         sight
             .window
             .click_at(&sight.shot, x, y, || forward(&sight.window))?;
@@ -3028,8 +3033,7 @@ impl trice_verbs::Desktop for Desktop {
 
     fn drag(&self, stroke: &trice_core::Stroke) -> std::result::Result<(), String> {
         self.allow_input()?;
-        let sight = self.sight();
-        let sight = sight.as_ref().ok_or(SEE_FIRST)?;
+        let sight = self.latest_sight()?;
         sight
             .window
             .drag(&sight.shot, stroke, || forward(&sight.window))?;

@@ -22,7 +22,7 @@ use objc2_screen_capture_kit::{
 
 use super::{Mouse, WindowTarget};
 use crate::drag::Pointer;
-use crate::picture::{Frame, Rect};
+use crate::picture::{Frame, Layout, Rect};
 use trice_core::Button;
 
 /// How long the system may take to answer a capture request.
@@ -32,6 +32,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// down, so that the app has seen it there, and how long it stays after
 /// the click before it goes back.
 const SETTLE: Duration = Duration::from_millis(40);
+
+/// How often a release that failed is tried again.
+const RELEASES: usize = 3;
 
 /// A window smaller than this in either direction is a helper, not the
 /// app's window.
@@ -51,8 +54,15 @@ const NOT_ALLOWED: &str = "Trice may not take pictures of windows yet: allow it 
 /// only after the handler has returned.
 struct Handed<T>(T);
 
-// SAFETY: see above; the handler gives the value up when it sends it.
-unsafe impl<T> Send for Handed<T> {}
+// SAFETY: a `SCShareableContent` is an immutable snapshot the system made
+// and handed over; the handler gives up its reference when it sends it, and
+// the receiving thread only reads it.
+unsafe impl Send for Handed<Retained<SCShareableContent>> {}
+
+// SAFETY: a `CGImage` is immutable by definition, and CoreGraphics allows
+// it to be used from any thread; the handler gives up its reference when it
+// sends it.
+unsafe impl Send for Handed<CFRetained<CGImage>> {}
 
 /// Why a request came back without a result.
 fn failure(error: *mut NSError) -> String {
@@ -122,23 +132,27 @@ fn rect_of(window: &SCWindow) -> Rect {
 }
 
 /// The front window of the app: of its ordinary windows on the screen, the
+/// one the Accessibility read takes (the focused or the main window, found by
+/// its title), so that the picture, the look and the click agree; else the
 /// one the system calls active, else the largest.
 fn front(target: &WindowTarget) -> Result<Retained<SCWindow>, String> {
     allowed()?;
     let content = on_screen()?;
+    let wanted = super::apps::front_title(target).filter(|title| !title.is_empty());
     // SAFETY: plain reads of live objects.
     let windows = unsafe { content.windows() };
-    let mut best: Option<(bool, f64, Retained<SCWindow>)> = None;
+    let mut best: Option<((bool, bool, f64), Retained<SCWindow>)> = None;
     for i in 0..windows.count() {
         let window = windows.objectAtIndex(i);
         // SAFETY: as above.
-        let (owner, layer, shown, frame, active) = unsafe {
+        let (owner, layer, shown, frame, active, title) = unsafe {
             (
                 window.owningApplication().map(|app| app.processID()),
                 window.windowLayer(),
                 window.isOnScreen(),
                 window.frame(),
                 window.isActive(),
+                window.title().map(|title| title.to_string()),
             )
         };
         let ordinary =
@@ -146,12 +160,13 @@ fn front(target: &WindowTarget) -> Result<Retained<SCWindow>, String> {
         if owner != Some(target.0) || !ordinary {
             continue;
         }
-        let key = (active, frame.size.width * frame.size.height);
-        if best.as_ref().is_none_or(|(a, s, _)| key > (*a, *s)) {
-            best = Some((key.0, key.1, window));
+        let focused = wanted.is_some() && title == wanted;
+        let key = (focused, active, frame.size.width * frame.size.height);
+        if best.as_ref().is_none_or(|(kept, _)| key > *kept) {
+            best = Some((key, window));
         }
     }
-    best.map(|(_, _, window)| window).ok_or_else(|| {
+    best.map(|(_, window)| window).ok_or_else(|| {
         "The app has no window on the screen, so it has no picture; bring it forward first.".into()
     })
 }
@@ -208,33 +223,43 @@ pub(crate) fn frame(target: &WindowTarget) -> Result<Frame, String> {
         .map_err(|_| "macOS did not take the picture in time.".to_owned())??
         .0;
     let (rgb, size) = rgb_of(&image)?;
-    if rgb.iter().all(|&byte| byte == 0) {
-        return Err("The window drew nothing; it may hide its content from pictures.".into());
-    }
     Ok(Frame { rect, size, rgb })
 }
 
-/// The pixels of `image`, which the system gives as blue, green, red and
-/// alpha (BGRA) for a capture in standard dynamic range, as RGB.
+/// The pixels of `image` as RGB, read by the channel order the image says it
+/// has; a form that is not one of the usual 32-bit ones is refused.
 fn rgb_of(image: &CGImage) -> Result<(Vec<u8>, (u32, u32)), String> {
+    let unreadable = || "macOS gave a picture in a form Trice cannot read.".to_owned();
     let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
     let row = CGImage::bytes_per_row(Some(image));
     if CGImage::bits_per_pixel(Some(image)) != 32 || width == 0 || height == 0 {
-        return Err("macOS gave a picture in a form Trice cannot read.".into());
+        return Err(unreadable());
     }
+    let alpha = CGImage::alpha_info(Some(image)).0;
+    let info = CGImage::bitmap_info(Some(image));
+    let order = CGImage::byte_order_info(Some(image)).0;
+    // Bits 8 to 11 say how the components are stored: 0 for integers.
+    let float = info.0 & 0xF00 != 0;
+    let layout = Layout::of(
+        alpha,
+        order,
+        CGImage::bits_per_component(Some(image)),
+        float,
+    )
+    .ok_or_else(unreadable)?;
     let data = CGImage::data_provider(Some(image))
         .and_then(|provider| objc2_core_graphics::CGDataProvider::data(Some(&provider)))
         .ok_or("macOS gave a picture with no pixels.")?
         .to_vec();
-    if data.len() < row * (height - 1) + width * 4 {
-        return Err("macOS gave a picture with fewer pixels than it says.".into());
-    }
-    let mut rgb = Vec::with_capacity(width * height * 3);
-    for y in 0..height {
-        let line = &data[y * row..y * row + width * 4];
-        for pixel in line.as_chunks::<4>().0 {
-            rgb.extend([pixel[2], pixel[1], pixel[0]]);
-        }
+    let rgb = layout
+        .rgb(&data, row, width, height)
+        .ok_or("macOS gave a picture with fewer pixels than it says.")?;
+    // A capture that failed quietly comes out fully transparent; a window
+    // that is black, or blank, has opaque pixels and is a picture.
+    if layout.is_transparent(&data, row, width, height) {
+        return Err(
+            "The window drew nothing; it may be blank, or hide its content from pictures.".into(),
+        );
     }
     Ok((rgb, (width as u32, height as u32)))
 }
@@ -248,9 +273,18 @@ pub(crate) fn click_point(x: i32, y: i32) -> Result<(), String> {
         mouse.move_to(x, y)?;
         sleep(SETTLE);
         mouse.press(Button::Left)?;
-        let released = mouse.release(Button::Left);
+        // The button must come up (ADR 0037): a release that fails is tried
+        // again before the click is called failed.
+        let mut released = mouse.release(Button::Left);
+        for _ in 0..RELEASES {
+            if released.is_ok() {
+                break;
+            }
+            sleep(SETTLE);
+            released = mouse.release(Button::Left);
+        }
         sleep(SETTLE);
-        released
+        released.map_err(|why| format!("The mouse button may still be down: {why}"))
     })();
     if let Some(before) = before {
         mouse.at = (before.x, before.y);

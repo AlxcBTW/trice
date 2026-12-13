@@ -13,7 +13,9 @@ const LONG_EDGE: u32 = 1568;
 /// The most pixels a picture holds: 1.15 megapixels.
 const AREA: u64 = 1_150_000;
 
-/// A rectangle on the screen, in physical pixels.
+/// A rectangle on the screen, in the screen's own units: physical pixels on
+/// Windows, points on macOS, where a display's pixels are points times its
+/// backing scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Rect {
     pub(crate) left: i32,
@@ -31,6 +33,119 @@ pub(crate) struct Frame {
     pub(crate) rect: Rect,
     pub(crate) size: (u32, u32),
     pub(crate) rgb: Vec<u8>,
+}
+
+/// Where the channels lie in the four bytes of a 32-bit pixel as an image
+/// hands them over, for the layouts that occur in captures.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Layout {
+    red: usize,
+    green: usize,
+    blue: usize,
+    /// The byte of the alpha channel, where the pixel has one that means
+    /// something; a skipped byte is no alpha.
+    alpha: Option<usize>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl Layout {
+    /// The layout of a pixel from CoreGraphics' `CGImageAlphaInfo` and
+    /// `CGImageByteOrderInfo` values, its bits per component and whether
+    /// its components are floating point; `None` for any other form.
+    pub(crate) fn of(
+        alpha_info: u32,
+        byte_order: u32,
+        bits_per_component: usize,
+        float: bool,
+    ) -> Option<Self> {
+        if bits_per_component != 8 || float {
+            return None;
+        }
+        // The alpha byte comes first (premultiplied first, first, skip
+        // first) or last (premultiplied last, last, skip last); only the
+        // forms with a fourth byte are read.
+        let (first, has_alpha) = match alpha_info {
+            1 => (false, true),
+            2 => (true, true),
+            3 => (false, true),
+            4 => (true, true),
+            5 => (false, false),
+            6 => (true, false),
+            _ => return None,
+        };
+        // The byte order is that of the 32-bit word the pixel is read as:
+        // little endian reverses the four bytes in memory.
+        let little = match byte_order {
+            0 | 0x4000 => false,
+            0x2000 => true,
+            _ => return None,
+        };
+        // The channel order of the word, from its most significant byte.
+        let word = match first {
+            true => [None, Some(0), Some(1), Some(2)],
+            false => [Some(0), Some(1), Some(2), None],
+        };
+        let mut at = [0usize; 3];
+        let mut alpha = None;
+        for (i, channel) in word.into_iter().enumerate() {
+            let byte = if little { 3 - i } else { i };
+            match channel {
+                Some(c) => at[c] = byte,
+                None => alpha = has_alpha.then_some(byte),
+            }
+        }
+        Some(Self {
+            red: at[0],
+            green: at[1],
+            blue: at[2],
+            alpha,
+        })
+    }
+
+    /// The RGB of `width` by `height` pixels held in `data`, whose rows are
+    /// `row` bytes apart; `None` when `data` is too short for that.
+    pub(crate) fn rgb(
+        self,
+        data: &[u8],
+        row: usize,
+        width: usize,
+        height: usize,
+    ) -> Option<Vec<u8>> {
+        if row < width * 4 || data.len() < row * height.saturating_sub(1) + width * 4 {
+            return None;
+        }
+        let mut rgb = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for pixel in data[y * row..y * row + width * 4].as_chunks::<4>().0 {
+                rgb.extend([pixel[self.red], pixel[self.green], pixel[self.blue]]);
+            }
+        }
+        Some(rgb)
+    }
+
+    /// Whether every pixel of `data` is fully transparent, which is what a
+    /// window that hides its content from capture comes out as. Without an
+    /// alpha channel it cannot be told from a black window, so it is false.
+    pub(crate) fn is_transparent(
+        self,
+        data: &[u8],
+        row: usize,
+        width: usize,
+        height: usize,
+    ) -> bool {
+        let Some(alpha) = self.alpha else {
+            return false;
+        };
+        (0..height).all(|y| {
+            data.get(y * row..y * row + width * 4).is_some_and(|line| {
+                line.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| pixel[alpha] == 0)
+            })
+        })
+    }
 }
 
 /// A picture of a window: what the model gets, and where it came from.
@@ -282,6 +397,52 @@ mod tests {
         // A whole row of one colour stays that colour, row by row.
         let rows: Vec<u8> = (0..3u8).flat_map(|y| vec![y * 100; 3 * 2]).collect();
         assert_eq!(shrink(&rows, (2, 3), (2, 1))[0], 100);
+    }
+
+    #[test]
+    fn the_layouts_of_a_capture_are_told_apart() {
+        // Premultiplied first, 32 little: bytes in memory are B, G, R, A.
+        let bgra = Layout::of(2, 2 << 12, 8, false).unwrap();
+        assert_eq!(bgra.rgb(&[1, 2, 3, 255], 4, 1, 1), Some(vec![3, 2, 1]));
+        // Premultiplied last, default order: R, G, B, A.
+        let rgba = Layout::of(1, 0, 8, false).unwrap();
+        assert_eq!(rgba.rgb(&[1, 2, 3, 255], 4, 1, 1), Some(vec![1, 2, 3]));
+        // Skip first, 32 big: x, R, G, B.
+        let xrgb = Layout::of(6, 4 << 12, 8, false).unwrap();
+        assert_eq!(xrgb.rgb(&[0, 1, 2, 3], 4, 1, 1), Some(vec![1, 2, 3]));
+        // Last, 32 little: A, B, G, R.
+        let abgr = Layout::of(3, 2 << 12, 8, false).unwrap();
+        assert_eq!(abgr.rgb(&[255, 1, 2, 3], 4, 1, 1), Some(vec![3, 2, 1]));
+        // Others are refused: no alpha slot, 16-bit order, wide or float
+        // components.
+        assert_eq!(Layout::of(0, 0, 8, false), None);
+        assert_eq!(Layout::of(2, 1 << 12, 8, false), None);
+        assert_eq!(Layout::of(2, 2 << 12, 16, false), None);
+        assert_eq!(Layout::of(2, 2 << 12, 8, true), None);
+    }
+
+    #[test]
+    fn rows_are_read_by_their_stride_and_short_data_is_refused() {
+        let layout = Layout::of(2, 2 << 12, 8, false).unwrap();
+        // Two pixels a row, eight bytes of padding after each.
+        let mut data = vec![0u8; 24 + 8];
+        data[..4].copy_from_slice(&[1, 2, 3, 255]);
+        data[16..20].copy_from_slice(&[4, 5, 6, 255]);
+        assert_eq!(layout.rgb(&data, 16, 1, 2), Some(vec![3, 2, 1, 6, 5, 4]));
+        assert_eq!(layout.rgb(&data[..10], 16, 1, 2), None);
+        assert_eq!(layout.rgb(&data, 3, 1, 2), None);
+    }
+
+    #[test]
+    fn a_black_window_is_a_picture_and_a_transparent_one_is_nothing() {
+        let layout = Layout::of(2, 2 << 12, 8, false).unwrap();
+        let black = [0, 0, 0, 255, 0, 0, 0, 255];
+        let nothing = [0u8; 8];
+        assert!(!layout.is_transparent(&black, 8, 2, 1));
+        assert!(layout.is_transparent(&nothing, 8, 2, 1));
+        // Without an alpha channel, all zero is a black window.
+        let skipped = Layout::of(6, 2 << 12, 8, false).unwrap();
+        assert!(!skipped.is_transparent(&nothing, 8, 2, 1));
     }
 
     #[test]
