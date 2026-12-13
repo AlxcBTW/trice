@@ -296,6 +296,17 @@ fn status_text(run: &Run) -> String {
     }
 }
 
+/// How wide the status line may be: the terminal's width less one column,
+/// so that it never wraps (the last column wraps on some consoles), and 72
+/// where the terminal cannot say. Never less than 20.
+fn status_width() -> usize {
+    width_for(trice_desktop::terminal_columns())
+}
+
+fn width_for(columns: Option<usize>) -> usize {
+    columns.map_or(72, |columns| columns.saturating_sub(1).max(20))
+}
+
 /// The status line: "… Opening the page · 12 s", cut to fit `width`.
 fn live_line(text: &str, waited: Duration, width: usize) -> String {
     let tail = format!(" · {}", term::whole(waited.as_secs()));
@@ -378,7 +389,7 @@ impl Live {
         let Some(since) = self.since.filter(|_| self.on && !self.paused) else {
             return;
         };
-        let line = live_line(&self.text, since.elapsed(), 72);
+        let line = live_line(&self.text, since.elapsed(), status_width());
         let columns = line.chars().count();
         eprint!("\r{line}{}", " ".repeat(self.width.saturating_sub(columns)));
         let _ = std::io::stderr().flush();
@@ -661,6 +672,14 @@ mod tests {
         let cut = live_line(&"word ".repeat(30), waited, 40);
         assert!(cut.chars().count() <= 40, "{cut}");
         assert!(cut.ends_with("… · 12 s"), "{cut}");
+    }
+
+    #[test]
+    fn the_status_line_fits_the_terminal() {
+        assert_eq!(width_for(None), 72);
+        assert_eq!(width_for(Some(80)), 79);
+        assert_eq!(width_for(Some(30)), 29);
+        assert_eq!(width_for(Some(5)), 20);
     }
 
     #[test]

@@ -374,6 +374,19 @@ pub(crate) fn open_terminal() -> bool {
     false
 }
 
+pub(crate) fn terminal_columns() -> Option<usize> {
+    let mut size = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: TIOCGWINSZ writes one `winsize` through the pointer; a file
+    // descriptor that is no terminal makes it fail, which is checked.
+    let done = unsafe { libc::ioctl(libc::STDERR_FILENO, libc::TIOCGWINSZ, &mut size) };
+    (done == 0 && size.ws_col > 0).then_some(usize::from(size.ws_col))
+}
+
 pub(crate) fn focus() -> Option<Focus> {
     let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
     Some(Focus {
