@@ -87,6 +87,21 @@ jobs:
           TRICE_BENCH_DRY: "1"
         run: cargo test --release --locked -p trice --test bench -- --ignored --exact dry_run --nocapture
 
+  # LibreOffice reaches Trice through the MSAA proxy, where a value set in a
+  # field is not heard by the app: its fields must get keys (ADR 0043).
+  libreoffice:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: libreoffice
+      - name: Install LibreOffice
+        run: choco install libreoffice-fresh -y --no-progress
+      - name: A LibreOffice field gets keys, not a value
+        run: cargo test -p trice-desktop a_libreoffice_field_gets_keys_and_not_a_value -- --ignored --nocapture
+
   # The macOS desktop path on a real macOS desktop: TextEdit's window is read
   # through the Accessibility API, typed into and operated. A hosted runner
   # lets the job write the test binary into the TCC database (see
