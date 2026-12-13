@@ -15,7 +15,13 @@ fn contract(grown: &Grown, steps: &[&Contract]) -> Contract {
     let mut permissions = Vec::new();
     let mut hosts: Vec<String> = Vec::new();
     let mut credits: Vec<&str> = Vec::new();
+    let mut dones: Vec<&str> = Vec::new();
     for step in steps {
+        if let Some(done) = step.done.as_deref()
+            && !dones.contains(&done)
+        {
+            dones.push(done);
+        }
         for permission in &step.permissions {
             if !permissions.contains(permission) {
                 permissions.push(*permission);
@@ -45,6 +51,8 @@ fn contract(grown: &Grown, steps: &[&Contract]) -> Contract {
         hosts,
         credit: (!credits.is_empty()).then(|| credits.join("; ")),
         inverse: None,
+        // A path that clicks or types owes what its steps owe.
+        done: (!dones.is_empty()).then(|| dones.join(" ")),
     }
 }
 

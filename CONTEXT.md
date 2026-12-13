@@ -62,6 +62,10 @@ _Avoid_: tool, skill, plugin, connector, integration
 The declared input and output types, permissions, inverse and replay cases of a verb.
 _Avoid_: manifest, schema, spec
 
+**Done sentence**:
+What a verb's contract says must hold for a job that used it to be finished, when its own report cannot confirm the effect, such as that a document open from a file is changed only once the file holds it. The check is handed it (ADR 0036).
+_Avoid_: postcondition, assertion
+
 **Inverse**:
 The verb that undoes another verb's effect. A verb that only shows the user something, such as opening a link, needs none: the user closes what was opened.
 _Avoid_: undo handler, rollback
