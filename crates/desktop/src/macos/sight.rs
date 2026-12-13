@@ -12,7 +12,9 @@ use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_core_foundation::CFRetained;
-use objc2_core_graphics::{CGEvent, CGEventType, CGImage, CGPreflightScreenCaptureAccess};
+use objc2_core_graphics::{
+    CGEvent, CGEventType, CGImage, CGMainDisplayID, CGPreflightScreenCaptureAccess,
+};
 use objc2_foundation::NSError;
 use objc2_screen_capture_kit::{
     SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow,
@@ -71,6 +73,11 @@ fn allowed() -> Result<(), String> {
     if objc2::runtime::AnyClass::get(c"SCScreenshotManager").is_none() {
         return Err("Trice sees windows on macOS 14 and later.".into());
     }
+    // A process with no window of its own, a test or a command, has not
+    // connected to the window server, and CoreGraphics stops it with
+    // "CGS_REQUIRE_INIT" when it asks for a picture; asking for the main
+    // display makes the connection.
+    CGMainDisplayID();
     match CGPreflightScreenCaptureAccess() {
         true => Ok(()),
         false => Err(NOT_ALLOWED.into()),

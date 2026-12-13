@@ -101,16 +101,17 @@ fn end_textedit() {
 /// The window read again until `done` holds of it, or `None` after `wait`.
 fn until(wait: Duration, window: &Window, done: impl Fn(&Window) -> bool) -> Option<Window> {
     let until = Instant::now() + wait;
-    let mut window = window.again().ok()?;
     loop {
-        if done(&window) {
+        // A read that fails now may well work in a moment.
+        if let Ok(window) = window.again()
+            && done(&window)
+        {
             return Some(window);
         }
         if Instant::now() >= until {
             return None;
         }
         sleep(Duration::from_millis(300));
-        window = window.again().ok()?;
     }
 }
 
