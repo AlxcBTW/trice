@@ -17,6 +17,18 @@ HERE="$(cd "$(dirname "$0")/.." && pwd -W)"
 TRICE_ZIP="${TRICE_ZIP:?path to trice.zip}"
 OUT="${OUT:?results folder}/$NAME"; mkdir -p "$OUT/results"
 RAM="${RAM:-8G}"; CORES="${CORES:-8}"; MIN_FREE_GB="${MIN_FREE_GB:-22}"
+# Hard stop on estimated spend: before each task the cost of the finished tasks is added up from their
+# summary.json (claude-opus-5-5: $4 in, $0.20 cached, $20 out per million tokens) and the loop stops at
+# MAX_SPEND_USD. 0 means no limit.
+MAX_SPEND_USD="${MAX_SPEND_USD:-0}"
+spent_usd() {
+  node -e '
+const fs=require("fs"),path=require("path");let usd=0;
+(function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);
+  if(e.isDirectory())walk(p);else if(e.name==="summary.json"){try{const k=(JSON.parse(fs.readFileSync(p,"utf8")).tokens)||{};
+  const i=k.input||0,c=k.cached||0,o=k.output||0;usd+=(Math.max(i-c,0)*4+c*0.2+o*20)/1e6}catch(_){}}}})(process.argv[1]);
+console.log(usd.toFixed(2))' "$OUT/results"
+}
 
 ANTHROPIC_API_KEY="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY','User')" | tr -d '\r\n')"
 [ -n "$ANTHROPIC_API_KEY" ] || { echo "ANTHROPIC_API_KEY is not set for the user"; exit 2; }
@@ -66,6 +78,12 @@ while read -r dom id; do
   n=$((n + 1))
   # resumable: a task that already has a result in this run is not run (and not paid for) again
   if [ -f "$OUT/results/$dom/$id/summary.json" ]; then echo "[$n] $dom $id: already has a result, skipped"; continue; fi
+  if [ "$MAX_SPEND_USD" != 0 ]; then
+    spent=$(spent_usd)
+    if node -e 'process.exit(Number(process.argv[1])>=Number(process.argv[2])?0:1)' "$spent" "$MAX_SPEND_USD"; then
+      echo "estimated spend \$$spent reached the limit of \$$MAX_SPEND_USD, stopping before task $n"; break
+    fi
+  fi
   echo "[$n] $dom $id"
   run_one "$dom" "$id" "$n"; rc=$?
   docker stop -t 60 "waa-$NAME" >/dev/null 2>&1; docker rm -f "waa-$NAME" >/dev/null 2>&1
