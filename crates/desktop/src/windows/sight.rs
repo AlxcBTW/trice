@@ -14,12 +14,21 @@ use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEEVENTF_ABSOLUTE,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
+    MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
+    MOUSEINPUT, SendInput, VK_CONTROL, VK_MENU, VK_SHIFT,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, IsIconic, IsWindow, SetCursorPos,
+    GetCursorPos, GetSystemMetrics, GetWindowRect, IsIconic, IsWindow, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetCursorPos,
 };
 
 use super::apps::{WindowTarget, mouse_click};
+use crate::drag::{self, Pointer};
 use crate::picture::{Frame, Rect};
+use trice_core::{Button, Modifier};
 
 /// `PrintWindow` flag: have the window draw everything, which makes
 /// windows that are behind others, and those that draw with the GPU such as
@@ -270,9 +279,152 @@ pub(crate) fn click_point(x: i32, y: i32) -> Result<(), String> {
     clicked
 }
 
+/// A real mouse and keyboard, moved with `SendInput`. Positions are
+/// absolute on the virtual desktop, so every monitor is reached, and
+/// physical pixels, as the caller holds the thread to.
+struct Mouse {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
+
+impl Mouse {
+    fn new() -> Self {
+        // SAFETY: plain reads of the system's metrics.
+        unsafe {
+            Self {
+                left: GetSystemMetrics(SM_XVIRTUALSCREEN),
+                top: GetSystemMetrics(SM_YVIRTUALSCREEN),
+                width: GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
+                height: GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
+            }
+        }
+    }
+
+    fn send(&self, input: INPUT, refused: &str) -> Result<(), String> {
+        // SAFETY: one input, of its own size.
+        let sent = unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
+        match sent {
+            1 => Ok(()),
+            _ => Err(refused.into()),
+        }
+    }
+
+    fn mouse(&self, flags: u32, dx: i32, dy: i32) -> INPUT {
+        INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx,
+                    dy,
+                    mouseData: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+}
+
+/// The 0 to 65535 the system maps onto the virtual desktop for the pixel
+/// `at` of `size`: rounded up, so that the system's rounding down lands on
+/// the pixel.
+fn normalised(at: i32, size: i32) -> i32 {
+    let at = i64::from(at.clamp(0, size - 1));
+    ((at * 65536 + i64::from(size) - 1) / i64::from(size)).min(65535) as i32
+}
+
+impl Pointer for Mouse {
+    fn move_to(&mut self, x: i32, y: i32) -> Result<(), String> {
+        let move_to = self.mouse(
+            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+            normalised(x - self.left, self.width),
+            normalised(y - self.top, self.height),
+        );
+        self.send(move_to, "The mouse could not be moved there.")
+    }
+
+    fn press(&mut self, button: Button) -> Result<(), String> {
+        let flag = match button {
+            Button::Left => MOUSEEVENTF_LEFTDOWN,
+            Button::Right => MOUSEEVENTF_RIGHTDOWN,
+            Button::Middle => MOUSEEVENTF_MIDDLEDOWN,
+        };
+        self.send(self.mouse(flag, 0, 0), "Windows refused the mouse button.")
+    }
+
+    fn release(&mut self, button: Button) -> Result<(), String> {
+        let flag = match button {
+            Button::Left => MOUSEEVENTF_LEFTUP,
+            Button::Right => MOUSEEVENTF_RIGHTUP,
+            Button::Middle => MOUSEEVENTF_MIDDLEUP,
+        };
+        self.send(
+            self.mouse(flag, 0, 0),
+            "Windows refused to let the mouse button go.",
+        )
+    }
+
+    fn hold(&mut self, key: Modifier, down: bool) -> Result<(), String> {
+        let code = match key {
+            Modifier::Shift => VK_SHIFT,
+            Modifier::Ctrl => VK_CONTROL,
+            Modifier::Alt => VK_MENU,
+        };
+        let input = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: code,
+                    wScan: 0,
+                    dwFlags: if down { 0 } else { KEYEVENTF_KEYUP },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        self.send(input, "Windows refused the key.")
+    }
+}
+
+/// Drags along `path`, points on the screen in physical pixels, with
+/// `button` down and `hold` held, after which the cursor goes back to
+/// where it was.
+pub(crate) fn drag(
+    path: &[(i32, i32)],
+    button: Button,
+    hold: Option<Modifier>,
+) -> Result<(), String> {
+    let _physical = Physical::pixels();
+    let mut before = POINT { x: 0, y: 0 };
+    // SAFETY: the pointer is to a POINT.
+    let had = unsafe { GetCursorPos(&mut before) } != 0;
+    let dragged = drag::perform(&mut Mouse::new(), path, button, hold, &drag::PACE);
+    thread::sleep(SETTLE);
+    if had {
+        // SAFETY: moves the cursor, which any process may.
+        unsafe { SetCursorPos(before.x, before.y) };
+    }
+    dragged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pixels_map_onto_the_systems_range_and_back() {
+        for size in [800, 1920, 2560, 7680] {
+            for at in [0, 1, size / 3, size - 2, size - 1] {
+                let n = i64::from(normalised(at, size));
+                assert!((0..=65535).contains(&n));
+                // How the system turns it back into a pixel.
+                assert_eq!(n * i64::from(size) / 65536, i64::from(at), "{at} of {size}");
+            }
+        }
+    }
 
     #[test]
     fn a_window_that_is_gone_has_no_picture() {

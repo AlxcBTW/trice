@@ -171,6 +171,33 @@ interface desktop {
     /// what is there.
     click-at: func(x: u32, y: u32, what: string) -> result<string, string>;
 
+    /// A point in the pixels of the latest picture.
+    record point {
+        x: u32,
+        y: u32,
+    }
+
+    /// The mouse button held down while the pointer moves.
+    enum button {
+        left,
+        right,
+        middle,
+    }
+
+    /// A key held down for the whole drag.
+    enum modifier {
+        shift,
+        ctrl,
+        alt,
+    }
+
+    /// Presses `button` at `start` in the pixels of the latest picture,
+    /// moves along the points of `then` in order, and lets go at the last,
+    /// once the user has said yes, with `hold` held down meanwhile where
+    /// given, and says where. `what` is the verb's word for what is
+    /// dragged or drawn.
+    drag: func(start: point, then: list<point>, button: button, hold: option<modifier>, what: string) -> result<string, string>;
+
     /// Reads the document at `path`, a text, CSV, XLSX, PDF or DOCX file
     /// among the user's own, and returns what it holds as text, cut to a
     /// budget with a note of what was left out. `pages` picks pages of a

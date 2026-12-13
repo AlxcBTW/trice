@@ -1,6 +1,7 @@
 {
   "name": "click-at",
   "does": "Clicks one point in the latest picture from see-app, given in the picture's own pixels: x counts from the left edge, y from the top. Use it only where look-at-app showed too little to click by number, and name the spot as exactly as you can: aim for the middle of what you want to press. Say in what the words for what is at the point, such as the Play button; Trice shows them to the user, who must say yes every time, since from a picture Trice cannot tell what a click will do. Take a new picture afterwards to see what changed.",
+  "done": "When the steps changed a document, spreadsheet or settings file that the app has open from a file, done means the file holds the change, not only the window: judge it from the file, with read-document where it reads that kind, or from the app no longer showing it as modified. A change that is only on screen is NOT DONE, and what is missing is saving it in its own format, unless the user said not to save.",
   "input": {
     "type": "object",
     "properties": {

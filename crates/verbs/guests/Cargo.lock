@@ -69,6 +69,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "drag"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "edit-spreadsheet"
 version = "0.0.0"
 dependencies = [

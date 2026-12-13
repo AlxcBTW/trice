@@ -62,6 +62,10 @@ _Avoid_: tool, skill, plugin, connector, integration
 The declared input and output types, permissions, inverse and replay cases of a verb.
 _Avoid_: manifest, schema, spec
 
+**Done sentence**:
+What a verb's contract says must hold for a job that used it to be finished, when its own report cannot confirm the effect, such as that a document open from a file is changed only once the file holds it. The check is handed it (ADR 0036).
+_Avoid_: postcondition, assertion
+
 **Inverse**:
 The verb that undoes another verb's effect. A verb that only shows the user something, such as opening a link, needs none: the user closes what was opened.
 _Avoid_: undo handler, rollback
@@ -141,6 +145,10 @@ _Avoid_: sleep, delay, polling
 **Picture**:
 A picture of one app window at one moment, taken only when its look shows too little, scaled down for the model to read. The model points at a place in it, and Trice asks the user before it clicks there.
 _Avoid_: screenshot, snapshot, capture
+
+**Drag**:
+Holding a mouse button down at one point of a picture, moving along a path of points and letting go, as drawing, selecting text, moving a slider or moving a file need. Trice always lets the button go again, and asks the user before it, telling the route by place in the picture.
+_Avoid_: swipe, gesture (a gesture is the user's key)
 
 **Reach**:
 How far clicking a control or pressing keys in an app may go beyond the user, judged by Trice from the control's own name: it stays with the user, reaches other people, or changes something for good.
