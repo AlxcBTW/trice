@@ -1,0 +1,481 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------------------
+% AUTHORS. Affiliation and email are intentionally empty until given.
+% ---------------------------------------------------------------------------
+\newcommand{\authorline}{Alec Fritsch}
+\newcommand{\affiliationline}{} % intentionally empty: no affiliation or email yet
+
+% ---------------------------------------------------------------------------
+% RESULTS. Every number that depends on the full run is a macro in this one
+% block. Fill the values in here and nowhere else. Rates are written with the
+% percent sign, for example 47.4\%. `node make-results.mjs tasks.csv` prints
+% this block from the run's tasks.csv and writes results-table.tex.
+% ---------------------------------------------------------------------------
+\newcommand{\tbd}{\textbf{\textcolor{red}{TBD}}}
+% Run identity
+\newcommand{\resDate}{\tbd}            % date the run finished
+\newcommand{\resHarnessCommit}{\tbd}   % commit on branch waa that holds the harness
+\newcommand{\resDir}{bench/waa/results/full-c418db8} % results folder; check against the pushed folder name
+% Success (score sum over tasks, then rate). The unmarked macros use the official count (WAA's: one model
+% turn is one step); the Strict ones use the strict count (every verb call and every step a batch ran).
+% Both are WAA's evaluator score, computed from the same artifacts.
+\newcommand{\resAllScore}{\tbd}        % sum of scores, all 154 tasks
+\newcommand{\resAllRate}{\tbd}         % rate, all 154 tasks
+\newcommand{\resAllScoreStrict}{\tbd}\newcommand{\resAllRateStrict}{\tbd}
+\newcommand{\resUnseenScore}{\tbd}     % sum of scores, 134 tasks outside the dev set
+\newcommand{\resUnseenRate}{\tbd}      % rate, 134 tasks
+\newcommand{\resUnseenScoreStrict}{\tbd}\newcommand{\resUnseenRateStrict}{\tbd}
+\newcommand{\resDevScore}{\tbd}        % sum of scores, the 20 dev-set tasks inside the full run
+\newcommand{\resDevRate}{\tbd}
+\newcommand{\resDevScoreStrict}{\tbd}\newcommand{\resDevRateStrict}{\tbd}
+\newcommand{\resFeasScore}{\tbd}       % 141 feasible tasks
+\newcommand{\resFeasRate}{\tbd}
+\newcommand{\resFeasScoreStrict}{\tbd}\newcommand{\resFeasRateStrict}{\tbd}
+\newcommand{\resInfScore}{\tbd}        % 13 infeasible tasks
+\newcommand{\resInfRate}{\tbd}
+\newcommand{\resInfScoreStrict}{\tbd}\newcommand{\resInfRateStrict}{\tbd}
+\newcommand{\resRank}{\tbd}            % rank on the leaderboard once listed
+% Outcome counts (tasks)
+\newcommand{\resRun}{\tbd}             % tasks that ran to an evaluator result
+\newcommand{\resNotRun}{\tbd}          % tasks that never started or crashed (counted as failures)
+\newcommand{\resApiErrors}{\tbd}       % tasks with a model API error (counted as failures)
+\newcommand{\resOverCap}{\tbd}         % tasks over 50 steps under the official count (model turns); 0 by construction
+\newcommand{\resOverStrict}{\tbd}      % tasks over 50 steps under the strict count
+\newcommand{\resOverStrictSolved}{\tbd} % of those, tasks whose final state the evaluator accepted
+\newcommand{\resTimedOut}{\tbd}        % tasks stopped by the 10-minute cap
+\newcommand{\resActFail}{\tbd}         % tasks with a window-activation refusal
+% Steps, tokens, cost, time: per task mean, median, and total
+\newcommand{\resTurnsMean}{\tbd}\newcommand{\resTurnsMedian}{\tbd}\newcommand{\resTurnsTotal}{\tbd}
+\newcommand{\resStrictStepsMean}{\tbd}\newcommand{\resStrictStepsMedian}{\tbd}\newcommand{\resStrictStepsTotal}{\tbd}
+\newcommand{\resCallsMean}{\tbd}\newcommand{\resCallsMedian}{\tbd}\newcommand{\resCallsTotal}{\tbd}
+\newcommand{\resTokInMean}{\tbd}\newcommand{\resTokInMedian}{\tbd}\newcommand{\resTokInTotal}{\tbd}
+\newcommand{\resTokCachedMean}{\tbd}\newcommand{\resTokCachedMedian}{\tbd}\newcommand{\resTokCachedTotal}{\tbd}
+\newcommand{\resTokOutMean}{\tbd}\newcommand{\resTokOutMedian}{\tbd}\newcommand{\resTokOutTotal}{\tbd}
+\newcommand{\resCostMean}{\tbd}\newcommand{\resCostMedian}{\tbd}\newcommand{\resCostTotal}{\tbd}
+\newcommand{\resSecMean}{\tbd}\newcommand{\resSecMedian}{\tbd}\newcommand{\resSecTotal}{\tbd}
+% The sentence that ends the abstract
+\newcommand{\resultSentence}{On all 154 tasks, with at most 50 steps counted as WindowsAgentArena counts them (one model turn is one step) and in one run, Trice with \texttt{claude-opus-5-5} succeeds on \resAllRate{} of the tasks, and on \resUnseenRate{} of the 134 tasks outside the development set; under a stricter count of every action as a step it succeeds on \resAllRateStrict{} of all 154 tasks and \resUnseenRateStrict{} of the 134.}
+% ---------------------------------------------------------------------------
+
+\newcommand{\adr}[1]{ADR~#1}
+\newcommand{\term}[1]{\textit{#1}}
+\newcommand{\task}[1]{\texttt{#1}}
+
+\title{Trice on WindowsAgentArena: an accessibility-first desktop agent, evaluated on all 154 tasks with a 50-step cap}
+\author{\authorline}
+\date{Draft of 13 December 2026. Results are not in yet.}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Personal assistants that operate a user's real desktop applications must act in apps that have no API, must ask before they do anything that cannot be undone, and must say honestly whether a job is finished.
+We describe Trice, an open-source agent with a Rust core for Windows and macOS, and evaluate it on WindowsAgentArena (WAA).
+Trice reads application windows through the operating system's accessibility interface (UI Automation on Windows) and takes pictures only when that shows too little.
+Its capabilities are sandboxed WebAssembly components with typed contracts, and it asks for consent at the effect itself, once per job.
+When a job ends, a second conversation with the same model looks at the apps again, without seeing the model's own claim of success, and judges whether the job is done.
+Trice is a harness around one frontier model, \texttt{claude-opus-5-5}. It contains no second model and no task-specific rule.
+We ran the original WAA at a fixed commit, all 154 tasks, once, with WAA's own evaluators, a cap of 50 steps, and a freshly booted virtual machine per task. We report the result under WAA's step count and, beside it, under a stricter count that the harness enforced during the run.
+Twenty tasks served as a development set and drove general fixes to Trice; we report all 154 tasks and, separately, the 134 tasks outside that set.
+\resultSentence
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+A personal AI that is useful on a real computer has to work in the applications the user already has.
+Many of them offer no API and no plug-in point. Some are old, some are internal to a company.
+At the same time, an agent on a person's own machine can send mail, delete files and spend money, so it is judged by what it does when it is wrong, and not only by how often it is right.
+Public benchmarks such as OSWorld~\cite{xie2024osworld} and WindowsAgentArena~\cite{bonatti2024waa} measure the first half of this: whether the final state of the machine is the requested one.
+They do not measure the second half, and this paper does not either. We say so again in Section~\ref{sec:limits}.
+
+Trice\footnote{Source: \url{https://github.com/AlxcBTW/trice}, Apache-2.0. The vocabulary in this paper is the repository's \texttt{CONTEXT.md}; design decisions are in \texttt{docs/adr/}.} is an open-source personal AI for Windows and macOS with a Rust core.
+The user holds a key and says what they want, or taps the key and types it, and Trice does it.
+This paper makes three contributions.
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{A description of the system, tied to code.} Section~\ref{sec:design} states what Trice does and refers to the decision record (ADR) or source file for each claim. We do not describe plans.
+  \item \textbf{A strict evaluation protocol for a harness around a closed model.} Section~\ref{sec:protocol} fixes the benchmark commit, the task set, the step accounting, the reset of state between tasks, and the handling of API errors, and Section~\ref{sec:dev} discloses which tasks were used to develop the system.
+  \item \textbf{Open evidence.} Per-task logs, the evaluator's score for every task, and the harness scripts are in the public repository (Section~\ref{sec:repro}).
+\end{enumerate}
+We make no claim that any single component causes the result. There is no ablation yet (Section~\ref{sec:limits}).
+
+What is different about Trice, in the order in which this paper backs it up:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item It operates apps through accessibility first and uses pictures as a last resort, and every click in a picture asks the user (\adr{0017}, \adr{0021}).
+  \item Capabilities are WebAssembly components that run in Wasmtime with only the permissions their contract declares (\adr{0001}, \adr{0010}).
+  \item Consent is asked at the effect, in Trice's words and not the model's, and the effects of one job are previewed and answered with one yes (\adr{0013}, \adr{0029}).
+  \item It checks its own work in a separate conversation that never sees the model's claim, and a contract can state what ``done'' means for its effect (\adr{0019}, \adr{0036}).
+  \item It can learn multi-step paths from its own checked runs and replay them without the model (\adr{0026}). This is switched off in effect for the benchmark, because the benchmark empties Trice's data before every task (Section~\ref{sec:protocol}).
+\end{itemize}
+
+\section{System design}
+\label{sec:design}
+
+Trice is one Rust binary with a small webview, the \term{Island}, at the top of the screen.
+A \term{gesture} is one interaction: hold a key and speak, or tap it and type.
+The model is called through the Anthropic API (or an OpenAI-compatible one, which this paper does not use).
+In the benchmark Trice is started by \texttt{trice do "<task>"}, which does one request from the command line and fails when the task was not done; there is no Island and the terminal takes its place.
+Figure~\ref{fig:overview} shows the loop.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=9mm and 11mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=4pt, font=\small},
+  arr/.style={-{Latex[length=2mm]}, thick}]
+  \node[box] (req) {request\\(user's words)};
+  \node[box, right=of req] (model) {model turn\\(\textit{at most 40})};
+  \node[box, right=of model] (verb) {verb in a\\Wasm sandbox};
+  \node[box, below=of verb] (consent) {consent at the\\effect, in Trice's words};
+  \node[box, below=of model] (look) {look at the app\\(accessibility), effect report};
+  \node[box, below=of req] (check) {check\\(\textit{at most 8 turns})};
+  \draw[arr] (req) -- (model);
+  \draw[arr] (model) -- (verb);
+  \draw[arr] (verb) -- (consent);
+  \draw[arr] (consent) -- (look);
+  \draw[arr] (look) -- (model);
+  \draw[arr] (model) -- node[above left, font=\scriptsize, pos=0.45] {ends} (check);
+  \draw[arr, dashed] (check) to[bend right=40] node[left, font=\scriptsize] {not done: once more} (req);
+\end{tikzpicture}
+\caption{The loop of one job. The model chooses verbs; Trice runs each verb in a sandbox, asks at the effect if the effect needs a yes, reads the window again and reports what changed. When the model ends a job that clicked, typed or pressed keys, the check runs.}
+\label{fig:overview}
+\end{figure}
+
+\subsection{Accessibility first, pictures last}
+Trice reads a window through the accessibility interface (UI Automation on Windows, the Accessibility API on macOS) into a \term{look}: the window's title and its controls in reading order, each numbered, with what the fields hold, cut to a budget of tokens; what is left out is counted and can be searched (\adr{0017}, \adr{0024}).
+The verbs \texttt{click}, \texttt{type-into} and \texttt{press-keys} go by the numbers of the latest look.
+Before acting, Trice walks to the control again and compares its kind and name. If they differ, it does nothing and says what it found instead, for example that the control is gone or now carries another name (\adr{0017}, \adr{0032}).
+After an action succeeds, Trice waits for the window to settle, reads it again and adds the \term{effect} to the report: the controls that appeared, went away or changed, or the whole new look when the window changed a lot (\adr{0024}).
+\texttt{do-steps} runs several steps in one app from one look; each step is checked against the live window right before it runs, and the batch stops at the first that fails.
+\texttt{wait-for} reads a window again until a state the model named is reached, within a time limit.
+
+When a look shows too little, the model may ask for a \term{picture} of the window (\texttt{see-app}) and point at a place in it (\texttt{click-at}, \texttt{drag}). Pictures are taken of one window with the system's own drawing of it and scaled down to at most 1568 pixels on the longer side (\adr{0021}).
+Every \texttt{click-at} asks the user first under every autonomy, because from a picture Trice cannot tell what a click does.
+A \texttt{drag} presses at one point, moves along a path of up to 200 points and releases, and the button always comes up again, even if a move fails (\adr{0037}).
+
+\subsection{Verbs are sandboxed WebAssembly components with typed contracts}
+The smallest capability is a \term{verb}: one action with a \term{verb contract} that declares its input and output types, its permissions, its inverse and its replay cases.
+A verb is a WebAssembly component built against one WIT world and run in Wasmtime (\adr{0001}, \adr{0010}).
+It exports \texttt{run}, which takes JSON and returns a sentence. It imports one \texttt{desktop} interface whose functions each need the permission of the same name in the contract. Every other import, WASI included, is linked as a trap, so a verb has no files, network, clock or environment unless Trice offers one as a permissioned function. Runs are limited in fuel, memory and table entries, and in how often a verb may call the desktop.
+The \term{action class} of a verb (Reversible, Shared or Irreversible) is that of its gravest permission, so a verb cannot declare itself harmless while it holds a destructive permission (\adr{0013}).
+Verbs that come from an MCP server are taken apart into verbs; their prose descriptions are discarded as untrusted (\adr{0001}, \adr{0023}). The benchmark uses none.
+
+\subsection{Consent at the effect, and one yes per job}
+Trice asks inside the host function that has the effect, at the moment it would happen. The question is written by Trice from what the system reports, with numbers where there are any (``Empty the Recycle Bin? 23 items (1.2 GB) will be deleted for good.''). Neither the model nor the verb words it (\adr{0013}).
+The user sets an \term{autonomy}: \texttt{look} (change nothing), \texttt{ask} (default; Shared and Irreversible effects wait for a yes) or \texttt{autopilot}. Autonomy changes who answers, never whether an irreversible effect asks (\adr{0018}).
+A \texttt{run-command} verb hands a command to the computer's own shell (Windows PowerShell on Windows). The command is shown exactly as it will run, under every autonomy, and runs only after the user says yes, in the home folder, without a window, and is stopped after a minute (\adr{0020}).
+
+Instead of asking three times in the middle of a job, Trice \term{previews}: when an effect needs a yes, the host function records the preview it would have asked, answers no, and tells the model that nothing has happened yet. At the end of the turn the \term{plan} is shown with real numbers, and one yes runs the steps in order without the model. Each step runs again, previews again from the live system, and runs only if the preview equals what the user approved; otherwise it asks on its own (\adr{0029}). Undo puts back a whole job from Trice's own record and names what it cannot put back (\adr{0033}).
+
+\subsection{The done sentence and the independent check}
+A model that operates apps often says a task is done when it is not (\adr{0019}). When the model ends a job in which a click, typed text or keys were done, Trice starts a second conversation with the same model, the \term{check}.
+The check gets the request and each step with what its verb reported. It never gets the model's own words about the result. It may use only verbs that find something out, so it looks at the apps itself and changes nothing. It answers DONE, NOT DONE or UNSURE with a reason. If it finds the job not done, the model hears what is missing once and goes on, and the result is checked again. The command-line interface exits non-zero for NOT DONE and UNSURE.
+A verb whose own report cannot confirm its effect (\texttt{click}, \texttt{click-at}, \texttt{type-into}, \texttt{press-keys}, \texttt{do-steps}) must carry a \term{done sentence} in its contract, and the check is handed it (\adr{0036}). The shared sentence says that a document the app has open from a file is done only when the file holds the change, judged from the file or from the app no longer showing it as modified; a change only on screen is not done.
+The check sees only what the accessibility interface shows, so it can miss what an app draws without describing it, and it can be wrong. Its verdict is a signal, not a proof.
+
+\subsection{The BOM guard and the shell}
+In Windows PowerShell, \texttt{-Encoding UTF8}, \texttt{Out-File} and the \texttt{>} operator write a byte order mark, which JSON, YAML and TOML parsers reject. \texttt{run-command} refuses such a command before it asks, naming the file type and a way to write without a mark (\texttt{crates/verbs/src/bom.rs}, \adr{0036}).
+The guard reads the text of the command. It can refuse a harmless command, and it cannot see a path built at run time. Refusing instead of rewriting keeps what the user approved equal to what runs.
+In the benchmark the harness answers every consent with yes (Section~\ref{sec:protocol}), so the shell is available to the model and the guard is the only thing that stops this class of error.
+
+\subsection{Learned paths}
+A \term{path} is several steps the model chose for requests of one shape, learned from its own checked runs. Each step is a verb with an input of constants and slots, which are words the user said. A path starts as a candidate, watches the model in shadow and runs without it only after enough agreement; it needs two episodes with different slot values, at most 8 steps, and no text that an app, a page or a file wrote (\adr{0026}). An episode that read text from outside Trice is marked as tainted and never teaches anything. Verified paths can be promoted to a \term{grown verb} the model may call inside larger jobs (\adr{0031}).
+Learning needs a history. The benchmark deletes Trice's data folder before each task, so no path or convention exists at the start of any task and none is learned for the next. This paper therefore does not evaluate learning.
+
+\subsection{Where Trice works}
+The user sets a \term{place}: \texttt{view}, where Trice may take the mouse and keyboard, or \texttt{background}, where it acts only through accessibility actions and attributes. Every verb that sends input reaches the desktop through one gate, \texttt{Hands}; in the background place a step that needs the mouse or keyboard asks to ``take the screen'' under every autonomy (\adr{0039}).
+The benchmark uses \texttt{view}, the default.
+
+\subsection{Turn limits}
+Trice stops itself after 40 model turns and gives its check 8 more (\texttt{TURNS} and \texttt{CHECK\_TURNS} in \texttt{crates/app/src/answer.rs}). The benchmark's build job fails if the two sum to more than 50. The turns of the check are not counted as steps in the evaluation (Section~\ref{sec:protocol}): the official count is the model turns of the run itself, at most 40, so the official count never exceeds 50.
+
+\section{Evaluation protocol}
+\label{sec:protocol}
+
+\paragraph{Benchmark.} The original WindowsAgentArena~\cite{bonatti2024waa} at commit \texttt{6d39ed88c545a0d40a7a02e39b928e278df7332b}~\cite{waarepo}, all 154 tasks of \texttt{test\_all.json}. We confirmed the count at that commit: file\_explorer 19, libreoffice\_calc 24, notepad 2, chrome 17, microsoft\_paint 3, libreoffice\_writer 19, settings 5, vs\_code 24, msedge 13, vlc 21, windows\_calc 3, clock 4. WAA-V2 is not used. No task configuration and no evaluator was changed. Thirteen of the 154 tasks are infeasible (the app, file or setting does not exist); they count as success only when the agent answers that the task cannot be done.
+
+\paragraph{System under test.} Trice at commit \texttt{c418db8}, one model, \texttt{claude-opus-5-5}, called through the Anthropic API. There is no second model, no planner and no ensemble. The same build serves all 154 tasks. Autonomy is \texttt{ask}, the place is \texttt{view}, and the harness answers every consent with yes (each is counted per task). The model does not see the consent prompts.
+
+\paragraph{Virtual machine and reset.} WAA's Windows~11 image runs in QEMU inside a Docker container on one Windows PC, one VM at a time (8~GB RAM, 8 cores). The prepared image is never written during runs. Every task boots a new VM on a new copy-on-write overlay of it and deletes the overlay afterwards, so nothing leaks from one task to the next. According to the harness's notes, stock WAA does not reset the VM between tasks.
+
+\paragraph{One run, no selection.} Each task runs once. There are no retries, no best-of-$N$, no task selection and no restart after a failure. A task that crashed or never started counts as a failure and stays in the denominator.
+
+\paragraph{No task knowledge.} Trice has no task-specific prompt, hint or rule, and no task text. Before each task the harness empties Trice's data folder: log, learned conventions, grown verbs, settings, servers. Only the compile cache of the built-in verbs stays. The task instruction goes to Trice unchanged, plus one fixed sentence for all tasks that asks Trice to begin its answer with \texttt{INFEASIBLE} when the app, file or setting the task names does not exist. WAA's own agents receive the same instruction in their prompts.
+
+\paragraph{The 50-step cap and how steps are counted.} A task scores 0 when it needs more than 50 steps. We report two counts, computed for every task from Trice's own log, and the official one is the headline.
+\begin{enumerate}[leftmargin=*,itemsep=1pt]
+  \item \textit{Official count: WAA's.} In WAA's runner, \texttt{src/win-arena-container/client/lib\_run\_single.py}, the loop \texttt{while not done and step\_idx < max\_steps} makes one call to \texttt{agent.predict()}, runs every action that call returned (\texttt{for action in actions:}) and then increases \texttt{step\_idx} once~\cite{waarepo}. One model call is one step, however many actions it holds. For Trice one step is one model turn of the run itself (\texttt{pace.turns} in its log). Trice caps itself at 40 turns, so the official count never exceeds 50. The turns of the check (at most 8) are not counted as steps. We read this as WAA's rule at the pinned commit; OSWorld's harness counts the same way, and none of the leaderboard papers we could read counts more strictly than one model call per step.
+  \item \textit{Strict count.} Each verb call is a step, and each step a \texttt{do-steps} batch actually ran counts on its own (a rejected batch ran none; a stopped batch ran the steps before the stop). Trice can issue several verb calls in one turn, so the strict count is at least as large as the number of verb calls and usually larger than the number of turns.
+\end{enumerate}
+Both counts use WAA's evaluator score; they differ only in which tasks are scored 0 for exceeding 50 steps (\texttt{score} and \texttt{score\_strict} in \texttt{tasks.csv}). The per-task columns are \texttt{steps\_official}, \texttt{steps\_strict}, \texttt{steps} (the count the harness recorded during the run) and \texttt{verb\_calls}.
+
+\emph{Amendment of 13 December 2026.} Before and during the run the harness enforced the strict count, as our own choice, and the number reported during the run was the strict one. After the run we decided that the official number is the one under WAA's count, because that is the count the benchmark's own code uses and the one the leaderboard entries we can read are consistent with. Both scores are recomputed by \texttt{bench/waa/scripts/summarize.py} from the same artifacts (the evaluator score and Trice's log of every task), so no task was run again, and the strict result is reported beside the official one and not instead of it.
+
+\paragraph{Time cap.} Ten minutes per task.
+
+\paragraph{What FAIL means.} Trice reports \texttt{FAIL} to WAA only when it says it did not do the task: its exit status is not zero (its own check found the task not done or unsure, the model gave up or failed, or the time cap ran out), or its final answer begins with \texttt{INFEASIBLE}. Everything else is reported as \texttt{DONE}, and the evaluator judges the state. At the pinned commit, WAA's \texttt{evaluate} returns 1 for an infeasible task if and only if the last action is \texttt{FAIL}, and 0 for a feasible task whose last action is \texttt{FAIL}; we confirmed this in the source. \texttt{FAIL} is therefore never a safe default: it costs every feasible task it is given to. For each task the summary also records \texttt{state\_score\_if\_done}, which is what the evaluator says about the final state if Trice's ``not done'' is ignored. It is a diagnostic and not part of the score.
+
+\paragraph{Scoring.} The score is WAA's evaluator output for each task, summed and divided by the tasks selected. It can be fractional where a task has several metrics combined by averaging. Our scorer reads each task's \texttt{result.txt}, fails closed (a missing or unparseable result is 0) and does not use WAA's \texttt{show\_result.py}, which scores an unparseable \texttt{result.txt} as 1.0. A task whose model call failed (an API error, rate limit or authentication failure) is a failure and is reported in its own line, so that it is not read as a mistake of the agent. The denominator is the selected list, not the tasks that reported.
+
+\paragraph{Cost.} We estimate cost from token counts at \$4 per million input tokens, \$20 per million output tokens and \$0.20 per million cache-read tokens. Uncached input is billed at the plain input price, so the estimate is approximate.
+
+\paragraph{Deviations from the stock image.} Four changes were made to the prepared image, and none concerns a task.
+(1)~Chrome for Testing 135.0.7049.114 replaces Chrome 159. Chrome 136 and later refuse \texttt{--remote-debugging-port} on the default profile; WAA's task configurations launch Chrome with that flag, and 26 of 154 tasks (17 Chrome, 9 Edge) rely on the port. We placed the older build at the path WAA's alias points to, added a junction so the profile path the getters read resolves, and disabled Google Update. Edge 122 is unchanged.
+(2)~VLC's first-run privacy dialog was accepted once in the image.
+(3)~LibreOffice's first start (profile creation, extension sync, an update window and a one-time prompt for a handler for web links) was completed once in the image and its update check was switched off. Otherwise each of the 43 LibreOffice tasks would be blocked by it. Dialogs that appear during a task are not closed by the harness.
+(4)~The VM setup scripts were patched where their downloads no longer work (a LibreOffice mirror, Caddy, the Visual C++ runtime for pywin32, hidden server windows). The patches are the same for any agent.
+Windows runs without Hyper-V enlightenments because the guest froze in first-run setup on this AMD machine.
+The prepared image stays on the machine that built it.
+
+\section{Development set disclosure}
+\label{sec:dev}
+
+The first 20 tasks we ran served as a \term{development set}. They are a fixed spread over the domains, and none is infeasible: two tasks each of file\_explorer, libreoffice\_calc, notepad, chrome, microsoft\_paint, libreoffice\_writer, settings and vs\_code, and one each of msedge, vlc, windows\_calc and clock. Their ids are in \texttt{bench/waa/dev\_set.txt}. All numbers in this section are development-set numbers and are not results.
+
+The first run of these 20 tasks passed 11, counting two LibreOffice Calc tasks that were run again after their first run met an unfinished LibreOffice first start in the image (environment failures, score 0). Eight of the failed tasks drove changes to Trice. The changes are general: none contains a task id, task text or an app-specific rule. They are commits on the main branch, and all are ancestors of the evaluated commit \texttt{c418db8}.
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\toprule
+Commit & Change & Came from (dev set) \\
+\midrule
+\texttt{4a297ed} & \texttt{write-document} writes exactly the text given, with no added final newline & notepad \texttt{a7d4b6c5} \\
+\texttt{1260b1a} & Verbs carry a done sentence that the check is held to (\adr{0036}); the system prompt asks to save in the file's own format, to read loosely named requests by intent and to take the plainest reading of a result form; \texttt{run-command} refuses PowerShell that would write a byte order mark into JSON, YAML or TOML & writer \texttt{0810415c}, vs\_code \texttt{276cc624}, vlc \texttt{215dfd39}, file\_explorer \texttt{016c9a9d} \\
+\texttt{4813be9} & The save rule in the system prompt is worded plainly & writer \texttt{0810415c} \\
+\texttt{d3710ec} & A \texttt{drag} verb: press, move along a path, release (\adr{0037}) & paint \texttt{15f8de6e} \\
+\texttt{40dfcc9} & \texttt{press-keys} knows sign names (backslash, minus, comma, \ldots), and when the window it looked at has closed, keys go to the app's front window & writer \texttt{0a0faba3} \\
+\bottomrule
+\end{tabularx}
+\caption{Changes to Trice that came from development-set failures.}
+\label{tab:fixes}
+\end{table}
+
+Other commits in the same period did not come from development-set failures; an example is \texttt{2d1f5c6}, a retry in the selection lookup that was found on continuous integration. Between \texttt{d3710ec} and the evaluated commit, Trice also gained, among other things, the choice of place (\adr{0039}) and the consent for a changed command or message (\adr{0038}); we did not assess their effect on any task.
+
+\paragraph{The re-run is a check, not a score.} After the fixes up to \texttt{d3710ec}, the eight failed tasks were run once more, each on a fresh overlay. Three passed (paint \texttt{15f8de6e}, notepad \texttt{a7d4b6c5}, vlc \texttt{215dfd39}) and five still failed (Section~\ref{sec:failures}). The fix \texttt{40dfcc9} came after this re-run and was not part of it. This shows that fixes work on the task that caused them, and it says nothing about unseen tasks.
+
+\paragraph{What is reported.} The score comes only from one fresh full run, reported on all 154 tasks and separately on the 134 tasks outside the development set. Notepad has two tasks in WAA and both are in the development set, so the 134 contain no Notepad task. One further task, settings \texttt{9504989a}, ran once in a pipeline smoke test (it passed) and drove no change; it is not in the development set.
+We do not claim that the 134 tasks are independent of the development process: the fixes are general, so they may help or hurt tasks we never ran, and we did not look at the 134 tasks before the run.
+
+\section{Results}
+\label{sec:results}
+
+All values in this section are filled in from \texttt{tasks.csv} of the full run (Section~\ref{sec:repro}); \tbd{} marks a number that is not yet available. The run finished on \resDate{}. ``Official'' is WAA's step count (one model turn is one step) and ``strict'' counts every verb call and every batched step (Section~\ref{sec:protocol}); the evaluator's score is the same in both.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Official (WAA's count)} & \multicolumn{2}{c}{Strict count} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Subset & Sum of scores & Success rate & Sum of scores & Success rate \\
+\midrule
+All 154 tasks & \resAllScore{} & \resAllRate{} & \resAllScoreStrict{} & \resAllRateStrict{} \\
+134 tasks outside the development set & \resUnseenScore{} & \resUnseenRate{} & \resUnseenScoreStrict{} & \resUnseenRateStrict{} \\
+20 development-set tasks (in the same run) & \resDevScore{} & \resDevRate{} & \resDevScoreStrict{} & \resDevRateStrict{} \\
+141 feasible tasks & \resFeasScore{} & \resFeasRate{} & \resFeasScoreStrict{} & \resFeasRateStrict{} \\
+13 infeasible tasks & \resInfScore{} & \resInfRate{} & \resInfScoreStrict{} & \resInfRateStrict{} \\
+\bottomrule
+\end{tabular}
+\caption{Success on WAA with at most 50 steps, one run, \texttt{claude-opus-5-5}, Trice at \texttt{c418db8}. The official columns count a step as WAA does; the strict columns count every verb call and batched step. Both use WAA's evaluator score. A task that did not run or crashed counts as 0.}
+\label{tab:headline}
+\end{table}
+
+\begin{table}[t]
+\centering
+\begin{tabular}{@{}lr@{}}
+\toprule
+Measure & Tasks \\
+\midrule
+Ran to an evaluator result & \resRun{} \\
+Never started or crashed (failure) & \resNotRun{} \\
+Model API error (failure) & \resApiErrors{} \\
+Over 50 steps, official count (model turns) & \resOverCap{} \\
+Over 50 steps, strict count & \resOverStrict{} \\
+\quad of which the evaluator accepted the final state & \resOverStrictSolved{} \\
+Stopped by the 10-minute cap & \resTimedOut{} \\
+Window activation refused & \resActFail{} \\
+\bottomrule
+\end{tabular}
+\caption{Counts of outcomes over the 154 tasks. API errors count as failures. The turns of the check are not counted in the official count.}
+\label{tab:outcomes}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Per task & Mean & Median & Total \\
+\midrule
+Steps, official (model turns) & \resTurnsMean{} & \resTurnsMedian{} & \resTurnsTotal{} \\
+Steps, strict & \resStrictStepsMean{} & \resStrictStepsMedian{} & \resStrictStepsTotal{} \\
+Verb calls & \resCallsMean{} & \resCallsMedian{} & \resCallsTotal{} \\
+Input tokens & \resTokInMean{} & \resTokInMedian{} & \resTokInTotal{} \\
+\quad of which cache reads & \resTokCachedMean{} & \resTokCachedMedian{} & \resTokCachedTotal{} \\
+Output tokens & \resTokOutMean{} & \resTokOutMedian{} & \resTokOutTotal{} \\
+Cost (USD, estimate) & \resCostMean{} & \resCostMedian{} & \resCostTotal{} \\
+Time (seconds) & \resSecMean{} & \resSecMedian{} & \resSecTotal{} \\
+\bottomrule
+\end{tabular}
+\caption{Steps, tokens, cost and time. Cost uses the prices in Section~\ref{sec:protocol}. Time includes the boot of the VM.}
+\label{tab:cost}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\input{results-table}
+\caption{Results per application (WAA domain). Score and rate are official; ``Rate (strict)'' is the rate under the strict count. ``Dev'' is the number of the domain's tasks in the development set. LibreOffice Calc and Writer are separate domains here.}
+\label{tab:perapp}
+\end{table}
+
+For orientation, the development set gave these measured numbers during development, with fixes made between runs (they are not results): 21 model runs for about \$4.1 to \$4.6, about \$0.19 to \$0.22 and about 117 seconds per task including the boot, and a re-run of 8 tasks for about \$2.0 to \$2.3 (3.1M input tokens, 2.9M of them cache reads, 23k output tokens). Before the run we estimated about \$30 to \$34 and about 5 hours on one VM for 154 tasks.
+
+\section{Comparison with the leaderboard}
+\label{sec:compare}
+
+Table~\ref{tab:board} lists the entries of the ``WindowsAgentArena (50 steps)'' board on paperswithcode.co as we retrieved it in December 2026 (12 entries), with the paper each entry cites, and adds Trice. The ``kind'' column is our reading of the cited paper's abstract or of the entry's name; we did not re-run or audit any entry.
+
+\begin{table}[t]
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}rlrXl@{}}
+\toprule
+Rank & System (as listed) & Rate (\%) & Kind (our reading) & Paper \\
+\midrule
+1 & UI-Mate-27B & 66.2 & trained model, open weight & \cite{ding2026uimate} \\
+2 & OS-Helix-27B-RL & 63.87 & trained model & \cite{yang2026helix} \\
+3 & OS-Symphony w/ GPT-5 & 63.45 & multi-agent harness around GPT-5 & \cite{yang2026symphony} \\
+4 & Agent S3 w/ bBoN (N=3) w/ GPT-5 (50-step) & 54.1 & harness around GPT-5, best of $N=3$ rollouts & \cite{gonzalez2025agents3} \\
+5 & UI-TARS-2 & 50.6 & trained model (multi-turn RL) & \cite{wang2025uitars2} \\
+6 & CoAct-1 & 43.5 & multi-agent system with coding actions & \cite{song2025coact1} \\
+7 & UI-TARS-1.5 (early access) & 42.1 & trained model & \cite{qin2025uitars} \\
+8 & RoTS-32B & 39.1 & trained model (by name and title) & \cite{bu2026rots} \\
+9 & HybridCUA-9B & 36.0 & trained model (GUI and CLI) & \cite{chen2026hybridcua} \\
+10 & ToolCUA-8B & 33.8 & trained model (GUI and tools) & \cite{hu2026toolcua} \\
+11 & JEDI-7B w/ GPT-4o & 32.8 & trained grounding model with GPT-4o & \cite{xie2025jedi} \\
+12 & ScaleCUA-32B (50 steps) & 24.2 & trained model, open source & \cite{liu2025scalecua} \\
+\midrule
+\resRank{} & \textbf{Trice w/ claude-opus-5-5} (this paper) & \resAllRate{} & harness around one closed model, single run & this paper \\
+\bottomrule
+\end{tabularx}
+\caption{The leaderboard and Trice. The Trice row is the official rate (WAA's step count) on all 154 tasks, from one run; the strict rate and the rate on the 134 tasks outside the development set are in Table~\ref{tab:headline}. Rank is the position the rate would take on the board.}
+\label{tab:board}
+\end{table}
+
+The protocols differ in ways that matter, and we state the ones we know.
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Single run against best-of-$N$ and averages.} Agent S3 is listed with best-of-3 selection over rollouts~\cite{gonzalez2025agents3}: its 54.1 is the best-of-3 result, and its single run is 49.0. Other entries are averages over several runs (RoTS over 4 runs, ToolCUA average@3). Trice's result is one run per task with no selection, so against these entries it is the less favourable kind of number.
+  \item \textbf{Trained models against a harness.} Eight of the twelve entries are, by name or abstract, models trained for computer use. Trice trains nothing. It is a harness, with tools, a check and a sandbox, around a general frontier model it does not control. A result for Trice is a result for that pairing and will change with the model.
+  \item \textbf{Open and closed models.} Several entries use open weights; Trice's model is closed and reached through an API.
+  \item \textbf{Step counts.} The board's split is named 50 steps. The headline Trice rate uses WAA's own count, one model turn per step (Section~\ref{sec:protocol}), which is the basis on which we compare. We could not verify how every entry counts, but none of the papers we could read counts more strictly than one model call per step. The strict rate, which counts every verb call and batched step, is lower or equal and is given beside it; it should not be set against the board.
+  \item \textbf{Reset of state and image.} Trice's result uses a fresh VM per task, on a modified image (Section~\ref{sec:protocol}). We do not know the reset policy of other entries.
+  \item \textbf{Development set.} Twenty tasks informed Trice. Other entries may have used WAA tasks, or similar ones, in training or tuning, and we cannot tell.
+\end{itemize}
+We therefore read the table as a placement of one result on a list of results obtained under protocols that are similar by name and different in details. We do not rank systems that are differently built, and the rank in the last row is the board's order and not a measurement of which approach is better.
+
+\section{Failure analysis}
+\label{sec:failures}
+
+The scorer assigns each failed task one cause from this list: wrong final state, Trice reported not done, step limit exceeded (official count), timed out, infeasible task not recognised, window activation refused, API error, environment failure, not run. We group them in three sources: Trice, Trice together with the evaluator, and the environment.
+
+\subsection{Trice}
+\textit{Full run:} \tbd. Counts per cause and a table of examples will be added.
+
+\paragraph{Examples from the development set (not full-run results).}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Different reading of the request.} vs\_code \texttt{276cc624} (``set the line length to 100''): Trice set \texttt{editor.rulers} to \texttt{[100]}; the evaluator wants \texttt{editor.wordWrapColumn} set to 100. After \texttt{1260b1a} Trice no longer wrote the file with a byte order mark and used the Settings interface instead, which was the intended effect of the guard, but the reading of the request stayed.
+  \item \textbf{Selection range.} libreoffice\_writer \texttt{0810415c}: the expected file double-spaces paragraphs 0, 1 and 2, where paragraph 1 is the empty spacer between two text paragraphs. Trice formatted each text paragraph on its own and left the spacer single. The file was saved correctly, so this is neither the save step nor the evaluator.
+  \item \textbf{Step cap and window activation.} libreoffice\_writer \texttt{0a0faba3}: 61 atomic steps (over the strict cap), stopped after 40 turns, together with ``Soffice could not be brought to the front'' and an unknown key name (the latter fixed in \texttt{40dfcc9}).
+  \item \textbf{A bug, fixed.} notepad \texttt{a7d4b6c5}: a trailing newline made an exact comparison fail (\texttt{4a297ed}).
+  \item \textbf{Wrong ``infeasible''.} vlc \texttt{215dfd39}: Trice answered that the task was infeasible, but the setting exists. It passed in the re-run after the fixes and found the setting under Advanced Preferences.
+  \item \textbf{No way to draw.} microsoft\_paint \texttt{15f8de6e} (``draw a red circle''): Trice could not put a shape on the canvas, drew with a script instead of in Paint, and said it was not done. The \texttt{drag} verb (\texttt{d3710ec}) fixed it.
+\end{itemize}
+
+\subsection{Trice and the evaluator}
+\textit{Full run:} \tbd.
+
+\paragraph{Examples from the development set.}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item vs\_code \texttt{276cc624} in its first run: Trice wrote \texttt{settings.json} with a byte order mark and the evaluator could not parse the file. The guard (\adr{0036}) now refuses this; the cause is both Trice's command and the evaluator's parser.
+  \item file\_explorer \texttt{016c9a9d}: Trice wrote full paths into \texttt{png\_files.txt}; the evaluator compares bare file names. The instruction does not say which. The re-run failed the same way.
+  \item clock \texttt{02F10F89}: a 30-minute timer named ``Wrap up'' was running, and Trice checked it. WAA's evaluator scored 0 in both runs. We cannot tell from outside whether the timer's state is what the evaluator reads.
+\end{itemize}
+
+\subsection{Environment}
+\textit{Full run:} \tbd.
+
+\paragraph{Examples from the development set.}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item libreoffice\_calc \texttt{01b269ae} and \texttt{035f41ba}: first run before the LibreOffice warm-up was in the image; they met its update window (score 0) and passed on re-run.
+  \item chrome \texttt{06fe7178}: first run on Chrome 159, whose debug port never opened (the forward returned 502). It was not part of the eight-task re-run. The image now carries Chrome for Testing 135, and the harness notes record that the task passed on it.
+\end{itemize}
+
+\section{Limitations}
+\label{sec:limits}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+  \item \textbf{One run, no variance.} Each task ran once. We report no confidence interval, and with 154 tasks a difference of a few points is within what a second run could change. Agents with sampling vary from run to run.
+  \item \textbf{One model.} Trice is measured here with one model. Other models may rank the components differently.
+  \item \textbf{No ablation.} We did not run the same model with a screenshot-only or a plain tool loop, nor without the check, the drag verb, the BOM guard or the done sentences. We cannot say which part of Trice contributes to the result, or whether it contributes.
+  \item \textbf{Development-set overlap.} The 20 tasks shaped Trice before the run. They are part of the 154, and the 134 are reported separately, but the fixes are general and the 134 may benefit from them.
+  \item \textbf{Evaluator quirks.} WAA's evaluators are strict in places (an exact comparison of file names, settings keys, a trailing newline) and, in at least one development-set task, seem not to recognise a correct state. We did not change them. A task the evaluator misjudges counts against Trice.
+  \item \textbf{The step accounting.} The official count is WAA's, one model turn per step, and a system that packs many actions into one turn gets more actions per step; the strict count removes that advantage but is not the board's. The harness enforced the strict count during the run and the official score was computed afterwards from the same artifacts; this was decided after the run (the amendment in Section~\ref{sec:protocol}) and is disclosed, not hidden. We have no verified description of how each board entry counts, and the entries we could not read may count differently.
+  \item \textbf{A single run against best-of-$N$ and averages.} Several board entries are best-of-$N$ or averages over runs; Trice's number is one run (Section~\ref{sec:compare}).
+  \item \textbf{A modified image.} The golden image carries four changes (Section~\ref{sec:protocol}), notably an older Chrome. They are the same for any agent but differ from a stock image.
+  \item \textbf{Consent is auto-approved.} The harness answers yes to every consent, because nobody is there. The benchmark therefore measures whether Trice can finish tasks; it does not measure whether it asks at the right moments, how often it asks, or what a user would answer. The properties that distinguish Trice from other agents (consent at the effect, one yes per job, undo) are not tested by WAA.
+  \item \textbf{Learning is not evaluated.} Data is emptied before each task.
+  \item \textbf{The independent check can be wrong.} It sees only what accessibility shows, and its verdict can turn a correct final state into FAIL, which WAA scores as 0 on a feasible task. The per-task field \texttt{state\_score\_if\_done} lets a reader count how often this happened.
+  \item \textbf{Cost.} The cost is an estimate from token counts, and the price list is the one at the time of the run. It excludes the machine and the time to build the image, which took about 3 hours.
+  \item \textbf{One machine.} All tasks ran on one PC with one VM at a time, with Hyper-V enlightenments off. Timing results are not portable.
+  \item \textbf{The WAA suite is small and partly saturated by environment quirks.} Per-app rates over 2 to 24 tasks carry large uncertainty (Table~\ref{tab:perapp}).
+\end{itemize}
+
+\section{Reproducibility}
+\label{sec:repro}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Repository.} \url{https://github.com/AlxcBTW/trice} (Apache-2.0)~\cite{tricerepo}. The evaluated Trice commit is \texttt{c418db8} on the main branch. The WAA harness lives on the branch \texttt{waa}; its commit for this run is \resHarnessCommit{}.
+  \item \textbf{Results.} The folder \texttt{\resDir{}} holds, for every task, Trice's episode log, its output, WAA's \texttt{result.txt} and a \texttt{summary.json}; \texttt{summary/} holds \texttt{results.json}, \texttt{results.md} and \texttt{tasks.csv}, with one row per task. Screenshots are not committed. Logs were scanned for secrets before upload.
+  \item \textbf{Harness.} \texttt{bench/waa/README.md} states the protocol. \texttt{bench/waa/agent/run\_trice.py} replaces WAA's runner and uses WAA's own environment, task configurations and evaluators; \texttt{bench/waa/scripts/summarize.py} computes the scores; \texttt{bench/waa/local/full-run.sh} runs the 154 tasks in one command after a preflight that checks that continuous integration of the commit is green and that the golden image is untouched.
+  \item \textbf{Development set.} \texttt{bench/waa/dev\_set.txt} lists the 20 task ids. The re-run is in \texttt{bench/waa/results/dev-rerun-d3710ec/}.
+  \item \textbf{The Windows image.} The image is built from a Windows~11 Enterprise evaluation image and cannot be shared under its evaluation licence. Its build steps are public: the setup patches (\texttt{bench/waa/patches/patch\_setup.py}), the local image and the KVM loader (\texttt{bench/waa/local/}), and the changes listed in Section~\ref{sec:protocol}. A reader has to build it again.
+  \item \textbf{Model.} \texttt{claude-opus-5-5} is a hosted model. Its behaviour can change under the same name, so an exact repeat is not guaranteed.
+  \item \textbf{Table of results.} \texttt{docs/paper/make-results.mjs} turns \texttt{tasks.csv} into Table~\ref{tab:perapp} and prints the macro block at the top of this file.
+\end{itemize}
+
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Benchmarks.} OSWorld~\cite{xie2024osworld} offers open-ended computer tasks in real environments. WindowsAgentArena~\cite{bonatti2024waa} adapts that framework to Windows with 150+ tasks and the Navi agent, and compares agents with an unassisted human at 74.5\%.
+
+\paragraph{Computer-use agents and trained models.} UI-TARS~\cite{qin2025uitars} and UI-TARS-2~\cite{wang2025uitars2} train native GUI agent models, the latter with multi-turn reinforcement learning. ScaleCUA~\cite{liu2025scalecua}, JEDI~\cite{xie2025jedi} and UI-Mate~\cite{ding2026uimate} concern data, grounding and demonstrations. RoTS~\cite{bu2026rots} studies recovery from policy-induced errors. Trice trains nothing and is complementary: it supplies the interface, the sandbox and the check around a model.
+
+\paragraph{Harnesses around general models.} OS-Symphony~\cite{yang2026symphony} and Agent S3~\cite{gonzalez2025agents3} are harnesses with orchestration, reflection or multi-rollout selection. Agent S3's selection of a behaviour among several rollouts is a different mechanism from Trice's check, which judges one run by looking at the apps and not by choosing among several runs; the board also marks it as a best-of-$N$ entry.
+
+\paragraph{GUI and CLI hybrids.} CoAct-1~\cite{song2025coact1} delegates to a programmer agent that writes and runs scripts; OS-Helix~\cite{yang2026helix}, HybridCUA~\cite{chen2026hybridcua} and ToolCUA~\cite{hu2026toolcua} train models to choose between GUI and code or tool actions. Trice has a shell verb and a drag verb in one tool set and leaves the choice to the model. Its shell commands always ask the user first (\adr{0020}).
+
+\paragraph{Accessibility-tree agents.} UFO~\cite{zhang2024ufo} and UFO2~\cite{zhang2025ufo2} operate Windows applications with UI Automation, in UFO2 combined with vision and native APIs and with batched, speculative multi-action planning. Hybrid Computer Use (HCU)~\cite{wang2026hcu} combines code and command-line tools, accessibility and GUI channels; its accessibility tools return compact observations, execute actions in batches, report their effects as accessibility diffs and guard against stale-state actions. Trice's look, effect report, batch and re-find before acting (Section~\ref{sec:design}) resemble these; the repository's own decision record cites HCU and UFO2 as the source of the idea (\adr{0032}). We do not claim these mechanisms as new. What we add is their combination with a verb sandbox, consent at the effect and a check that does not read the model's claim, and a documented evaluation of the result.
+
+\section{Conclusion}
+We described a desktop agent built around accessibility, sandboxed verbs, consent at the effect and an independent check, and fixed a protocol and a disclosure for measuring it on all of WAA. The result and its failure analysis will follow from the run. The comparison is limited by one run, one model, no ablation and differences in how systems count steps, which is why we report two counts; these limits, and not the headline number, are what a reader should weigh first.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
