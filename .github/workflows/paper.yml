@@ -1,0 +1,41 @@
+name: paper
+
+on:
+  pull_request:
+    paths:
+      - "docs/paper/**"
+      - ".github/workflows/paper.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/paper/**"
+      - ".github/workflows/paper.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build main.tex
+        uses: xu-cheng/latex-action@v4
+        with:
+          root_file: main.tex
+          working_directory: docs/paper
+          args: -pdf -file-line-error -halt-on-error -interaction=nonstopmode
+      - name: Fail on undefined references or citations
+        working-directory: docs/paper
+        run: |
+          grep -E "Output written on" main.log
+          if grep -nE "undefined|Rerun to get|Empty .*thebibliography|I found no" main.log main.blg; then
+            echo "::error::undefined references or citations (or a bibliography problem)"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: paper
+          path: |
+            docs/paper/main.pdf
+            docs/paper/main.log
