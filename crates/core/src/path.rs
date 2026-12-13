@@ -705,7 +705,8 @@ fn seen<'a>(episode: &'a Episode, rules: &Rules) -> Option<Seen<'a>> {
         && !episode.by_convention
         && episode.trail.clean()
         && episode.verified()
-        && episode.trail.path.is_none())
+        && episode.trail.path.is_none()
+        && !episode.actions.iter().any(|a| a.edited))
     {
         return None;
     }
@@ -987,6 +988,7 @@ mod tests {
             input: input.into(),
             report: "ok".into(),
             done: true,
+            edited: false,
         }
     }
 

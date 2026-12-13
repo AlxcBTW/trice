@@ -257,6 +257,7 @@ mod tests {
                     input: (*input).into(),
                     report: "ok".into(),
                     done: true,
+                    edited: false,
                 })
                 .collect(),
             by_convention: false,

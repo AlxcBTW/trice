@@ -10,7 +10,7 @@
 //! model's (ADR 0013).
 
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
@@ -389,6 +389,64 @@ pub struct Consent {
     /// page (ADR 0030), and the question says where from. Autopilot does
     /// not answer such a question for an effect that reaches other people.
     pub outside: bool,
+    /// A value in `exact` that the user may change before saying yes
+    /// (ADR 0038). Only a command or the text of a message is offered.
+    pub editable: Option<Editable>,
+    /// Where the user's change goes back to the verb that asked. It takes
+    /// no part in comparing one preview with another.
+    pub edited: Edited,
+}
+
+/// What kind of value the user may change in a question for consent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Value {
+    /// The command line of `run-command`; all of `exact`.
+    Command,
+    /// The text of a message a server's tool sends, which `exact` shows
+    /// inside the call.
+    Message,
+}
+
+/// A value of a question for consent that the user may change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Editable {
+    /// Which kind it is.
+    pub value: Value,
+    /// The field of the verb's input that holds it.
+    pub field: String,
+    /// What it holds as the model wrote it.
+    pub text: String,
+}
+
+/// The user's change to an [`Editable`], handed from whoever asked to the
+/// verb that waits for the answer. Equal to every other, so a preview
+/// that carries one still equals the preview the user saw.
+#[derive(Debug, Clone, Default)]
+pub struct Edited(Arc<Mutex<Option<String>>>);
+
+impl PartialEq for Edited {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Edited {}
+
+impl Edited {
+    /// Records `text` as what the user wants run instead.
+    pub fn set(&self, text: String) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
+    }
+
+    /// What the user changed it to, without taking it.
+    pub fn peek(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// What the user changed it to, once.
+    pub fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
 }
 
 impl Consent {
@@ -396,6 +454,62 @@ impl Consent {
     pub fn asks(&self, autonomy: Autonomy) -> bool {
         autonomy.asks(self.class) || (self.outside && self.class >= ActionClass::Shared)
     }
+
+    /// The question as it reads once the user has changed its value to
+    /// `text`, which is what a changed step is shown as.
+    pub fn amended(&self, text: &str) -> Self {
+        let Some(editable) = &self.editable else {
+            return self.clone();
+        };
+        let exact = self.exact.as_ref().map(|exact| match editable.value {
+            Value::Command => text.trim().to_owned(),
+            Value::Message => exact.replace(&escaped(&editable.text), &escaped(text)),
+        });
+        Self {
+            exact,
+            editable: Some(Editable {
+                text: text.to_owned(),
+                ..editable.clone()
+            }),
+            ..self.clone()
+        }
+    }
+}
+
+/// The arguments that hold the text of a message, in the words servers use.
+const MESSAGE_FIELDS: [&str; 5] = ["text", "message", "body", "comment", "content"];
+
+/// The text of the message `arguments` carry, if they carry one.
+fn message_of(arguments: &serde_json::Value) -> Option<Editable> {
+    MESSAGE_FIELDS.iter().find_map(|field| {
+        let text = arguments.get(field)?.as_str()?;
+        (!text.trim().is_empty()).then(|| Editable {
+            value: Value::Message,
+            field: (*field).to_owned(),
+            text: text.to_owned(),
+        })
+    })
+}
+
+/// Whether `command` may be shown to the user and run in `shell`.
+fn command_ok(shell: &str, command: &str) -> Result<(), String> {
+    if command.is_empty() || command.chars().count() > COMMAND {
+        return Err(format!(
+            "Give one command of 1 to {COMMAND} characters, short enough for the user to read."
+        ));
+    }
+    if shell == "PowerShell"
+        && let Some(why) = bom::hazard(command)
+    {
+        return Err(why.into());
+    }
+    Ok(())
+}
+
+/// `text` as it is written inside a JSON string.
+fn escaped(text: &str) -> String {
+    let quoted = serde_json::to_string(text).unwrap_or_default();
+    quoted[1..quoted.len().saturating_sub(1)].to_owned()
 }
 
 /// What a command printed, and how it ended.
@@ -1313,7 +1427,7 @@ fn call_tool(
     arguments: serde_json::Value,
     ask: &Ask,
 ) -> Result<String, String> {
-    let arguments = match arguments {
+    let mut arguments = match arguments {
         serde_json::Value::Null => serde_json::json!({}),
         object @ serde_json::Value::Object(_) => object,
         _ => return Err(format!("The input for {tool} must be a JSON object.")),
@@ -1335,11 +1449,20 @@ fn call_tool(
             class: contract.class,
             exact: Some(format!("{tool} on {label} ({})\n{sent}", server.host())),
             outside: false,
+            editable: message_of(&arguments),
+            edited: Default::default(),
         };
         if !ask(&consent) {
             return Err(format!(
                 "The user chose not to call {tool} on {label}, so nothing was sent."
             ));
+        }
+        // The text the user changed is what is sent.
+        if let (Some(text), Some(editable)) = (consent.edited.take(), &consent.editable) {
+            if text.trim().is_empty() || text.chars().count() > WRITE {
+                return Err(format!("A message has 1 to {WRITE} characters."));
+            }
+            arguments[editable.field.as_str()] = serde_json::Value::String(text);
         }
     }
     let called = server.call(tool, &arguments)?;
@@ -1626,6 +1749,8 @@ impl Run {
             class: reach.class(),
             exact: None,
             outside: false,
+            editable: None,
+            edited: Default::default(),
         };
         if (self.ask)(&consent) {
             Ok(())
@@ -1831,6 +1956,8 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: Reach::Unknown.class(),
             exact: None,
             outside: false,
+            editable: None,
+            edited: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -1898,6 +2025,8 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: Reach::Unknown.class(),
             exact: None,
             outside: false,
+            editable: None,
+            edited: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -1958,16 +2087,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             .shell()
             .ok_or("Trice cannot run commands here.")?;
         let command = command.trim();
-        if command.is_empty() || command.chars().count() > COMMAND {
-            return Err(format!(
-                "Give one command of 1 to {COMMAND} characters, short enough for the user to read."
-            ));
-        }
-        if shell == "PowerShell"
-            && let Some(why) = bom::hazard(command)
-        {
-            return Err(why.into());
-        }
+        command_ok(shell, command)?;
         // Every command is shown and asked, under any autonomy: what it
         // does cannot be told from its words (ADR 0020).
         let consent = Consent {
@@ -1979,10 +2099,20 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: ActionClass::Irreversible,
             exact: Some(command.to_owned()),
             outside: false,
+            editable: Some(Editable {
+                value: Value::Command,
+                field: "command".into(),
+                text: command.to_owned(),
+            }),
+            edited: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err("The user chose not to run the command, so Trice ran nothing.".into());
         }
+        // What the user changed it to runs, held to the same rules.
+        let changed = consent.edited.take();
+        let command = changed.as_deref().map_or(command, str::trim);
+        command_ok(shell, command)?;
         let printed = self.desktop.run_command(command)?;
         let ended = match printed.code {
             Some(0) => format!("Ran it in {shell}."),
@@ -2098,6 +2228,8 @@ impl bindings::trice::verb::desktop::Host for Run {
             class: ActionClass::Irreversible,
             exact: None,
             outside: false,
+            editable: None,
+            edited: Default::default(),
         };
         if !(self.ask)(&consent) {
             return Err(format!(
@@ -3762,6 +3894,85 @@ mod tests {
     }
 
     #[test]
+    fn a_command_the_user_changed_is_what_runs_under_the_same_rules() {
+        let (verbs, _) = builtin();
+        let changing = |to: &'static str| -> Ask {
+            Arc::new(move |consent: &Consent| {
+                let editable = consent.editable.as_ref().expect("a command can be changed");
+                assert_eq!(editable.value, Value::Command);
+                assert_eq!(editable.field, "command");
+                assert_eq!(editable.text, "Remove-Item x");
+                consent.edited.set(to.into());
+                true
+            })
+        };
+        let ran = verbs.run_asking(
+            "run-command",
+            r#"{"command":"Remove-Item x"}"#,
+            changing("  Get-ChildItem -Name "),
+        );
+        assert_eq!(
+            ran.said.unwrap(),
+            "Ran it in PowerShell.\nIt printed:\nnotes.txt\nreport.pdf"
+        );
+        // A change is held to the rules of a command the model wrote.
+        let empty = verbs.run_asking(
+            "run-command",
+            r#"{"command":"Remove-Item x"}"#,
+            changing(" "),
+        );
+        assert!(
+            empty
+                .said
+                .unwrap_err()
+                .starts_with("Give one command of 1 to")
+        );
+    }
+
+    #[test]
+    fn a_changed_question_reads_as_the_user_changed_it() {
+        let command = Consent {
+            question: "Run this in PowerShell?".into(),
+            consequence: "It runs.".into(),
+            act: "Run command".into(),
+            class: ActionClass::Irreversible,
+            exact: Some("Remove-Item x".into()),
+            outside: false,
+            editable: Some(Editable {
+                value: Value::Command,
+                field: "command".into(),
+                text: "Remove-Item x".into(),
+            }),
+            edited: Default::default(),
+        };
+        let changed = command.amended(" Get-Date ");
+        assert_eq!(changed.exact.as_deref(), Some("Get-Date"));
+        let call = serde_json::json!({"text": "Hi \"Sam\"", "to": "sam"});
+        let sent = serde_json::to_string_pretty(&call).unwrap();
+        let message = Consent {
+            exact: Some(format!("post on Chat (example.com)\n{sent}")),
+            editable: message_of(&call),
+            ..command
+        };
+        let editable = message.editable.clone().unwrap();
+        assert_eq!(
+            (editable.value, editable.field.as_str()),
+            (Value::Message, "text")
+        );
+        let changed = message.amended("Later \"Sam\"");
+        assert!(
+            changed
+                .exact
+                .unwrap()
+                .contains(r#""text": "Later \"Sam\"""#)
+        );
+        // The change goes along unseen when previews are compared.
+        let seen = message.clone();
+        message.edited.set("x".into());
+        assert_eq!(seen, message);
+    }
+
+    #[test]
     fn a_command_runs_only_as_shown_and_says_what_it_printed() {
         let (verbs, desktop) = builtin();
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -3872,6 +4083,8 @@ mod tests {
                 class: ActionClass::Shared,
                 exact: None,
                 outside: false,
+                editable: None,
+                edited: Default::default(),
             }
         );
         assert_eq!(
@@ -3969,6 +4182,8 @@ mod tests {
                 class: ActionClass::Irreversible,
                 exact: None,
                 outside: false,
+                editable: None,
+                edited: Default::default(),
             }
         );
         for autonomy in trice_core::Autonomy::ALL.map(|(_, autonomy)| autonomy) {
@@ -4066,6 +4281,8 @@ mod tests {
                 class: ActionClass::Irreversible,
                 exact: None,
                 outside: false,
+                editable: None,
+                edited: Default::default(),
             }
         );
         for autonomy in trice_core::Autonomy::ALL.map(|(_, autonomy)| autonomy) {
@@ -4345,6 +4562,8 @@ mod tests {
                 class: ActionClass::Irreversible,
                 exact: None,
                 outside: false,
+                editable: None,
+                edited: Default::default(),
             }
         );
         assert_eq!(
@@ -4675,6 +4894,7 @@ mod tests {
                 input,
                 report: "ok".into(),
                 done: true,
+                edited: false,
             })
             .to_vec(),
             by_convention: false,
