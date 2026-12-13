@@ -7,7 +7,7 @@
 # the golden raw disk, mounted read-only), a freshly booted VM, deleted after the task. The golden
 # disk is never written. Only small files beside data.img are copied, so the disk cost per task is
 # the overlay's writes (a few GB at most) and it is freed right after.
-# Needs: image winarena-slim, trice.zip at $TRICE_ZIP, results go to $OUT/<name>.
+# Needs: image winarena-slim, trice.zip at $TRICE_ZIP built from TRICE_COMMIT (recorded as trice_commit in every summary.json), results go to $OUT/<name>.
 # The API key is read from the user's Windows environment into a variable and handed to
 # `docker exec` by name; it is never printed, written or put on a command line.
 set -uo pipefail
@@ -55,7 +55,7 @@ run_one() {  # domain id index
   docker cp "$HERE/agent/run_trice.py" "$ct":/client/run_trice.py
   docker cp "$TRICE_ZIP" "$ct":/client/trice.zip
   docker exec "$ct" sh -c "echo '{\"$dom\": [\"$id\"]}' > /client/tasks.json; rm -rf /client/results; mkdir -p /client/results"
-  docker exec -e ANTHROPIC_API_KEY -w /client "$ct" python run_trice.py --tasks tasks.json --result_dir results \
+  docker exec -e ANTHROPIC_API_KEY -e TRICE_COMMIT="${TRICE_COMMIT:-unknown}" -w /client "$ct" python run_trice.py --tasks tasks.json --result_dir results \
     --trice_zip trice.zip --model "$MODEL" --cap_seconds $((MAXMIN * 60)) > "$OUT/client-$n.log" 2>&1
   docker cp "$ct":/client/results/. "$OUT/results/" >/dev/null 2>&1
   docker logs "$ct" > "$OUT/container-$n.log" 2>&1

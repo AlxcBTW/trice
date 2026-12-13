@@ -87,6 +87,7 @@ def run_task(env, agent, base_dir, domain, example_id, out_dir):
     instruction = example["instruction"]
     infeasible = example["evaluator"]["func"] == "infeasible"
     summary = {
+        "trice_commit": os.environ.get("TRICE_COMMIT", "unknown"),
         "domain": domain,
         "id": example_id,
         "instruction": instruction,
