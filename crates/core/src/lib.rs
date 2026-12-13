@@ -20,6 +20,7 @@ mod trail;
 mod wait;
 mod watch;
 mod words;
+mod workplace;
 
 pub use action::{Action, ActionClass, Autonomy, Gate, Origin, gate};
 pub use convention::{ActionConvention, Convention, Conventions};
@@ -45,3 +46,4 @@ pub use watch::{
     Act, Anchor, Demonstration, Event as Watched, Mismatch, Missing, Planned, Refused, Slot, Step,
     locate, rows,
 };
+pub use workplace::{Place, needs_screen, says_needs_screen};

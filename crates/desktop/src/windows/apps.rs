@@ -29,11 +29,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, SetCursorPos, WS_EX_TOOLWINDOW,
 };
 
-use trice_core::{Control, Found, Kind, State};
+use trice_core::{Control, Found, Kind, State, needs_screen};
 
 use super::{Target, automation, process_path, window_title};
 use crate::app_name_from_path;
-use crate::window::{Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken};
+use crate::window::{
+    Input, Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken,
+};
 
 /// How long reading or operating an app may wait for it, in ms: a large
 /// window of a busy app can take seconds to describe itself.
@@ -347,6 +349,7 @@ pub(crate) fn operate(
     path: &[u32],
     expected: &Control,
     operation: Operation<'_>,
+    input: Input,
 ) -> Result<Operated, String> {
     let handle = window.0 as HWND;
     // SAFETY: IsWindow accepts any value.
@@ -397,8 +400,8 @@ pub(crate) fn operate(
                 }
             };
             let typed = match operation {
-                Operation::Click => click(&element, handle).map(|()| Typed::Set)?,
-                Operation::Type(text) => type_into(&element, text)?,
+                Operation::Click => click(&element, handle, input).map(|()| Typed::Set)?,
+                Operation::Type(text) => type_into(&element, text, input)?,
             };
             Ok(Operated {
                 typed,
@@ -411,7 +414,7 @@ pub(crate) fn operate(
 /// Clicks `element` the way it offers: invoked, toggled, chosen or opened;
 /// failing those, its default action, and failing that, a click of the
 /// mouse at its place, with its window in front.
-unsafe fn click(element: &IUIAutomationElement, window: HWND) -> Result<(), String> {
+unsafe fn click(element: &IUIAutomationElement, window: HWND, input: Input) -> Result<(), String> {
     let failed = |e: windows::core::Error| format!("The app refused the click: {e}");
     // SAFETY: calls on a COM object made on this thread.
     unsafe {
@@ -455,6 +458,11 @@ unsafe fn click(element: &IUIAutomationElement, window: HWND) -> Result<(), Stri
         {
             return Ok(());
         }
+        if input == Input::Withheld {
+            return Err(needs_screen(
+                "the control has no action of its own, so it can only be clicked with the mouse.",
+            ));
+        }
         let mut point = POINT::default();
         if !element
             .GetClickablePoint(&mut point)
@@ -475,7 +483,11 @@ unsafe fn click(element: &IUIAutomationElement, window: HWND) -> Result<(), Stri
 
 /// Puts `text` into `element`: as its value where it takes one, or by
 /// giving it the keyboard for the caller to type.
-unsafe fn type_into(element: &IUIAutomationElement, text: &str) -> Result<Typed, String> {
+unsafe fn type_into(
+    element: &IUIAutomationElement,
+    text: &str,
+    input: Input,
+) -> Result<Typed, String> {
     // SAFETY: calls on a COM object made on this thread.
     unsafe {
         if element
@@ -501,6 +513,11 @@ unsafe fn type_into(element: &IUIAutomationElement, text: &str) -> Result<Typed,
                     return Ok(Typed::Set);
                 }
             }
+        }
+        if input == Input::Withheld {
+            return Err(needs_screen(
+                "the field takes keys only, so the text can only be typed key by key.",
+            ));
         }
         element
             .SetFocus()
@@ -565,7 +582,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{Focus, Typed, Window};
+    use crate::{Focus, Input, Typed, Window};
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
@@ -683,7 +700,9 @@ mod tests {
         assert!(look.control(field).unwrap().state.editable);
 
         assert_eq!(
-            read.type_into(field, "hello there").unwrap().typed,
+            read.type_into(field, "hello there", Input::Allowed)
+                .unwrap()
+                .typed,
             Typed::Set
         );
         let after = read.again().unwrap();
@@ -695,12 +714,25 @@ mod tests {
         // The checkbox is renamed: the earlier look no longer holds there.
         // SAFETY: the checkbox lives until the window is closed below.
         unsafe { SetWindowTextW(keep, wide("Pin").as_ptr()) };
-        let changed = read.type_into(number(Kind::CheckBox, Some("Keep")), "x");
+        let changed = read.type_into(number(Kind::CheckBox, Some("Keep")), "x", Input::Allowed);
         assert!(
             changed.as_ref().is_err_and(|e| e.contains("is now “Pin”")),
             "{changed:?}"
         );
-        assert!(read.type_into(99, "x").is_err());
+        assert!(read.type_into(99, "x", Input::Allowed).is_err());
+
+        // Working in the background, a control that takes no value is not
+        // given the keyboard: the step fails, saying it needs the screen,
+        // before any input. A field that takes a whole value needs none.
+        let refused = read.type_into(number(Kind::Button, Some("Send")), "x", Input::Withheld);
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|e| trice_core::says_needs_screen(e)),
+            "{refused:?}"
+        );
+        let typed = read.type_into(field, "quiet", Input::Withheld);
+        assert_eq!(typed.unwrap().typed, Typed::Set);
 
         // The window has a picture too, taken off the screen and never
         // showing anything of the user's.

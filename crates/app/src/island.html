@@ -279,6 +279,7 @@
         <span id="speak" hidden>Hold <span class="keys" id="hotkey"></span> to speak</span>
         <span id="more" hidden></span>
         <span><kbd>Esc</kbd> to <span id="escape">close</span></span>
+        <button class="quiet small" id="place" type="button" aria-label="Works in view. Switch to the background." title="Where Trice works. In view, it may take the mouse and keyboard. In the background, it asks you first.">In view</button>
       </span>
       <button class="quiet" id="undo" title="Undoes the whole job" aria-describedby="done" hidden>Undo <kbd id="undo-key">Ctrl+Z</kbd></button>
       <button id="insert" hidden>Insert <kbd>↵</kbd></button>
@@ -408,6 +409,17 @@ const island = {
     this.routineShown = state.kind === "consent" && !!state.routine;
     this.showView(state);
     this.renderNeeds();
+  },
+
+  /** Where Trice works, as the footer says it and lets the user switch it. */
+  place(name) {
+    const background = name === "background";
+    const chip = $("place");
+    const changed = chip.dataset.place !== name;
+    chip.setAttribute("aria-label", background ? "Works in the background. Switch to view." : "Works in view. Switch to the background.");
+    chip.textContent = background ? "In the background" : "In view";
+    chip.dataset.place = name;
+    if (changed && this.view !== "hidden") this.say(background ? "Trice works in the background." : "Trice works in view.");
   },
 
   /** Sets how many questions wait for the user, and says so when it grows. */
@@ -1182,6 +1194,9 @@ function consent(given) {
   $("ask").focus();
   send({ type: "consent", id: Number(choices.dataset.id), given, edits });
 }
+$("place").addEventListener("click", () => {
+  send({ type: "place", place: $("place").dataset.place === "background" ? "view" : "background" });
+});
 $("decline").addEventListener("click", () => consent(false));
 $("consent").addEventListener("click", () => consent(true));
 $("answer").addEventListener("scroll", () => island.guard());

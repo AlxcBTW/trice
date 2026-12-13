@@ -22,10 +22,10 @@ use trice_core::Look;
 use trice_core::part::is_marker;
 use trice_core::{
     Action, Autonomy, Check, Conventions, Episode, Gate, LearnedPath, LearnedPaths, Log, Origin,
-    Outcome, Pace, Reaction, Status, Tokens, Trail, Verdict, gate,
+    Outcome, Pace, Place, Reaction, Status, Tokens, Trail, Verdict, gate,
 };
-use trice_desktop::{Focus, Selected, Shot, Typed, Window};
-use trice_verbs::{Ask, Consent, Contract, Step, Undo, Verbs};
+use trice_desktop::{Focus, Input, Selected, Shot, Typed, Window};
+use trice_verbs::{Ask, Consent, Contract, Lasts, Screen, Step, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Line, Provider, Question, Run, Unset};
@@ -171,8 +171,13 @@ pub fn run(paths: &Paths) -> Result {
     ));
     let forward = proxy.clone();
     let hands: Hands = Box::new(move |chore| forward.send_event(Event::Chore(chore)).is_ok());
+    let screen = Arc::new(Screen::new(
+        settings::place(paths).unwrap_or_default(),
+        Lasts::Job,
+    ));
     let desktop = Desktop::new(Some(Arc::clone(&reminders)), Some(hands))
-        .with_routines(Arc::clone(&routines));
+        .with_routines(Arc::clone(&routines))
+        .with_screen(Arc::clone(&screen));
     let verbs = match Verbs::builtin_cached(Arc::new(desktop), &paths.root.join("compiled")) {
         Ok(verbs) => {
             let keys: Arc<dyn servers::Keychain> = Arc::new(servers::System);
@@ -208,6 +213,7 @@ pub fn run(paths: &Paths) -> Result {
         provider,
         verbs,
         routines,
+        screen,
         routine_verbs,
         queue: Queue::default(),
         routine: None,
@@ -598,6 +604,8 @@ struct Gesture {
     /// is among them.
     due: Vec<Reminder>,
     routines: Arc<Routines>,
+    /// Where Trice works for the panel's jobs, and whether the screen is lent.
+    screen: Arc<Screen>,
     /// What a routine may do: the verbs, without those that make routines.
     routine_verbs: Option<Arc<Verbs>>,
     /// Routines that came due and wait for the Island, and the one that runs.
@@ -880,6 +888,7 @@ impl Gesture {
             Message::Insert => self.insert(),
             Message::Dismiss => self.close_panel(),
             Message::Undo => self.undo(),
+            Message::Place { place } => self.switch_place(&place),
             Message::SaveKey { key } => self.save_key(&key),
             Message::Faded
                 if self.panel.is_none() && self.press.is_none() && !self.island.idle() =>
@@ -1587,6 +1596,7 @@ impl Gesture {
             released: panel.opened,
         };
         let autonomy = self.autonomy();
+        self.begin_job();
         let plan = Plan::new(autonomy);
         let forward = self.proxy.clone();
         let ask: Ask = Arc::new(move |consent: &Consent| {
@@ -2099,6 +2109,37 @@ impl Gesture {
         })
     }
 
+    /// Where Trice works, as the user set it now; in view where the setting
+    /// is not one Trice knows.
+    fn place(&self) -> Place {
+        settings::place(&self.paths).unwrap_or_else(|why| {
+            eprintln!("trice: {why}; Trice works in view");
+            Place::default()
+        })
+    }
+
+    /// The user switched where Trice works, on the Island: it is kept for
+    /// the jobs to come and holds for the one under way, and what was lent
+    /// for it is taken back.
+    fn switch_place(&mut self, name: &str) {
+        let Some(place) = Place::named(name) else {
+            return;
+        };
+        if let Err(why) = settings::set(&self.paths, "TRICE_PLACE", place.name()) {
+            eprintln!("trice: the place could not be saved: {why}");
+        }
+        self.screen.begin(place);
+        self.island.set_place(place);
+    }
+
+    /// A job of the panel begins: it works where the setting says, and what
+    /// the user lent for an earlier job is taken back (ADR 0039).
+    fn begin_job(&mut self) {
+        let place = self.place();
+        self.screen.begin(place);
+        self.island.set_place(place);
+    }
+
     /// Does what a verb needs of the event loop.
     fn chore(&mut self, chore: Chore) {
         match chore {
@@ -2441,6 +2482,9 @@ pub(crate) struct Desktop {
     remarked: Mutex<Vec<&'static str>>,
     /// How many times a look made another window the latest look.
     looks: std::sync::atomic::AtomicU64,
+    /// Where Trice works, and whether the user lent it the screen; none
+    /// where it always works in view.
+    screen: Option<Arc<Screen>>,
 }
 
 /// A window and the picture Trice took of it.
@@ -2570,6 +2614,22 @@ impl Desktop {
             acted: Mutex::new(None),
             remarked: Mutex::new(Vec::new()),
             looks: std::sync::atomic::AtomicU64::new(0),
+            screen: None,
+        }
+    }
+
+    /// The same desktop, working where `screen` says (ADR 0039).
+    pub(crate) fn with_screen(mut self, screen: Arc<Screen>) -> Self {
+        self.screen = Some(screen);
+        self
+    }
+
+    /// Whether Trice may fall back on the mouse and the keyboard to operate
+    /// a control. The verbs ask the user before they let it (ADR 0039).
+    fn input(&self) -> Input {
+        match self.screen.as_deref().is_none_or(Screen::allows_input) {
+            true => Input::Allowed,
+            false => Input::Withheld,
         }
     }
 
@@ -2750,6 +2810,10 @@ fn to_folder(folder: trice_verbs::Folder) -> trice_desktop::Folder {
 }
 
 impl trice_verbs::Desktop for Desktop {
+    fn screen(&self) -> Option<&Screen> {
+        self.screen.as_deref()
+    }
+
     fn open_link(&self, url: &str) -> std::result::Result<(), String> {
         trice_desktop::open_link(url)?;
         self.acted();
@@ -2816,14 +2880,14 @@ impl trice_verbs::Desktop for Desktop {
             Step::Click(number) => {
                 let seen = self.seen();
                 let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-                if window.click(number)?.refound {
+                if window.click(number, self.input())?.refound {
                     self.remark(REFOUND);
                 }
             }
             Step::Type(number, text) => {
                 let seen = self.seen();
                 let window = seen.as_ref().ok_or(LOOK_FIRST)?;
-                let first = window.type_into(number, text)?;
+                let first = window.type_into(number, text, self.input())?;
                 if first.refound {
                     self.remark(REFOUND);
                 }
@@ -2831,7 +2895,7 @@ impl trice_verbs::Desktop for Desktop {
                     // The field takes keys only: it gets them once its window
                     // is in front and it has the keyboard again.
                     forward(window)?;
-                    let again = window.type_into(number, text)?;
+                    let again = window.type_into(number, text, self.input())?;
                     if again.typed == Typed::Replace || first.typed == Typed::Replace {
                         // The field kept its old text: typing alone would add
                         // to it, so the old text is selected and typed over.
@@ -3072,6 +3136,7 @@ fn routine_desktop(reminders: &Arc<Reminders>, proxy: EventLoopProxy<Event>) -> 
         keys @ Chore::Keys { .. } => proxy.send_event(Event::Chore(keys)).is_ok(),
     });
     Desktop::new(Some(Arc::clone(reminders)), Some(hands))
+        .with_screen(Arc::new(Screen::new(Place::Background, Lasts::Step)))
 }
 
 fn millis(d: Duration) -> u64 {

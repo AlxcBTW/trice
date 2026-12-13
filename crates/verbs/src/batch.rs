@@ -42,7 +42,7 @@ impl Run {
                 .desktop
                 .latest()
                 .ok_or("Look at the app first: steps go by the numbers of the latest look.")?,
-            false => self.desktop.bring_forward()?,
+            false => self.hands().bring_forward("press keys")?,
         };
         // Everything that can be known before the first step is checked
         // before it, so a batch that cannot work does nothing.
@@ -120,17 +120,21 @@ impl Run {
                     name => format!("Click {}", cut(name, ACT)),
                 };
                 self.consent(reach, &look.app, &format!("click {called}"), &act)?;
-                self.desktop.step(Step::Click(*control))?;
+                self.hands()
+                    .step(Step::Click(*control), &format!("click {called}"))?;
                 Ok(format!("Clicked {called}.{}", self.remarked()))
             }
             Ready::Type(control, text) => {
                 let (_, field) = self.seen(*control)?;
-                self.desktop.step(Step::Type(*control, text))?;
+                self.hands().step(
+                    Step::Type(*control, text),
+                    &format!("type into {}", field.called()),
+                )?;
                 Ok(format!("Typed into {}.{}", field.called(), self.remarked()))
             }
             Ready::Press(keys) => {
                 // Where the keyboard is now, which earlier steps may have moved.
-                let now = self.desktop.bring_forward()?;
+                let now = self.hands().bring_forward(&format!("press {keys}"))?;
                 let focused = now.focused();
                 let reach = trice_core::reach(Operation::Press { keys, focused });
                 let doing = match focused {
@@ -138,7 +142,8 @@ impl Run {
                     None => format!("press {keys}"),
                 };
                 self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
-                self.desktop.step(Step::Press(keys))?;
+                self.hands()
+                    .step(Step::Press(keys), &format!("press {keys}"))?;
                 Ok(format!("Pressed {keys}."))
             }
         }

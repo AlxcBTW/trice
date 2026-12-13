@@ -13,7 +13,7 @@ use std::fmt;
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::{Window, WindowBuilder};
-use trice_core::ActionClass;
+use trice_core::{ActionClass, Place};
 use trice_verbs::{Consent, Editable, Value};
 use wry::{WebView, WebViewBuilder};
 
@@ -258,6 +258,8 @@ pub enum Message {
     Dismiss,
     /// The user wants the latest action undone.
     Undo,
+    /// The user chose where Trice works, by the name `TRICE_PLACE` takes.
+    Place { place: String },
     /// The user pasted an API key to connect a model.
     SaveKey { key: Secret },
     /// An outcome finished fading out.
@@ -291,6 +293,8 @@ pub struct Island {
     /// Whether it shows nothing a gesture is waiting on: it is hidden, or
     /// shows reminders.
     idle: bool,
+    /// Where Trice works, which the page shows.
+    works: Place,
 }
 
 impl Island {
@@ -350,6 +354,7 @@ impl Island {
             loaded: false,
             waiting: None,
             idle: true,
+            works: Place::default(),
         })
     }
 
@@ -453,6 +458,15 @@ impl Island {
         }
     }
 
+    /// Tells the page where Trice works, which it shows beside the footer of
+    /// the panel and lets the user switch.
+    pub fn set_place(&mut self, place: Place) {
+        self.works = place;
+        if self.loaded {
+            self.eval(&format!("island.place({:?})", place.name()));
+        }
+    }
+
     /// Fits the window to what the page shows.
     pub fn fit(&self, height: f64) {
         self.window
@@ -479,6 +493,7 @@ impl Island {
     /// The page has loaded: it shows what it was asked to meanwhile.
     pub fn loaded(&mut self) {
         self.loaded = true;
+        self.eval(&format!("island.place({:?})", self.works.name()));
         if let Some(script) = self.waiting.take() {
             self.eval(&script);
         }
