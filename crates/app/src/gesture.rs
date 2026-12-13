@@ -2462,6 +2462,12 @@ fn closing(ended: &std::result::Result<String, String>, words: &str) -> Option<S
 const REFOUND: &str =
     "The control had moved in the window; Trice found it again by its kind and name.";
 
+/// What Trice says when the window it looked at last could not be brought
+/// forward, such as a dialog that has closed, and the app's front window
+/// took the keys instead.
+const MOVED_ON: &str =
+    "The window looked at last could not be brought forward; the app's front window got the keys.";
+
 /// What Trice says when it selected a field's old text before typing.
 const REPLACED: &str = "The field kept its old text, so Trice selected it first and typed over it.";
 
@@ -2666,7 +2672,19 @@ impl Desktop {
                 &theirs
             }
         };
-        forward(window)?;
+        let front;
+        let window = match forward(window) {
+            Ok(()) => window,
+            // A dialog that closed takes its window with it: the keys go to
+            // the app's front window instead, as they would for the user.
+            Err(refused) => {
+                front = Window::of_app(&window.look().app, Duration::ZERO)
+                    .map_err(|_| refused.clone())?;
+                forward(&front).map_err(|_| refused)?;
+                self.remark(MOVED_ON);
+                &front
+            }
+        };
         with(window)
     }
 

@@ -164,9 +164,18 @@ fn key(name: &str) -> Option<Key> {
         "end" => Key::End,
         "pageup" | "pgup" => Key::PageUp,
         "pagedown" | "pgdn" => Key::PageDown,
+        #[cfg(target_os = "windows")]
+        "insert" | "ins" => Key::Insert,
+        #[cfg(target_os = "windows")]
+        "printscreen" | "printscr" | "prtsc" => Key::PrintScr,
+        #[cfg(target_os = "windows")]
+        "menu" | "apps" | "contextmenu" => Key::Apps,
         _ => {
             if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<usize>().ok()) {
                 return F.get(n.checked_sub(1)?).copied();
+            }
+            if let Some(c) = sign(name) {
+                return Some(character(c));
             }
             let mut chars = name.chars();
             match (chars.next(), chars.next()) {
@@ -174,6 +183,27 @@ fn key(name: &str) -> Option<Key> {
                 _ => return None,
             }
         }
+    })
+}
+
+/// The sign a key is named for when it is written out, as keyboard tools
+/// and browsers name them: "backslash" for the key that types `\`.
+fn sign(name: &str) -> Option<char> {
+    Some(match name {
+        "backslash" => '\\',
+        "slash" => '/',
+        "minus" | "hyphen" | "dash" => '-',
+        "plus" => '+',
+        "equal" | "equals" => '=',
+        "comma" => ',',
+        "period" | "dot" => '.',
+        "semicolon" => ';',
+        "colon" => ':',
+        "quote" | "apostrophe" => '\'',
+        "backquote" | "backtick" | "grave" => '`',
+        "bracketleft" | "leftbracket" => '[',
+        "bracketright" | "rightbracket" => ']',
+        _ => return None,
     })
 }
 
@@ -240,6 +270,12 @@ mod tests {
         assert_eq!(chord("cmd+f12").unwrap(), (vec![Key::Meta], Key::F12));
         assert_eq!(chord("alt+n").unwrap().1, character('n'));
         assert_eq!(chord("ctrl+/").unwrap().1, Key::Unicode('/'));
+        // A sign may be written out, as keyboard tools name it.
+        assert_eq!(chord("backslash").unwrap().1, Key::Unicode('\\'));
+        assert_eq!(chord("ctrl+Minus").unwrap().1, Key::Unicode('-'));
+        assert_eq!(chord("shift+comma").unwrap().1, Key::Unicode(','));
+        #[cfg(target_os = "windows")]
+        assert_eq!(chord("shift+insert").unwrap().1, Key::Insert);
         assert!(chord("f13").is_err());
         assert!(chord("ctrl+").is_err());
         assert_eq!(
