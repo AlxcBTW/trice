@@ -148,7 +148,7 @@ Development-set re-run, Trice `d3710ec`, 3 of 8 now pass (all 8 failed before):
 | notepad `a7d4b6c5` | 0 | 1 | 17 | DONE | The file now holds exactly `22`, no trailing newline. |
 | vlc `215dfd39` | 0 | 1 | 30 | DONE | Trice no longer declared the task impossible and found the setting under Advanced Preferences. |
 | vs_code `276cc624` | 0 | 0 | 27 | DONE | The guard refused the settings file, so Trice used the Settings UI (no BOM). It set `editor.rulers: [100]`; the evaluator wants `editor.wordWrapColumn: 100`. |
-| libreoffice_writer `0810415c` | 0 | 0 | 21 | DONE | Saved in Word format this time (the save rule fired), but the evaluator's `compare_line_spacing` still scores 0; cause not yet found. |
+| libreoffice_writer `0810415c` | 0 | 0 | 21 | DONE | Saved correctly this time (the save rule fired). The gold file double-spaces paragraphs 0, 1 and 2, and paragraph 1 is the empty spacer between the two text paragraphs; Trice formatted each text paragraph on its own and left the spacer single. A selection-range difference, not the save step and not the evaluator. |
 | libreoffice_writer `0a0faba3` | 0 | 0 | 61 | FAIL | Over the 50-step cap and stopped after 40 model turns; also "Soffice could not be brought to the front" (activation refusal). |
 | file_explorer `016c9a9d` | 0 | 0 | 1 | DONE | Trice wrote full paths into `png_files.txt`; the evaluator compares bare file names. |
 | clock `02F10F89` | 0 | 0 | 22 | DONE | A 30-minute timer named "Wrap up" was running (Trice checked it); the evaluator did not recognise it. |
