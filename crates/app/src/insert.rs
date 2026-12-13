@@ -45,6 +45,27 @@ impl Inserter {
         })
     }
 
+    /// Types `text` into the grid of cells that has the keyboard, from its
+    /// selected cell, as a person fills a sheet (see [`cells`]). A long
+    /// value is pasted into its cell.
+    pub fn insert_cells(&mut self, text: &str) -> Result<(), String> {
+        for piece in cells(text) {
+            match piece {
+                Cell::Value(value) if value.chars().count() > TYPE_AT_MOST => self.paste(value)?,
+                Cell::Value(value) => self.keyboard.text(value).map_err(|e| e.to_string())?,
+                Cell::Next => self
+                    .keyboard
+                    .key(Key::Tab, Direction::Click)
+                    .map_err(|e| e.to_string())?,
+                Cell::Row => self
+                    .keyboard
+                    .key(Key::Return, Direction::Click)
+                    .map_err(|e| e.to_string())?,
+            }
+        }
+        Ok(())
+    }
+
     /// Presses the key or shortcut `keys` names, such as "enter" or
     /// "ctrl+shift+n": the modifiers are held while the last key goes down.
     pub fn press(&mut self, keys: &str) -> Result<(), String> {
@@ -217,6 +238,40 @@ fn character(c: char) -> Key {
     Key::Unicode(c)
 }
 
+/// A piece of typing into a grid of cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cell<'a> {
+    /// What a cell gets.
+    Value(&'a str),
+    /// Tab: the next cell to the right.
+    Next,
+    /// Enter: the row is entered, and the next starts under its first cell,
+    /// as spreadsheets move after a row typed with Tab.
+    Row,
+}
+
+/// `text` as keys for a grid: a tab between cells, a line break between
+/// rows, and the last row entered too, so that no cell is left being
+/// edited. An empty cell between two tabs is passed over as it is.
+fn cells(text: &str) -> Vec<Cell<'_>> {
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    let text = text.strip_suffix('\r').unwrap_or(text);
+    let mut pieces = Vec::new();
+    for row in text.split('\n') {
+        let row = row.strip_suffix('\r').unwrap_or(row);
+        for (i, value) in row.split('\t').enumerate() {
+            if i > 0 {
+                pieces.push(Cell::Next);
+            }
+            if !value.is_empty() {
+                pieces.push(Cell::Value(value));
+            }
+        }
+        pieces.push(Cell::Row);
+    }
+    pieces
+}
+
 fn must_paste(text: &str) -> bool {
     text.contains(['\n', '\r']) || text.chars().count() > TYPE_AT_MOST
 }
@@ -258,6 +313,32 @@ mod tests {
         assert!(must_paste("one\r\ntwo"));
         assert!(must_paste(&"word ".repeat(40)));
         assert!(!must_paste(&"ä".repeat(TYPE_AT_MOST)));
+    }
+
+    #[test]
+    fn a_block_is_typed_cell_by_cell_and_row_by_row() {
+        use Cell::{Next, Row, Value};
+        assert_eq!(
+            cells("Year\tProfit\n2015\t55000\n"),
+            [
+                Value("Year"),
+                Next,
+                Value("Profit"),
+                Row,
+                Value("2015"),
+                Next,
+                Value("55000"),
+                Row
+            ]
+        );
+        // One value is entered too; a line break of Windows is one.
+        assert_eq!(cells("Net Income"), [Value("Net Income"), Row]);
+        assert_eq!(cells("a\r\nb\r\n"), [Value("a"), Row, Value("b"), Row]);
+        // An empty cell is passed over, and a formula is typed as it is.
+        assert_eq!(
+            cells("x\t\t=SUM(A1:A3)"),
+            [Value("x"), Next, Next, Value("=SUM(A1:A3)"), Row]
+        );
     }
 
     #[test]

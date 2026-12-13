@@ -1,12 +1,12 @@
 {
   "name": "type-into",
-  "does": "Puts text into a field of an app, such as a search box, the To field of a mail or a cell, replacing what it held where the field allows. The field is the one the latest look-at-app numbers so. Use it to fill in what an app asks for; it does not press Enter, which press-keys does. It reports what typing changed in the window, such as suggestions that appeared, with their numbers as of now, so no look is needed after it. It never types passwords.",
+  "does": "Puts text into a field of an app, such as a search box or the To field of a mail, replacing what it held where the field allows. The field is the one the latest look-at-app numbers so. Into a sheet or another table, or a cell of one, it types as a person fills a sheet: from the cell named, or from the table's selected cell, a tab moves one cell right and a line break starts the next row under the first cell, and each row is entered. So a whole block of cells, such as \"Year\\tProfit\\n2015\\t55000\", takes one call, not one per cell. Use it to fill in what an app asks for; in a field it does not press Enter, which press-keys does. It reports what typing changed in the window, such as suggestions that appeared, with their numbers as of now, so no look is needed after it. It never types passwords.",
   "done": "When the steps changed a document, spreadsheet or settings file that the app has open from a file, done means the file holds the change, not only the window: judge it from the file, with read-document where it reads that kind, or from the app no longer showing it as modified. A change that is only on screen is NOT DONE, and what is missing is saving it in its own format, unless the user said not to save.",
   "input": {
     "type": "object",
     "properties": {
       "control": { "type": "integer", "minimum": 1, "description": "The field's number in the latest look" },
-      "text": { "type": "string", "description": "The text the field should hold" }
+      "text": { "type": "string", "description": "The text the field should hold; for a table or a cell, the cells with a tab between them and a line break after each row" }
     },
     "required": ["control", "text"],
     "additionalProperties": false

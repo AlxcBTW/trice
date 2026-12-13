@@ -313,6 +313,41 @@ impl Look {
     pub fn focused(&self) -> Option<&Control> {
         self.controls.iter().find(|c| c.state.focused)
     }
+
+    /// What control `number` is of a grid of cells, such as a sheet: the
+    /// table itself, or a cell of it, in a row of it or not; none if it is
+    /// neither. A field in a table stays a field.
+    pub fn grid(&self, number: u32) -> Option<Grid> {
+        let i = usize::try_from(number).ok()?.checked_sub(1)?;
+        let control = self.controls.get(i)?;
+        match control.kind {
+            Kind::Table => return Some(Grid::Table),
+            Kind::Cell | Kind::Item | Kind::Text | Kind::Other => {}
+            _ => return None,
+        }
+        // The controls it sits inside, nearest first, up to a table.
+        let mut depth = control.depth;
+        for outer in self.controls[..i].iter().rev() {
+            if outer.depth >= depth {
+                continue;
+            }
+            match outer.kind {
+                Kind::Table => return Some(Grid::Cell),
+                Kind::Row => depth = outer.depth,
+                _ => return None,
+            }
+        }
+        None
+    }
+}
+
+/// What a control is of a grid of cells (see [`Look::grid`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grid {
+    /// The grid itself, which types where its selection is.
+    Table,
+    /// One of its cells.
+    Cell,
 }
 
 impl Control {
@@ -890,6 +925,41 @@ mod tests {
             offscreen: false,
             control,
         }
+    }
+
+    #[test]
+    fn a_sheet_and_its_cells_are_a_grid_and_a_field_in_it_is_not() {
+        let at = |depth: usize, kind: Kind, name: &str| Control {
+            depth,
+            ..control(kind, name)
+        };
+        let look = Look {
+            app: "Soffice".into(),
+            title: "Budget.xlsx".into(),
+            controls: vec![
+                at(0, Kind::Group, "Sheet area"),
+                at(1, Kind::Table, "Sheet Sheet1"),
+                at(2, Kind::Other, "Cell A1"),
+                at(2, Kind::Row, "Row 2"),
+                at(3, Kind::Cell, "Cell A2"),
+                at(3, Kind::Field, "Note"),
+                at(1, Kind::Button, "OK"),
+                at(1, Kind::Other, "Cell outside"),
+            ],
+            more: 0,
+        };
+        assert_eq!(look.grid(2), Some(Grid::Table));
+        assert_eq!(look.grid(3), Some(Grid::Cell));
+        assert_eq!(
+            look.grid(5),
+            Some(Grid::Cell),
+            "a cell in a row of the table"
+        );
+        assert_eq!(look.grid(6), None, "a field in a table stays a field");
+        assert_eq!(look.grid(7), None);
+        assert_eq!(look.grid(8), None, "only inside a table");
+        assert_eq!(look.grid(1), None);
+        assert_eq!(look.grid(99), None);
     }
 
     #[test]

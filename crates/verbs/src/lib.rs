@@ -1936,15 +1936,29 @@ impl bindings::trice::verb::desktop::Host for Run {
             return Err("Trice does not type passwords; the user types them.".into());
         }
         // Typed into anything else, text becomes keys: a space presses a
-        // button that has the keyboard.
-        let takes_text = field.state.editable || matches!(field.kind, Kind::Field | Kind::Document);
+        // button that has the keyboard. A grid of cells, such as a sheet,
+        // takes them cell by cell (ADR 0042).
+        let grid = before.grid(control);
+        let takes_text = grid.is_some()
+            || field.state.editable
+            || matches!(field.kind, Kind::Field | Kind::Document);
         if !takes_text {
             return Err(takes_no_text(&before, control, &field));
         }
         let after = self.hands().type_into(control, &text, &field.called())?;
+        let typed = match grid {
+            None => format!("Typed into {} in {app}.", field.called()),
+            Some(_) => {
+                let rows = text.trim_end_matches(['\r', '\n']).lines().count().max(1);
+                format!(
+                    "Typed {rows} row{} into {} in {app}, cell by cell, each row entered.",
+                    if rows == 1 { "" } else { "s" },
+                    field.called()
+                )
+            }
+        };
         Ok(format!(
-            "Typed into {} in {app}.{}{}",
-            field.called(),
+            "{typed}{}{}",
             self.remarked(),
             told(&before, after)
         ))
@@ -3544,6 +3558,55 @@ mod tests {
         let said = verbs.run("open-link", r#"{"url":"https://www.example.com/a?b=c"}"#);
         assert_eq!(said.unwrap(), "Opened example.com.");
         assert_eq!(desktop.asked(), ["link https://www.example.com/a?b=c"]);
+    }
+
+    #[test]
+    fn a_block_is_typed_into_a_sheet_and_a_button_still_takes_no_text() {
+        let (verbs, desktop) = builtin();
+        let control = |depth, kind, name: &str| Control {
+            depth,
+            kind,
+            role: String::new(),
+            name: name.into(),
+            value: None,
+            state: trice_core::State {
+                enabled: true,
+                ..trice_core::State::default()
+            },
+        };
+        *desktop.latest.lock().unwrap() = Some(Look {
+            app: "Soffice".into(),
+            title: "Budget.xlsx".into(),
+            controls: vec![
+                control(0, Kind::Table, "Sheet Sheet1"),
+                control(1, Kind::Other, "Cell A1"),
+                control(0, Kind::Button, "OK"),
+            ],
+            more: 0,
+        });
+        let block = r#"{"control":1,"text":"Year\tProfit\n2015\t55000\n"}"#;
+        let typed = verbs.run("type-into", block).unwrap();
+        assert!(
+            typed.starts_with(
+                "Typed 2 rows into table “Sheet Sheet1” in Soffice, cell by cell, each row entered."
+            ),
+            "{typed}"
+        );
+        let one = verbs
+            .run("type-into", r#"{"control":2,"text":"Net Income"}"#)
+            .unwrap();
+        assert!(
+            one.starts_with("Typed 1 row into control “Cell A1” in Soffice"),
+            "{one}"
+        );
+        let button = verbs
+            .run("type-into", r#"{"control":3,"text":"x"}"#)
+            .unwrap_err();
+        assert!(button.contains("takes no typed text"), "{button}");
+        assert_eq!(
+            desktop.asked(),
+            ["type 1 Year\tProfit\n2015\t55000\n", "type 2 Net Income"]
+        );
     }
 
     #[test]

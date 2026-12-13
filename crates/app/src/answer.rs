@@ -918,9 +918,11 @@ fn mendable(contract: &Contract) -> bool {
 /// that `counts` failed, the user refused none, and since its first failure
 /// it went only one way.
 fn stuck(actions: &[Action], counts: &dyn Fn(&str) -> bool) -> bool {
+    // A step that waits for the plan neither failed nor ran: the user
+    // decides it, not another way.
     let acting: Vec<&Action> = actions
         .iter()
-        .filter(|action| counts(&action.verb))
+        .filter(|action| counts(&action.verb) && !crate::plan::waits_for_plan(action))
         .collect();
     let (Some(first), Some(last)) = (acting.iter().position(|action| !action.done), acting.last())
     else {
@@ -3630,6 +3632,15 @@ mod tests {
             "The user chose not to run the command, so Trice ran nothing.",
         )];
         assert!(!stuck(&refused, &all));
+        let waiting = [failed(
+            "run-command",
+            r#"{"command":"Remove-Item x"}"#,
+            "Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this in PowerShell?",
+        )];
+        assert!(
+            !stuck(&waiting, &all),
+            "a step that waits for the plan did not fail"
+        );
         let only_opened = [failed(
             "open-app",
             r#"{"name":"Paint"}"#,

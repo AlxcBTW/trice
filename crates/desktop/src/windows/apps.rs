@@ -402,6 +402,15 @@ pub(crate) fn operate(
             let typed = match operation {
                 Operation::Click => click(&element, handle, input).map(|()| Typed::Set)?,
                 Operation::Type(text) => type_into(&element, text, input)?,
+                Operation::Focus => {
+                    if input == Input::Withheld {
+                        return Err(needs_screen("a grid of cells takes its text key by key."));
+                    }
+                    element
+                        .SetFocus()
+                        .map_err(|e| format!("The control did not take the keyboard: {e}"))?;
+                    Typed::Focused
+                }
             };
             Ok(Operated {
                 typed,

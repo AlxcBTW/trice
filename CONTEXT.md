@@ -138,6 +138,10 @@ _Avoid_: clipboard, highlight
 What Trice reads of one app window at one moment: its title and its controls in reading order, each numbered for the model to name, with what the user is dealing with first and cut to a budget of tokens; what is left out is counted and can be searched.
 _Avoid_: screenshot, snapshot, tree, DOM
 
+**Grid**:
+A control of a look that holds cells in rows and columns, such as a sheet, or one of its cells. Text goes into a grid cell by cell, as a person fills a sheet: a tab moves one cell on and a line break to the next row.
+_Avoid_: table (the control's kind), spreadsheet (the file), range
+
 **Effect**:
 What an action changed in the app's window, which Trice reads once the window has settled and adds to the action's report: controls that appeared, went away or changed, or the whole new look when the window changed a lot.
 _Avoid_: result, diff, feedback

@@ -569,6 +569,7 @@ fn chore_for(inserter: &mut Option<Inserter>, chore: Chore) {
             }
             .and_then(|inserter| match keys {
                 Keys::Text(text) => inserter.insert(&text, &[]),
+                Keys::Cells(text) => inserter.insert_cells(&text),
                 Keys::Chord(keys) => inserter.press(&keys),
             });
             let _ = reply.send(typed);

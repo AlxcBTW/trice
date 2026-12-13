@@ -26,6 +26,8 @@ pub(crate) struct Read {
 pub(crate) enum Operation<'a> {
     Click,
     Type(&'a str),
+    /// Gives the control the keyboard and nothing else.
+    Focus,
 }
 
 /// Whether Trice may send input to get a control operated when its own
@@ -219,6 +221,14 @@ impl Window {
             return Err("Trice does not type passwords; type it yourself.".into());
         }
         platform::operate(&self.target, path, control, Operation::Type(text), input)
+    }
+
+    /// Gives the control the look numbers `number` the keyboard, as a
+    /// grid of cells needs before it is typed into where its selection is:
+    /// a click would choose another cell.
+    pub fn focus(&self, number: u32, input: Input) -> Result<Operated, String> {
+        let (path, control) = self.at(number)?;
+        platform::operate(&self.target, path, control, Operation::Focus, input)
     }
 
     /// Brings the window in front of the others and gives it the keyboard,
