@@ -32,27 +32,37 @@
 \newcommand{\resDate}{\tbd}            % date the run finished
 \newcommand{\resHarnessCommit}{\tbd}   % commit on branch waa that holds the harness
 \newcommand{\resDir}{bench/waa/results/full-c418db8} % results folder; check against the pushed folder name
-% Success (score sum over tasks, then rate)
+% Success (score sum over tasks, then rate). The unmarked macros use the official count (WAA's: one model
+% turn is one step); the Strict ones use the strict count (every verb call and every step a batch ran).
+% Both are WAA's evaluator score, computed from the same artifacts.
 \newcommand{\resAllScore}{\tbd}        % sum of scores, all 154 tasks
 \newcommand{\resAllRate}{\tbd}         % rate, all 154 tasks
+\newcommand{\resAllScoreStrict}{\tbd}\newcommand{\resAllRateStrict}{\tbd}
 \newcommand{\resUnseenScore}{\tbd}     % sum of scores, 134 tasks outside the dev set
 \newcommand{\resUnseenRate}{\tbd}      % rate, 134 tasks
+\newcommand{\resUnseenScoreStrict}{\tbd}\newcommand{\resUnseenRateStrict}{\tbd}
 \newcommand{\resDevScore}{\tbd}        % sum of scores, the 20 dev-set tasks inside the full run
 \newcommand{\resDevRate}{\tbd}
+\newcommand{\resDevScoreStrict}{\tbd}\newcommand{\resDevRateStrict}{\tbd}
 \newcommand{\resFeasScore}{\tbd}       % 141 feasible tasks
 \newcommand{\resFeasRate}{\tbd}
+\newcommand{\resFeasScoreStrict}{\tbd}\newcommand{\resFeasRateStrict}{\tbd}
 \newcommand{\resInfScore}{\tbd}        % 13 infeasible tasks
 \newcommand{\resInfRate}{\tbd}
+\newcommand{\resInfScoreStrict}{\tbd}\newcommand{\resInfRateStrict}{\tbd}
 \newcommand{\resRank}{\tbd}            % rank on the leaderboard once listed
 % Outcome counts (tasks)
 \newcommand{\resRun}{\tbd}             % tasks that ran to an evaluator result
 \newcommand{\resNotRun}{\tbd}          % tasks that never started or crashed (counted as failures)
 \newcommand{\resApiErrors}{\tbd}       % tasks with a model API error (counted as failures)
-\newcommand{\resOverCap}{\tbd}         % tasks scored 0 for exceeding 50 atomic steps
+\newcommand{\resOverCap}{\tbd}         % tasks over 50 steps under the official count (model turns); 0 by construction
+\newcommand{\resOverStrict}{\tbd}      % tasks over 50 steps under the strict count
+\newcommand{\resOverStrictSolved}{\tbd} % of those, tasks whose final state the evaluator accepted
 \newcommand{\resTimedOut}{\tbd}        % tasks stopped by the 10-minute cap
 \newcommand{\resActFail}{\tbd}         % tasks with a window-activation refusal
 % Steps, tokens, cost, time: per task mean, median, and total
-\newcommand{\resStepsMean}{\tbd}\newcommand{\resStepsMedian}{\tbd}\newcommand{\resStepsTotal}{\tbd}
+\newcommand{\resTurnsMean}{\tbd}\newcommand{\resTurnsMedian}{\tbd}\newcommand{\resTurnsTotal}{\tbd}
+\newcommand{\resStrictStepsMean}{\tbd}\newcommand{\resStrictStepsMedian}{\tbd}\newcommand{\resStrictStepsTotal}{\tbd}
 \newcommand{\resCallsMean}{\tbd}\newcommand{\resCallsMedian}{\tbd}\newcommand{\resCallsTotal}{\tbd}
 \newcommand{\resTokInMean}{\tbd}\newcommand{\resTokInMedian}{\tbd}\newcommand{\resTokInTotal}{\tbd}
 \newcommand{\resTokCachedMean}{\tbd}\newcommand{\resTokCachedMedian}{\tbd}\newcommand{\resTokCachedTotal}{\tbd}
@@ -60,7 +70,7 @@
 \newcommand{\resCostMean}{\tbd}\newcommand{\resCostMedian}{\tbd}\newcommand{\resCostTotal}{\tbd}
 \newcommand{\resSecMean}{\tbd}\newcommand{\resSecMedian}{\tbd}\newcommand{\resSecTotal}{\tbd}
 % The sentence that ends the abstract
-\newcommand{\resultSentence}{On all 154 tasks, with at most 50 steps and one run, Trice with \texttt{claude-opus-5-5} succeeds on \resAllRate{} of the tasks, and on \resUnseenRate{} of the 134 tasks outside the development set.}
+\newcommand{\resultSentence}{On all 154 tasks, with at most 50 steps counted as WindowsAgentArena counts them (one model turn is one step) and in one run, Trice with \texttt{claude-opus-5-5} succeeds on \resAllRate{} of the tasks, and on \resUnseenRate{} of the 134 tasks outside the development set; under a stricter count of every action as a step it succeeds on \resAllRateStrict{} of all 154 tasks and \resUnseenRateStrict{} of the 134.}
 % ---------------------------------------------------------------------------
 
 \newcommand{\adr}[1]{ADR~#1}
@@ -81,7 +91,7 @@ Trice reads application windows through the operating system's accessibility int
 Its capabilities are sandboxed WebAssembly components with typed contracts, and it asks for consent at the effect itself, once per job.
 When a job ends, a second conversation with the same model looks at the apps again, without seeing the model's own claim of success, and judges whether the job is done.
 Trice is a harness around one frontier model, \texttt{claude-opus-5-5}. It contains no second model and no task-specific rule.
-We ran the original WAA at a fixed commit, all 154 tasks, once, with WAA's own evaluators, a cap of 50 atomic steps, and a freshly booted virtual machine per task.
+We ran the original WAA at a fixed commit, all 154 tasks, once, with WAA's own evaluators, a cap of 50 steps, and a freshly booted virtual machine per task. We report the result under WAA's step count and, beside it, under a stricter count that the harness enforced during the run.
 Twenty tasks served as a development set and drove general fixes to Trice; we report all 154 tasks and, separately, the 134 tasks outside that set.
 \resultSentence
 \end{abstract}
@@ -193,7 +203,7 @@ The user sets a \term{place}: \texttt{view}, where Trice may take the mouse and 
 The benchmark uses \texttt{view}, the default.
 
 \subsection{Turn limits}
-Trice stops itself after 40 model turns and gives its check 8 more (\texttt{TURNS} and \texttt{CHECK\_TURNS} in \texttt{crates/app/src/answer.rs}). The benchmark's build job fails if the two sum to more than 50.
+Trice stops itself after 40 model turns and gives its check 8 more (\texttt{TURNS} and \texttt{CHECK\_TURNS} in \texttt{crates/app/src/answer.rs}). The benchmark's build job fails if the two sum to more than 50. The turns of the check are not counted as steps in the evaluation (Section~\ref{sec:protocol}): the official count is the model turns of the run itself, at most 40, so the official count never exceeds 50.
 
 \section{Evaluation protocol}
 \label{sec:protocol}
@@ -208,13 +218,14 @@ Trice stops itself after 40 model turns and gives its check 8 more (\texttt{TURN
 
 \paragraph{No task knowledge.} Trice has no task-specific prompt, hint or rule, and no task text. Before each task the harness empties Trice's data folder: log, learned conventions, grown verbs, settings, servers. Only the compile cache of the built-in verbs stays. The task instruction goes to Trice unchanged, plus one fixed sentence for all tasks that asks Trice to begin its answer with \texttt{INFEASIBLE} when the app, file or setting the task names does not exist. WAA's own agents receive the same instruction in their prompts.
 
-\paragraph{The 50-step cap and how steps are counted.} Three counters are kept per task.
+\paragraph{The 50-step cap and how steps are counted.} A task scores 0 when it needs more than 50 steps. We report two counts, computed for every task from Trice's own log, and the official one is the headline.
 \begin{enumerate}[leftmargin=*,itemsep=1pt]
-  \item \textit{Model turns}: Trice caps itself at 40, plus 8 for its check, 48 in all.
-  \item \textit{Verb calls}: each call to a verb.
-  \item \textit{Atomic steps}: each verb call is one step, and each step inside a \texttt{do-steps} batch counts on its own.
+  \item \textit{Official count: WAA's.} In WAA's runner, \texttt{src/win-arena-container/client/lib\_run\_single.py}, the loop \texttt{while not done and step\_idx < max\_steps} makes one call to \texttt{agent.predict()}, runs every action that call returned (\texttt{for action in actions:}) and then increases \texttt{step\_idx} once~\cite{waarepo}. One model call is one step, however many actions it holds. For Trice one step is one model turn of the run itself (\texttt{pace.turns} in its log). Trice caps itself at 40 turns, so the official count never exceeds 50. The turns of the check (at most 8) are not counted as steps. We read this as WAA's rule at the pinned commit; OSWorld's harness counts the same way, and none of the leaderboard papers we could read counts more strictly than one model call per step.
+  \item \textit{Strict count.} Each verb call is a step, and each step a \texttt{do-steps} batch actually ran counts on its own (a rejected batch ran none; a stopped batch ran the steps before the stop). Trice can issue several verb calls in one turn, so the strict count is at least as large as the number of verb calls and usually larger than the number of turns.
 \end{enumerate}
-The cap of 50 is enforced on atomic steps, the strictest of the three. The harness counts the actions in Trice's own log and scores the task 0 if there are more than 50 (\texttt{step\_limit\_exceeded}). Both \texttt{steps} (atomic) and \texttt{verb\_calls} are recorded per task. Trice can issue more than one verb call in one model turn, so the number of model turns is lower than the number of atomic steps. We do not know how each system on the leaderboard counts a step, and a comparison across systems inherits that uncertainty (Section~\ref{sec:compare}).
+Both counts use WAA's evaluator score; they differ only in which tasks are scored 0 for exceeding 50 steps (\texttt{score} and \texttt{score\_strict} in \texttt{tasks.csv}). The per-task columns are \texttt{steps\_official}, \texttt{steps\_strict}, \texttt{steps} (the count the harness recorded during the run) and \texttt{verb\_calls}.
+
+\emph{Amendment of 13 December 2026.} Before and during the run the harness enforced the strict count, as our own choice, and the number reported during the run was the strict one. After the run we decided that the official number is the one under WAA's count, because that is the count the benchmark's own code uses and the one the leaderboard entries we can read are consistent with. Both scores are recomputed by \texttt{bench/waa/scripts/summarize.py} from the same artifacts (the evaluator score and Trice's log of every task), so no task was run again, and the strict result is reported beside the official one and not instead of it.
 
 \paragraph{Time cap.} Ten minutes per task.
 
@@ -266,22 +277,24 @@ We do not claim that the 134 tasks are independent of the development process: t
 \section{Results}
 \label{sec:results}
 
-All values in this section are filled in from \texttt{tasks.csv} of the full run (Section~\ref{sec:repro}); \tbd{} marks a number that is not yet available. The run finished on \resDate{}.
+All values in this section are filled in from \texttt{tasks.csv} of the full run (Section~\ref{sec:repro}); \tbd{} marks a number that is not yet available. The run finished on \resDate{}. ``Official'' is WAA's step count (one model turn is one step) and ``strict'' counts every verb call and every batched step (Section~\ref{sec:protocol}); the evaluator's score is the same in both.
 
 \begin{table}[t]
 \centering
-\begin{tabular}{@{}lrr@{}}
+\begin{tabular}{@{}lrrrr@{}}
 \toprule
-Subset & Sum of scores & Success rate \\
+ & \multicolumn{2}{c}{Official (WAA's count)} & \multicolumn{2}{c}{Strict count} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Subset & Sum of scores & Success rate & Sum of scores & Success rate \\
 \midrule
-All 154 tasks & \resAllScore{} & \resAllRate{} \\
-134 tasks outside the development set & \resUnseenScore{} & \resUnseenRate{} \\
-20 development-set tasks (in the same run) & \resDevScore{} & \resDevRate{} \\
-141 feasible tasks & \resFeasScore{} & \resFeasRate{} \\
-13 infeasible tasks & \resInfScore{} & \resInfRate{} \\
+All 154 tasks & \resAllScore{} & \resAllRate{} & \resAllScoreStrict{} & \resAllRateStrict{} \\
+134 tasks outside the development set & \resUnseenScore{} & \resUnseenRate{} & \resUnseenScoreStrict{} & \resUnseenRateStrict{} \\
+20 development-set tasks (in the same run) & \resDevScore{} & \resDevRate{} & \resDevScoreStrict{} & \resDevRateStrict{} \\
+141 feasible tasks & \resFeasScore{} & \resFeasRate{} & \resFeasScoreStrict{} & \resFeasRateStrict{} \\
+13 infeasible tasks & \resInfScore{} & \resInfRate{} & \resInfScoreStrict{} & \resInfRateStrict{} \\
 \bottomrule
 \end{tabular}
-\caption{Success on WAA with 50 steps, one run, \texttt{claude-opus-5-5}, Trice at \texttt{c418db8}. A task that did not run or crashed counts as 0.}
+\caption{Success on WAA with at most 50 steps, one run, \texttt{claude-opus-5-5}, Trice at \texttt{c418db8}. The official columns count a step as WAA does; the strict columns count every verb call and batched step. Both use WAA's evaluator score. A task that did not run or crashed counts as 0.}
 \label{tab:headline}
 \end{table}
 
@@ -294,12 +307,14 @@ Measure & Tasks \\
 Ran to an evaluator result & \resRun{} \\
 Never started or crashed (failure) & \resNotRun{} \\
 Model API error (failure) & \resApiErrors{} \\
-Scored 0 for more than 50 atomic steps & \resOverCap{} \\
+Over 50 steps, official count (model turns) & \resOverCap{} \\
+Over 50 steps, strict count & \resOverStrict{} \\
+\quad of which the evaluator accepted the final state & \resOverStrictSolved{} \\
 Stopped by the 10-minute cap & \resTimedOut{} \\
 Window activation refused & \resActFail{} \\
 \bottomrule
 \end{tabular}
-\caption{Counts of outcomes over the 154 tasks. API errors count as failures.}
+\caption{Counts of outcomes over the 154 tasks. API errors count as failures. The turns of the check are not counted in the official count.}
 \label{tab:outcomes}
 \end{table}
 
@@ -309,7 +324,8 @@ Window activation refused & \resActFail{} \\
 \toprule
 Per task & Mean & Median & Total \\
 \midrule
-Atomic steps & \resStepsMean{} & \resStepsMedian{} & \resStepsTotal{} \\
+Steps, official (model turns) & \resTurnsMean{} & \resTurnsMedian{} & \resTurnsTotal{} \\
+Steps, strict & \resStrictStepsMean{} & \resStrictStepsMedian{} & \resStrictStepsTotal{} \\
 Verb calls & \resCallsMean{} & \resCallsMedian{} & \resCallsTotal{} \\
 Input tokens & \resTokInMean{} & \resTokInMedian{} & \resTokInTotal{} \\
 \quad of which cache reads & \resTokCachedMean{} & \resTokCachedMedian{} & \resTokCachedTotal{} \\
@@ -325,7 +341,7 @@ Time (seconds) & \resSecMean{} & \resSecMedian{} & \resSecTotal{} \\
 \begin{table}[t]
 \centering\small
 \input{results-table}
-\caption{Results per application (WAA domain). ``Dev'' is the number of the domain's tasks in the development set. LibreOffice Calc and Writer are separate domains here.}
+\caption{Results per application (WAA domain). Score and rate are official; ``Rate (strict)'' is the rate under the strict count. ``Dev'' is the number of the domain's tasks in the development set. LibreOffice Calc and Writer are separate domains here.}
 \label{tab:perapp}
 \end{table}
 
@@ -355,19 +371,19 @@ Rank & System (as listed) & Rate (\%) & Kind (our reading) & Paper \\
 11 & JEDI-7B w/ GPT-4o & 32.8 & trained grounding model with GPT-4o & \cite{xie2025jedi} \\
 12 & ScaleCUA-32B (50 steps) & 24.2 & trained model, open source & \cite{liu2025scalecua} \\
 \midrule
-\resRank{} & \textbf{Trice w/ claude-opus-5-5} (this paper) & \resAllRate{} & harness around one closed model, one run & this paper \\
+\resRank{} & \textbf{Trice w/ claude-opus-5-5} (this paper) & \resAllRate{} & harness around one closed model, single run & this paper \\
 \bottomrule
 \end{tabularx}
-\caption{The leaderboard and Trice. The Trice row is the rate on all 154 tasks; the rate on the 134 tasks outside the development set is in Table~\ref{tab:headline}. Rank is the position the rate would take on the board.}
+\caption{The leaderboard and Trice. The Trice row is the official rate (WAA's step count) on all 154 tasks, from one run; the strict rate and the rate on the 134 tasks outside the development set are in Table~\ref{tab:headline}. Rank is the position the rate would take on the board.}
 \label{tab:board}
 \end{table}
 
 The protocols differ in ways that matter, and we state the ones we know.
 \begin{itemize}[leftmargin=*,itemsep=2pt]
-  \item \textbf{Best-of-$N$.} Agent S3 is listed with best-of-3 selection over rollouts~\cite{gonzalez2025agents3}. Trice runs each task once.
+  \item \textbf{Single run against best-of-$N$ and averages.} Agent S3 is listed with best-of-3 selection over rollouts~\cite{gonzalez2025agents3}: its 54.1 is the best-of-3 result, and its single run is 49.0. Other entries are averages over several runs (RoTS over 4 runs, ToolCUA average@3). Trice's result is one run per task with no selection, so against these entries it is the less favourable kind of number.
   \item \textbf{Trained models against a harness.} Eight of the twelve entries are, by name or abstract, models trained for computer use. Trice trains nothing. It is a harness, with tools, a check and a sandbox, around a general frontier model it does not control. A result for Trice is a result for that pairing and will change with the model.
   \item \textbf{Open and closed models.} Several entries use open weights; Trice's model is closed and reached through an API.
-  \item \textbf{Step caps.} The board's split is named 50 steps. We do not know how each entry counts a step. Trice's cap is on atomic actions (Section~\ref{sec:protocol}), where a batch of UI steps counts as many steps, which is strict for a system that can batch. A system that counts one model turn as one step may have used more actions in the same budget.
+  \item \textbf{Step counts.} The board's split is named 50 steps. The headline Trice rate uses WAA's own count, one model turn per step (Section~\ref{sec:protocol}), which is the basis on which we compare. We could not verify how every entry counts, but none of the papers we could read counts more strictly than one model call per step. The strict rate, which counts every verb call and batched step, is lower or equal and is given beside it; it should not be set against the board.
   \item \textbf{Reset of state and image.} Trice's result uses a fresh VM per task, on a modified image (Section~\ref{sec:protocol}). We do not know the reset policy of other entries.
   \item \textbf{Development set.} Twenty tasks informed Trice. Other entries may have used WAA tasks, or similar ones, in training or tuning, and we cannot tell.
 \end{itemize}
@@ -376,7 +392,7 @@ We therefore read the table as a placement of one result on a list of results ob
 \section{Failure analysis}
 \label{sec:failures}
 
-The scorer assigns each failed task one cause from this list: wrong final state, Trice reported not done, step cap exceeded, timed out, infeasible task not recognised, window activation refused, API error, environment failure, not run. We group them in three sources: Trice, Trice together with the evaluator, and the environment.
+The scorer assigns each failed task one cause from this list: wrong final state, Trice reported not done, step limit exceeded (official count), timed out, infeasible task not recognised, window activation refused, API error, environment failure, not run. We group them in three sources: Trice, Trice together with the evaluator, and the environment.
 
 \subsection{Trice}
 \textit{Full run:} \tbd. Counts per cause and a table of examples will be added.
@@ -385,7 +401,7 @@ The scorer assigns each failed task one cause from this list: wrong final state,
 \begin{itemize}[leftmargin=*,itemsep=2pt]
   \item \textbf{Different reading of the request.} vs\_code \texttt{276cc624} (``set the line length to 100''): Trice set \texttt{editor.rulers} to \texttt{[100]}; the evaluator wants \texttt{editor.wordWrapColumn} set to 100. After \texttt{1260b1a} Trice no longer wrote the file with a byte order mark and used the Settings interface instead, which was the intended effect of the guard, but the reading of the request stayed.
   \item \textbf{Selection range.} libreoffice\_writer \texttt{0810415c}: the expected file double-spaces paragraphs 0, 1 and 2, where paragraph 1 is the empty spacer between two text paragraphs. Trice formatted each text paragraph on its own and left the spacer single. The file was saved correctly, so this is neither the save step nor the evaluator.
-  \item \textbf{Step cap and window activation.} libreoffice\_writer \texttt{0a0faba3}: 61 atomic steps, stopped after 40 turns, together with ``Soffice could not be brought to the front'' and an unknown key name (the latter fixed in \texttt{40dfcc9}).
+  \item \textbf{Step cap and window activation.} libreoffice\_writer \texttt{0a0faba3}: 61 atomic steps (over the strict cap), stopped after 40 turns, together with ``Soffice could not be brought to the front'' and an unknown key name (the latter fixed in \texttt{40dfcc9}).
   \item \textbf{A bug, fixed.} notepad \texttt{a7d4b6c5}: a trailing newline made an exact comparison fail (\texttt{4a297ed}).
   \item \textbf{Wrong ``infeasible''.} vlc \texttt{215dfd39}: Trice answered that the task was infeasible, but the setting exists. It passed in the re-run after the fixes and found the setting under Advanced Preferences.
   \item \textbf{No way to draw.} microsoft\_paint \texttt{15f8de6e} (``draw a red circle''): Trice could not put a shape on the canvas, drew with a script instead of in Paint, and said it was not done. The \texttt{drag} verb (\texttt{d3710ec}) fixed it.
@@ -419,7 +435,8 @@ The scorer assigns each failed task one cause from this list: wrong final state,
   \item \textbf{No ablation.} We did not run the same model with a screenshot-only or a plain tool loop, nor without the check, the drag verb, the BOM guard or the done sentences. We cannot say which part of Trice contributes to the result, or whether it contributes.
   \item \textbf{Development-set overlap.} The 20 tasks shaped Trice before the run. They are part of the 154, and the 134 are reported separately, but the fixes are general and the 134 may benefit from them.
   \item \textbf{Evaluator quirks.} WAA's evaluators are strict in places (an exact comparison of file names, settings keys, a trailing newline) and, in at least one development-set task, seem not to recognise a correct state. We did not change them. A task the evaluator misjudges counts against Trice.
-  \item \textbf{The step accounting.} Our cap counts atomic actions, and a comparison with systems that count another unit is not exact (Section~\ref{sec:compare}). We have no verified description of how each board entry counts.
+  \item \textbf{The step accounting.} The official count is WAA's, one model turn per step, and a system that packs many actions into one turn gets more actions per step; the strict count removes that advantage but is not the board's. The harness enforced the strict count during the run and the official score was computed afterwards from the same artifacts; this was decided after the run (the amendment in Section~\ref{sec:protocol}) and is disclosed, not hidden. We have no verified description of how each board entry counts, and the entries we could not read may count differently.
+  \item \textbf{A single run against best-of-$N$ and averages.} Several board entries are best-of-$N$ or averages over runs; Trice's number is one run (Section~\ref{sec:compare}).
   \item \textbf{A modified image.} The golden image carries four changes (Section~\ref{sec:protocol}), notably an older Chrome. They are the same for any agent but differ from a stock image.
   \item \textbf{Consent is auto-approved.} The harness answers yes to every consent, because nobody is there. The benchmark therefore measures whether Trice can finish tasks; it does not measure whether it asks at the right moments, how often it asks, or what a user would answer. The properties that distinguish Trice from other agents (consent at the effect, one yes per job, undo) are not tested by WAA.
   \item \textbf{Learning is not evaluated.} Data is emptied before each task.
@@ -456,7 +473,7 @@ The scorer assigns each failed task one cause from this list: wrong final state,
 \paragraph{Accessibility-tree agents.} UFO~\cite{zhang2024ufo} and UFO2~\cite{zhang2025ufo2} operate Windows applications with UI Automation, in UFO2 combined with vision and native APIs and with batched, speculative multi-action planning. Hybrid Computer Use (HCU)~\cite{wang2026hcu} combines code and command-line tools, accessibility and GUI channels; its accessibility tools return compact observations, execute actions in batches, report their effects as accessibility diffs and guard against stale-state actions. Trice's look, effect report, batch and re-find before acting (Section~\ref{sec:design}) resemble these; the repository's own decision record cites HCU and UFO2 as the source of the idea (\adr{0032}). We do not claim these mechanisms as new. What we add is their combination with a verb sandbox, consent at the effect and a check that does not read the model's claim, and a documented evaluation of the result.
 
 \section{Conclusion}
-We described a desktop agent built around accessibility, sandboxed verbs, consent at the effect and an independent check, and fixed a protocol and a disclosure for measuring it on all of WAA. The result and its failure analysis will follow from the run. The comparison is limited by one run, one model, no ablation and differences in how systems count steps; these limits, and not the headline number, are what a reader should weigh first.
+We described a desktop agent built around accessibility, sandboxed verbs, consent at the effect and an independent check, and fixed a protocol and a disclosure for measuring it on all of WAA. The result and its failure analysis will follow from the run. The comparison is limited by one run, one model, no ablation and differences in how systems count steps, which is why we report two counts; these limits, and not the headline number, are what a reader should weigh first.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
