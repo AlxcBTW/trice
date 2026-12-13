@@ -201,6 +201,7 @@
   .problem-text svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--problem); }
   .problem-text p { margin: 0; }
   .problem-text .fix { color: var(--ink-2); }
+  .problem-text .fix.alt { font-size: 12px; line-height: 1.4; }
   .thinking-words { color: var(--ink-2); }
   code { font: 0.9em ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace; color: var(--ink); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -287,6 +288,7 @@ const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 const PROBLEM = new Set(["failed", "muted"]);
 const PLACEHOLDER = "Ask anything, or say what to do";
+const LOCAL_MODEL = "For a local model instead, run <code>trice onboard</code>.";
 /** The most reminders the pill lists before it counts the rest. */
 const ROWS = 4;
 /** What a first-time user can try. */
@@ -585,15 +587,17 @@ const island = {
         const box = el("div", "problem-text");
         const words = el("div");
         words.append(el("p", "", state.text));
+        // With the key field, the terminal route is only the other way in: a local model.
+        const fixHtml = state.key ? LOCAL_MODEL : state.fix;
         if (state.key) words.append(keyForm());
-        if (state.fix) {
-          const fix = el("p", "fix");
-          fix.innerHTML = state.fix; // trusted: written by Trice, not by a model
+        if (fixHtml) {
+          const fix = el("p", state.key ? "fix alt" : "fix");
+          fix.innerHTML = fixHtml; // trusted: written by Trice, not by a model
           words.append(fix);
         }
         box.append(icon("failed"), words);
         this.setAnswer(box);
-        this.say(`${state.text} ${state.key ? "Paste a Claude API key to connect one. " : ""}${fixText(state.fix)}`);
+        this.say(`${state.text} ${state.key ? "Paste a Claude API key to connect one. " : ""}${fixText(fixHtml)}`);
         if (state.key) $("key").focus();
         return;
       }
