@@ -2515,7 +2515,7 @@ const REACT: Duration = Duration::from_millis(300);
 /// What clicking and typing say before any look.
 const LOOK_FIRST: &str = "Look at the app first.";
 
-/// What click-at says before any picture.
+/// What click-at and drag say before any picture.
 const SEE_FIRST: &str = "See the app first.";
 
 impl Desktop {
@@ -2844,6 +2844,16 @@ impl trice_verbs::Desktop for Desktop {
         sight
             .window
             .click_at(&sight.shot, x, y, || forward(&sight.window))?;
+        self.acted();
+        Ok(())
+    }
+
+    fn drag(&self, stroke: &trice_core::Stroke) -> std::result::Result<(), String> {
+        let sight = self.sight();
+        let sight = sight.as_ref().ok_or(SEE_FIRST)?;
+        sight
+            .window
+            .drag(&sight.shot, stroke, || forward(&sight.window))?;
         self.acted();
         Ok(())
     }

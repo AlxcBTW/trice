@@ -65,7 +65,7 @@ pub(crate) use apps::{
     WindowTarget, bring_forward, describes_late, find_window, open_windows, operate, read,
     window_at,
 };
-pub(crate) use sight::{click_point, frame, window_rect};
+pub(crate) use sight::{click_point, drag, frame, window_rect};
 pub(crate) use watch::{Watch, watch};
 
 /// A window handle kept as a number, so a `Focus` can cross threads. It is

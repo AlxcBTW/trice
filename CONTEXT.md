@@ -146,6 +146,10 @@ _Avoid_: sleep, delay, polling
 A picture of one app window at one moment, taken only when its look shows too little, scaled down for the model to read. The model points at a place in it, and Trice asks the user before it clicks there.
 _Avoid_: screenshot, snapshot, capture
 
+**Drag**:
+Holding a mouse button down at one point of a picture, moving along a path of points and letting go, as drawing, selecting text, moving a slider or moving a file need. Trice always lets the button go again, and asks the user before it, telling the route by place in the picture.
+_Avoid_: swipe, gesture (a gesture is the user's key)
+
 **Reach**:
 How far clicking a control or pressing keys in an app may go beyond the user, judged by Trice from the control's own name: it stays with the user, reaches other people, or changes something for good.
 _Avoid_: risk, impact, severity

@@ -77,7 +77,7 @@ impl Plan {
     /// next step, so they ask where they act, as in ADR 0029's weakest case.
     pub fn for_apps(autonomy: Autonomy) -> Self {
         Self {
-            at_once: &["click", "click-at", "press-keys", "do-steps"],
+            at_once: &["click", "click-at", "drag", "press-keys", "do-steps"],
             ..Self::new(autonomy)
         }
     }

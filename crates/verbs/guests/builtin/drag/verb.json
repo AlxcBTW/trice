@@ -1,0 +1,90 @@
+{
+  "name": "drag",
+  "does": "Presses the mouse button at one point in the latest picture from see-app, moves along a path and lets go, with every point in the picture's own pixels (x from the left edge, y from the top). Use it where a click is not enough and a control has no number to click by: to draw or paint on a canvas, to select text, to move a slider, to resize or move a window or an object, or to drag a file or an item to another place. \"from\" is where the button goes down and \"to\" lists the points after it, up to 199, ending where the button comes up. A straight drag has one point in \"to\"; for a curve give many points, such as the corners of a polygon that approximates a circle or a freehand line. Trice moves between the points in small steps, so apps see one continuous stroke. \"button\" is left unless you say right or middle; \"hold\" keeps a key down meanwhile, such as shift to extend a selection or keep a shape square. Say in \"what\" the words for what is dragged or drawn, such as the volume slider or a red circle; Trice shows them to the user, who must say yes every time, since from a picture Trice cannot tell what a drag will do. Take a new picture afterwards to see what changed.",
+  "done": "When the steps changed a document, spreadsheet or settings file that the app has open from a file, done means the file holds the change, not only the window: judge it from the file, with read-document where it reads that kind, or from the app no longer showing it as modified. A change that is only on screen is NOT DONE, and what is missing is saving it in its own format, unless the user said not to save.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "object",
+        "description": "Where the button goes down",
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Pixels from the left edge of the latest picture"
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Pixels from the top edge of the latest picture"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      "to": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 199,
+        "description": "The points to move through, in order; the button comes up at the last",
+        "items": {
+          "type": "object",
+          "description": "A point on the path",
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Pixels from the left edge of the latest picture"
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Pixels from the top edge of the latest picture"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "button": {
+        "type": "string",
+        "enum": [
+          "left",
+          "right",
+          "middle"
+        ],
+        "description": "Which button to hold down; left if omitted"
+      },
+      "hold": {
+        "type": "string",
+        "enum": [
+          "shift",
+          "ctrl",
+          "alt"
+        ],
+        "description": "A key to hold down during the whole drag"
+      },
+      "what": {
+        "type": "string",
+        "description": "What is dragged or drawn, in a few words, such as the volume slider"
+      }
+    },
+    "required": [
+      "from",
+      "to",
+      "what"
+    ],
+    "additionalProperties": false
+  },
+  "class": "irreversible",
+  "permissions": [
+    "drag"
+  ]
+}

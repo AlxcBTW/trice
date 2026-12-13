@@ -19,11 +19,14 @@ use objc2_app_kit::{
     NSWindowCollectionBehavior, NSWorkspace,
 };
 use objc2_application_services::{AXError, AXUIElement};
-use objc2_core_foundation::{CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFRetained, CFString, CFType, CGPoint};
+use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton};
 use objc2_foundation::NSString;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::Focus;
+use crate::drag::{self, Pointer};
+use trice_core::{Button, Modifier};
 
 mod apps;
 pub(crate) use apps::{
@@ -461,6 +464,103 @@ pub(crate) fn window_rect(_: &WindowTarget) -> Result<crate::picture::Rect, Stri
 
 pub(crate) fn click_point(_: i32, _: i32) -> Result<(), String> {
     Err(NO_PICTURE.into())
+}
+
+/// A mouse that posts mouse events to the system, as the hardware would.
+/// Positions are points on the screen, as Trice's pictures are measured
+/// in here. Held keys are carried as flags on every event, the way the
+/// system itself reports them to apps.
+struct Mouse {
+    at: (f64, f64),
+    down: Option<Button>,
+    flags: CGEventFlags,
+}
+
+impl Mouse {
+    fn new() -> Self {
+        Self {
+            at: (0.0, 0.0),
+            down: None,
+            flags: CGEventFlags::empty(),
+        }
+    }
+
+    fn post(&self, kind: CGEventType, button: Button) -> Result<(), String> {
+        let button = match button {
+            Button::Left => CGMouseButton::Left,
+            Button::Right => CGMouseButton::Right,
+            Button::Middle => CGMouseButton::Center,
+        };
+        let at = CGPoint::new(self.at.0, self.at.1);
+        let event = CGEvent::new_mouse_event(None, kind, at, button)
+            .ok_or("macOS would not make a mouse event.")?;
+        CGEvent::set_flags(Some(&event), self.flags);
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+        Ok(())
+    }
+}
+
+impl Pointer for Mouse {
+    fn move_to(&mut self, x: i32, y: i32) -> Result<(), String> {
+        self.at = (f64::from(x), f64::from(y));
+        // With a button held the system reports a drag of that button, not
+        // a plain move, and apps draw and select on those.
+        match self.down {
+            Some(Button::Left) => self.post(CGEventType::LeftMouseDragged, Button::Left),
+            Some(Button::Right) => self.post(CGEventType::RightMouseDragged, Button::Right),
+            Some(Button::Middle) => self.post(CGEventType::OtherMouseDragged, Button::Middle),
+            None => self.post(CGEventType::MouseMoved, Button::Left),
+        }
+    }
+
+    fn press(&mut self, button: Button) -> Result<(), String> {
+        let kind = match button {
+            Button::Left => CGEventType::LeftMouseDown,
+            Button::Right => CGEventType::RightMouseDown,
+            Button::Middle => CGEventType::OtherMouseDown,
+        };
+        self.post(kind, button)?;
+        self.down = Some(button);
+        Ok(())
+    }
+
+    fn release(&mut self, button: Button) -> Result<(), String> {
+        let kind = match button {
+            Button::Left => CGEventType::LeftMouseUp,
+            Button::Right => CGEventType::RightMouseUp,
+            Button::Middle => CGEventType::OtherMouseUp,
+        };
+        self.down = None;
+        self.post(kind, button)
+    }
+
+    fn hold(&mut self, key: Modifier, down: bool) -> Result<(), String> {
+        let flag = match key {
+            Modifier::Shift => CGEventFlags::MaskShift,
+            Modifier::Ctrl => CGEventFlags::MaskControl,
+            Modifier::Alt => CGEventFlags::MaskAlternate,
+        };
+        self.flags.set(flag, down);
+        Ok(())
+    }
+}
+
+/// Drags along `path`, points on the screen, with `button` down and
+/// `hold` held, after which the pointer goes back to where it was.
+pub(crate) fn drag(
+    path: &[(i32, i32)],
+    button: Button,
+    hold: Option<Modifier>,
+) -> Result<(), String> {
+    let before = CGEvent::new(None).map(|event| CGEvent::location(Some(&event)));
+    let mut mouse = Mouse::new();
+    let dragged = drag::perform(&mut mouse, path, button, hold, &drag::PACE);
+    if let Some(before) = before {
+        mouse.at = (before.x, before.y);
+        mouse.down = None;
+        let _ = mouse.post(CGEventType::MouseMoved, Button::Left);
+    }
+    dragged
 }
 
 /// Nothing watches here yet.

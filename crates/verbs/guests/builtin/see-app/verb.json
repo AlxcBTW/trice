@@ -1,6 +1,6 @@
 {
   "name": "see-app",
-  "does": "Takes a picture of the front window of an app and hands it to you to look at. It is the last resort. Use it only when look-at-app shows too little to work with, as in games, drawing and canvas apps, remote desktops, or apps whose controls have no names. Where look-at-app numbers the controls, work with click and type-into instead; they are exact, and a picture costs far more. Leave out app for the app the user was working in. You may then click a point in the picture with click-at; take a new picture after each change, since click-at goes by the latest one.",
+  "does": "Takes a picture of the front window of an app and hands it to you to look at. It is the last resort. Use it only when look-at-app shows too little to work with, as in games, drawing and canvas apps, remote desktops, or apps whose controls have no names. Where look-at-app numbers the controls, work with click and type-into instead; they are exact, and a picture costs far more. Leave out app for the app the user was working in. You may then click a point in the picture with click-at, or press, move and let go along a path with drag; take a new picture after each change, since both go by the latest one.",
   "input": {
     "type": "object",
     "properties": {
