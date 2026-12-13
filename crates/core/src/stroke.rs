@@ -1,5 +1,5 @@
 //! A drag: the mouse button goes down at one point, moves along a path and
-//! comes up (ADR 0036). Only what can be decided without a screen lives
+//! comes up (ADR 0037). Only what can be decided without a screen lives
 //! here: whether a path is one Trice will make, and what to tell the user
 //! about it.
 

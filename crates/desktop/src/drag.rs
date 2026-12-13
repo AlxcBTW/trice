@@ -112,6 +112,9 @@ pub(crate) fn perform(
             pointer.hold(key, true)?;
         }
         pointer.move_to(x, y)?;
+        // Apps that draw their own controls take a press only once the
+        // pointer has been seen over them.
+        thread::sleep(pace.edge);
         pointer.press(button)?;
         pressed = true;
         thread::sleep(pace.edge);

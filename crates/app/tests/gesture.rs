@@ -642,8 +642,10 @@ fn a_drag_across_a_line_of_text_selects_it() {
     });
     assert!(
         selected.is_some(),
-        "the drag selected {:?}, not {LINE:?}; {out}",
-        trice_desktop::selected()
+        "the drag selected {:?}, not {LINE:?}; Notepad holds {} lines, {} has the keyboard; {out}",
+        trice_desktop::selected(),
+        field.text().map_or(0, |text| text.lines().count()),
+        holder()
     );
     let episode = last(|e| e.text == "Select the line in the middle of Notepad")
         .expect("the request was logged");

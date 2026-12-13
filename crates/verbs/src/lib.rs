@@ -1883,7 +1883,7 @@ impl bindings::trice::verb::desktop::Host for Run {
         }
         // A drag may draw, select, move a file or drop it on the bin, and
         // from a picture Trice cannot tell which: it asks under every
-        // autonomy, as click-at does (ADR 0021, ADR 0036). The words for what
+        // autonomy, as click-at does (ADR 0021, ADR 0037). The words for what
         // is dragged are the model's, so they are quoted; the route is
         // Trice's own, told by place, not by number.
         let said = cut(&what, WHAT);
