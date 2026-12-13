@@ -1,6 +1,6 @@
 //! A drag on the screen: the button goes down, the pointer moves along a
 //! path in small steps with short pauses, and the button comes up (ADR
-//! 0036). The seam is [`Pointer`]: each platform moves a real one, and the
+//! 0037). The seam is [`Pointer`]: each platform moves a real one, and the
 //! tests move one that only remembers.
 
 use std::thread;
@@ -91,8 +91,9 @@ fn distance(a: (i32, i32), b: (i32, i32)) -> f64 {
 
 /// Drags `pointer` along `path` (the start first) with `button` down and
 /// `hold` held. Whatever fails on the way, the button comes up and the key
-/// goes up before this returns, so that no button or key stays stuck; the
-/// first failure is what it returns.
+/// goes up before this returns, so that no button or key stays stuck. Every
+/// failure is reported, the first as it came and a failed release or key-up
+/// after it, so that the caller learns when a button may still be down.
 pub(crate) fn perform(
     pointer: &mut impl Pointer,
     path: &[(i32, i32)],
@@ -125,16 +126,25 @@ pub(crate) fn perform(
         thread::sleep(pace.edge);
         Ok(())
     })();
-    let released = if pressed {
-        pointer.release(button)
-    } else {
-        Ok(())
-    };
-    let let_up = match (held, hold) {
-        (true, Some(key)) => pointer.hold(key, false),
-        _ => Ok(()),
-    };
-    drag.and(released).and(let_up)
+    let mut failures: Vec<String> = drag.err().into_iter().collect();
+    if pressed && let Err(why) = pointer.release(button) {
+        failures.push(format!(
+            "The {} mouse button may still be down: {why}",
+            button.name()
+        ));
+    }
+    if let (true, Some(key)) = (held, hold)
+        && let Err(why) = pointer.hold(key, false)
+    {
+        failures.push(format!("{} may still be held down: {why}", key.name()));
+    }
+    match failures.len() {
+        0 => Ok(()),
+        _ => {
+            eprintln!("drag: {}", failures.join(" "));
+            Err(failures.join(" "))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -146,6 +156,10 @@ mod tests {
         did: Vec<String>,
         /// The call, counted from 1, that fails.
         fails_at: Option<usize>,
+        /// Letting go of the button fails.
+        release_fails: bool,
+        /// Letting a key up fails.
+        up_fails: bool,
     }
 
     impl Remembers {
@@ -166,10 +180,11 @@ mod tests {
             self.note(format!("press {}", button.name()))
         }
         fn release(&mut self, button: Button) -> Result<(), String> {
-            // Letting go always works here, so that a failure is seen to
-            // come from the call it was set for.
             self.did.push(format!("release {}", button.name()));
-            Ok(())
+            match self.release_fails {
+                true => Err("stuck".into()),
+                false => Ok(()),
+            }
         }
         fn hold(&mut self, key: Modifier, down: bool) -> Result<(), String> {
             let what = format!("{} {}", if down { "down" } else { "up" }, key.name());
@@ -177,7 +192,10 @@ mod tests {
                 true => self.note(what),
                 false => {
                     self.did.push(what);
-                    Ok(())
+                    match self.up_fails {
+                        true => Err("jammed".into()),
+                        false => Ok(()),
+                    }
                 }
             }
         }
@@ -264,6 +282,45 @@ mod tests {
                 "release right",
                 "up Shift"
             ]
+        );
+    }
+
+    #[test]
+    fn every_failure_to_let_go_is_told() {
+        let path = [(0, 0), (30, 0)];
+        // A move fails and the release fails too: both are in the answer.
+        let mut mouse = Remembers {
+            fails_at: Some(5),
+            release_fails: true,
+            up_fails: true,
+            ..Remembers::default()
+        };
+        let said = perform(
+            &mut mouse,
+            &path,
+            Button::Left,
+            Some(Modifier::Ctrl),
+            &QUICK,
+        )
+        .unwrap_err();
+        assert!(said.starts_with("refused"), "{said}");
+        assert!(
+            said.contains("left mouse button may still be down: stuck"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Ctrl may still be held down: jammed"),
+            "{said}"
+        );
+        // A drag that went well but could not let go is no success.
+        let mut mouse = Remembers {
+            release_fails: true,
+            ..Remembers::default()
+        };
+        let said = perform(&mut mouse, &path, Button::Right, None, &QUICK).unwrap_err();
+        assert!(
+            said.contains("right mouse button may still be down"),
+            "{said}"
         );
     }
 

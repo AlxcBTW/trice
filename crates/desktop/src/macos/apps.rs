@@ -111,6 +111,13 @@ fn front_window(target: &WindowTarget) -> Result<(String, CFRetained<AXUIElement
     Ok((name, window))
 }
 
+/// The title of the window the Accessibility read takes, which `bring_forward`
+/// raises: the focused or the main window.
+pub(super) fn front_title(target: &WindowTarget) -> Option<String> {
+    let (_, window) = front_window(target).ok()?;
+    Some(text_of(&window, "AXTitle"))
+}
+
 pub(crate) fn read(target: &WindowTarget) -> Result<Read, String> {
     let (app, window) = front_window(target)?;
     let mut read = Read {
