@@ -88,6 +88,8 @@ jobs:
           repository: microsoft/WindowsAgentArena
           ref: ${{ env.WAA_COMMIT }}
           path: waa
+      - name: Test how the summary counts steps
+        run: python3 bench/waa/scripts/test_summarize.py
       - id: pick
         run: |
           matrix=$(python3 bench/waa/scripts/select_tasks.py waa/src/win-arena-container/client "$TASKS" "${{ inputs.shards || '1' }}")
