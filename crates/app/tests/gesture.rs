@@ -602,7 +602,12 @@ fn a_drag_across_a_line_of_text_selects_it() {
     });
     let (notepad, field) = notepad();
     let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
-    keys.text(&format!("{LINE}\n").repeat(LINES)).unwrap();
+    // Return keys, not "\n" in the text, which Notepad may take as two line
+    // breaks and leave a blank line between the lines.
+    for _ in 0..LINES {
+        keys.text(LINE).unwrap();
+        keys.key(Key::Return, Direction::Click).unwrap();
+    }
     wait(Duration::from_secs(60), || {
         field
             .text()
