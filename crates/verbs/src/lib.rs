@@ -48,6 +48,7 @@ use bindings::trice::verb::desktop::{
 };
 
 mod batch;
+mod bom;
 mod grown;
 mod job;
 pub use job::{Plan, Undo};
@@ -890,6 +891,11 @@ pub struct Contract {
     /// behind, such as a reminder.
     #[serde(default)]
     pub inverse: Option<String>,
+    /// What done means once this verb has acted, for the check that looks
+    /// at the apps afterwards (ADR 0036). Only a verb whose report cannot
+    /// confirm its effect has one.
+    #[serde(default)]
+    pub done: Option<String>,
 }
 
 impl Contract {
@@ -1956,6 +1962,11 @@ impl bindings::trice::verb::desktop::Host for Run {
             return Err(format!(
                 "Give one command of 1 to {COMMAND} characters, short enough for the user to read."
             ));
+        }
+        if shell == "PowerShell"
+            && let Some(why) = bom::hazard(command)
+        {
+            return Err(why.into());
         }
         // Every command is shown and asked, under any autonomy: what it
         // does cannot be told from its words (ADR 0020).
@@ -3711,6 +3722,42 @@ mod tests {
         assert!(
             names.contains(&"read-document".to_owned())
                 && !names.contains(&"edit-spreadsheet".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_verb_whose_report_cannot_confirm_its_effect_says_what_done_means() {
+        let (verbs, _) = builtin();
+        for contract in verbs.contracts() {
+            assert_eq!(
+                contract.done.is_some(),
+                !contract.confirms_itself(),
+                "{}",
+                contract.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_command_that_would_write_a_byte_order_mark_into_json_is_refused_unasked() {
+        let (verbs, desktop) = builtin();
+        let asked = Arc::new(Mutex::new(0));
+        let counting: Ask = {
+            let asked = Arc::clone(&asked);
+            Arc::new(move |_: &Consent| {
+                *asked.lock().unwrap() += 1;
+                true
+            })
+        };
+        let input = r#"{"command":"$t | Set-Content settings.json -Encoding UTF8"}"#;
+        let refused = verbs.run_asking("run-command", input, counting).said;
+        assert!(refused.unwrap_err().starts_with("Not run:"));
+        assert_eq!(*asked.lock().unwrap(), 0);
+        assert!(
+            desktop
+                .asked()
+                .iter()
+                .all(|done| !done.starts_with("command"))
         );
     }
 

@@ -1,6 +1,7 @@
 {
   "name": "click",
   "does": "Clicks a control in an app as the user would: presses a button, follows a link, toggles a checkbox, picks an entry, a tab or a menu item, or opens a menu. The control is the one the latest look-at-app numbers so. Use it to work in an app the way the user would. It reports what the click changed in the window: the title, controls that appeared with their new numbers, controls that went away, and values or states that changed, or the whole new window when it changed a lot, or that nothing changed. The numbers then refer to the window as it is now, so do not look again before clicking on. Trice asks the user first when the control may send, share, buy or delete something.",
+  "done": "When the steps changed a document, spreadsheet or settings file that the app has open from a file, done means the file holds the change, not only the window: judge it from the file, with read-document where it reads that kind, or from the app no longer showing it as modified. A change that is only on screen is NOT DONE, and what is missing is saving it in its own format, unless the user said not to save.",
   "input": {
     "type": "object",
     "properties": {

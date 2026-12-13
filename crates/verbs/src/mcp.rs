@@ -683,6 +683,7 @@ pub fn offer(
                 },
                 credit: None,
                 inverse: None,
+                done: None,
             },
             tool: tool.name.clone(),
             server: server.to_owned(),
