@@ -70,7 +70,7 @@ fn add_token(
         &remote(url),
         name,
         || token.map(str::to_owned),
-        &[],
+        &Secrets::default(),
         || Ok(tools()),
     )
 }
@@ -139,7 +139,7 @@ fn nothing_is_kept_when_the_server_cannot_be_read_or_lists_nothing() {
         &remote(url),
         None,
         || Some("t".into()),
-        &[],
+        &Secrets::default(),
         || Err("example.com wants a sign-in.".into()),
     )
     .unwrap_err();
@@ -151,7 +151,7 @@ fn nothing_is_kept_when_the_server_cannot_be_read_or_lists_nothing() {
             &remote(url),
             None,
             || None,
-            &[],
+            &Secrets::default(),
             || Ok(vec![])
         )
         .is_err()
@@ -311,17 +311,39 @@ fn an_address_a_known_name_and_a_command_are_told_apart() {
     assert!(wish(&[]).is_err());
 }
 
+#[test]
+fn a_key_in_the_address_is_set_apart_and_a_header_is_asked_for() {
+    let exa = wish(&["https://mcp.exa.ai/mcp?exaApiKey=k-1", "exa"]).unwrap();
+    assert_eq!(exa.source, remote("https://mcp.exa.ai/mcp"));
+    assert_eq!(exa.given.query.as_deref(), Some("exaApiKey=k-1"));
+    let parallel = wish(&["https://search.parallel.ai/mcp", "--header", "x-api-key"]).unwrap();
+    assert_eq!(parallel.header_names, ["x-api-key"]);
+    assert_eq!(parallel.given, Secrets::default());
+    assert!(wish(&["https://example.com/mcp", "--header", "Authorization"]).is_err());
+    assert!(wish(&["https://example.com/mcp", "--header"]).is_err());
+    assert!(wish(&["--command", "x", "--header", "x-api-key", "n"]).is_err());
+}
+
 // ---- the whole of adding -------------------------------------------------
 
 /// A server that wants `Bearer secret-access`, and says so with 401.
 fn protected(accept: Option<&'static str>) -> String {
+    guarded(move |_, auth, _| accept.is_none_or(|token| auth == format!("Bearer {token}")))
+}
+
+/// A server that answers a request only if `allowed` says so of the path
+/// and query it went to, its Authorization and its `x-api-key`, and says
+/// 401 otherwise.
+fn guarded(allowed: impl Fn(&str, &str, &str) -> bool + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/mcp", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let (mut line, mut length, mut auth) = (String::new(), 0, String::new());
+            let mut key = String::new();
             reader.read_line(&mut line).unwrap();
+            let target = line.split(' ').nth(1).unwrap_or_default().to_owned();
             loop {
                 line.clear();
                 reader.read_line(&mut line).unwrap();
@@ -335,13 +357,15 @@ fn protected(accept: Option<&'static str>) -> String {
                 if header.starts_with("authorization:") {
                     auth = line.trim_end()[14..].trim().to_owned();
                 }
+                if header.starts_with("x-api-key:") {
+                    key = line.trim_end()[10..].trim().to_owned();
+                }
             }
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
             let mut out = stream;
-            let allowed = accept.is_none_or(|token| auth == format!("Bearer {token}"));
-            if !allowed {
+            if !allowed(&target, &auth, &key) {
                 let _ = out.write_all(
                     b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer\r\n\
                       Content-Length: 0\r\nConnection: close\r\n\r\n",
@@ -443,12 +467,82 @@ fn a_server_that_asks_for_nothing_is_added_without_a_prompt() {
     let _ = fs::remove_dir_all(paths.servers.parent().unwrap());
 }
 
+#[test]
+fn a_key_in_a_header_or_the_address_is_kept_in_the_keychain_and_sent_again() {
+    let paths = folder("keyed");
+    let keys = memory();
+    let url = guarded(|target, auth, key| {
+        target == "/mcp?apiKey=q-secret" && key == "h-secret" && auth.is_empty()
+    });
+    let mut wish = wish_for(&url);
+    wish.given = Secrets {
+        headers: vec![("x-api-key".into(), "h-secret".into())],
+        query: Some("apiKey=q-secret".into()),
+        ..Secrets::default()
+    };
+    let added = add_with(&paths, &shared(&keys), &Played::default(), &wish).unwrap();
+    assert_eq!(added.reading, 1);
+    assert!(!holds(&paths.servers, "secret"), "no key in the file");
+    assert!(holds(&paths.servers, "x-api-key"));
+    assert_eq!(
+        keys.get("svc#header#x-api-key").as_deref(),
+        Some("h-secret")
+    );
+    assert_eq!(keys.get("svc#query").as_deref(), Some("apiKey=q-secret"));
+    assert_eq!(keys.get("svc"), None);
+    assert!(lines(&paths, keys.as_ref())[0].contains("key kept"));
+
+    // Started again from what was kept, it is reached with its keys.
+    let remotes = load(&paths, &shared(&keys));
+    assert_eq!(remotes[0].server.tools().unwrap().len(), 2);
+
+    remove(&paths, keys.as_ref(), "svc").unwrap();
+    assert!(
+        keys.0.lock().unwrap().is_empty(),
+        "removing forgets every key"
+    );
+    let _ = fs::remove_dir_all(paths.servers.parent().unwrap());
+}
+
+#[test]
+fn a_header_asked_for_is_typed_hidden_and_a_token_given_is_used_without_asking() {
+    let paths = folder("asked");
+    let keys = memory();
+    let url = guarded(|_, auth, key| key == "typed" || auth == "Bearer given");
+    let io = Played {
+        interactive: true,
+        secrets: vec![("x-api-key".into(), "typed".into())],
+        ..Played::default()
+    };
+    let mut wish = wish_for(&url);
+    wish.header_names = vec!["x-api-key".into()];
+    add_with(&paths, &shared(&keys), &io, &wish).unwrap();
+    assert_eq!(keys.get("svc#header#x-api-key").as_deref(), Some("typed"));
+    assert!(
+        add_with(&paths, &shared(&keys), &Played::default(), &wish).is_err(),
+        "without a terminal a header cannot be asked for"
+    );
+
+    let mut given = wish_for(&url);
+    given.bearer = Some("given".into());
+    add_with(&paths, &shared(&keys), &Played::default(), &given).unwrap();
+    assert_eq!(keys.get("svc").as_deref(), Some("given"));
+    assert_eq!(keys.get("svc#header#x-api-key"), None, "the old key goes");
+    given.bearer = Some("wrong".into());
+    let refused = add_with(&paths, &shared(&keys), &Played::default(), &given).unwrap_err();
+    assert!(refused.contains("did not take the token"), "{refused}");
+    let _ = fs::remove_dir_all(paths.servers.parent().unwrap());
+}
+
 fn wish_for(url: &str) -> Wish {
     Wish {
         source: remote(url),
         name: Some("svc".into()),
         token: false,
         secret_names: vec![],
+        header_names: vec![],
+        given: Secrets::default(),
+        bearer: None,
         known: None,
     }
 }
@@ -537,6 +631,9 @@ fn local_wish(program: &str, args: &[&str], secret: &[&str]) -> Wish {
         name: Some("files".into()),
         token: false,
         secret_names: secret.iter().map(|s| (*s).to_owned()).collect(),
+        header_names: vec![],
+        given: Secrets::default(),
+        bearer: None,
         known: None,
     }
 }

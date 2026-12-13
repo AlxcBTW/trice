@@ -148,9 +148,12 @@ Trice works the apps on your computer. A service such as Linear, GitHub or Notio
 trice add linear                      # opens your browser to sign in
 trice add https://example.com/mcp     # any remote server, by address
 trice add github --token              # an access token instead of the browser
+trice add https://search.parallel.ai/mcp --header x-api-key   # a key the server takes in a header
 ```
 
 `trice add` with a word it does not know lists the servers it knows: Linear, GitHub, Stripe, Atlassian, Zapier, Notion, Sentry and Supabase.
+
+Servers you already use in Claude Code, Claude Desktop or Cursor come over in one step: `trice add --from claude` adds them all, and `trice add --from claude context7 exa` only those named (`--from cursor`, or the path of a settings file, work the same way). Their keys, whether in a header, in the address or in the environment, go to your system keychain and never into Trice's own file.
 
 Each of the server's tools becomes a verb, such as `linear-create-issue`. Tools that say they only read run unasked; every other call first shows you the server, the tool and the exact arguments. Sign-ins and access tokens stay in your system keychain, and Trice renews a sign-in itself; when that stops working it tells you to run `trice add` again.
 
@@ -191,6 +194,7 @@ It runs with your rights, so Trice shows the exact command and asks once before 
 | `trice routines` | Lists your routines and when each runs next |
 | `trice report` | Summarises your local log: what Trice learned, how often its own check found the work done, how many tokens a request took, and where its time went |
 | `trice add URL [NAME]`, `trice remove NAME` | Adds or removes a remote MCP server and its tools |
+| `trice add --from claude [NAME ...]` | Adds the MCP servers you already use in Claude Code and Claude Desktop (or `--from cursor`) |
 | `trice run` | Runs Trice in the terminal, for development |
 | `trice transcribe <file.wav>` | Measures speech recognition on a recording |
 | `trice uninstall` | Removes Trice from login |

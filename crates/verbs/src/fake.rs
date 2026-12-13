@@ -45,6 +45,10 @@ pub struct Seen {
     pub session: Option<String>,
     pub version: Option<String>,
     pub authorization: Option<String>,
+    /// The path and query it was sent to.
+    pub target: String,
+    /// The `x-api-key` header, where a server takes its key.
+    pub key: Option<String>,
     pub body: Value,
 }
 
@@ -93,7 +97,8 @@ fn serve(stream: TcpStream, plan: &Plan, seen: &Mutex<Vec<Seen>>, forgot: &mut b
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut line = String::new();
     let mut length = 0;
-    let (mut session, mut version, mut authorization) = (None, None, None);
+    let (mut session, mut version, mut authorization, mut key) = (None, None, None, None);
+    let mut target = None;
     loop {
         line.clear();
         if reader.read_line(&mut line).unwrap_or(0) == 0 {
@@ -103,6 +108,10 @@ fn serve(stream: TcpStream, plan: &Plan, seen: &Mutex<Vec<Seen>>, forgot: &mut b
         if line.is_empty() {
             break;
         }
+        if target.is_none() {
+            target = Some(line.split(' ').nth(1).unwrap_or_default().to_owned());
+            continue;
+        }
         if let Some((name, value)) = line.split_once(':') {
             let value = value.trim().to_owned();
             match name.to_ascii_lowercase().as_str() {
@@ -110,6 +119,7 @@ fn serve(stream: TcpStream, plan: &Plan, seen: &Mutex<Vec<Seen>>, forgot: &mut b
                 "mcp-session-id" => session = Some(value),
                 "mcp-protocol-version" => version = Some(value),
                 "authorization" => authorization = Some(value),
+                "x-api-key" => key = Some(value),
                 _ => {}
             }
         }
@@ -123,6 +133,8 @@ fn serve(stream: TcpStream, plan: &Plan, seen: &Mutex<Vec<Seen>>, forgot: &mut b
         session: session.clone(),
         version,
         authorization: authorization.clone(),
+        target: target.unwrap_or_default(),
+        key,
         body: body.clone(),
     });
     let mut out = stream;

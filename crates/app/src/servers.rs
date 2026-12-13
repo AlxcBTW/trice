@@ -184,9 +184,68 @@ struct Entry {
     url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     local: Option<Local>,
+    /// Names of the headers a remote server takes a key in; their values
+    /// are in the keychain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    headers: Vec<String>,
+    /// Whether its address takes a query, which is in the keychain: some
+    /// servers take their key there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    query: bool,
     /// When its tools were listed, in Unix milliseconds.
     fetched_ms: i64,
     tools: Vec<Tool>,
+}
+
+/// The secrets of a server besides its token or sign-in, as they are
+/// given when it is added. The keychain keeps them; the file names them.
+#[derive(Default, Clone, PartialEq, Eq)]
+pub struct Secrets {
+    /// Environment variables of a local server.
+    pub env: Vec<(String, String)>,
+    /// Headers a remote server takes a key in, such as `x-api-key`.
+    pub headers: Vec<(String, String)>,
+    /// What follows `?` in a remote server's address, where it takes its
+    /// key in the address.
+    pub query: Option<String>,
+}
+
+/// Names only: a value printed by mistake would show a key.
+impl std::fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names = |pairs: &[(String, String)]| -> Vec<String> {
+            pairs.iter().map(|(name, _)| name.clone()).collect()
+        };
+        f.debug_struct("Secrets")
+            .field("env", &names(&self.env))
+            .field("headers", &names(&self.headers))
+            .field("query", &self.query.is_some())
+            .finish()
+    }
+}
+
+/// Where the value of the header `header` of server `name` is kept.
+fn header_key(name: &str, header: &str) -> String {
+    format!("{name}#header#{}", header.to_ascii_lowercase())
+}
+
+/// Where the query of server `name` is kept.
+fn query_key(name: &str) -> String {
+    format!("{name}#query")
+}
+
+/// Forgets what the keychain keeps for `entry` besides its token.
+fn forget_secrets(keys: &dyn Keychain, entry: &Entry) -> Result<(), String> {
+    for variable in entry.local.iter().flat_map(|l| &l.secrets) {
+        keys.forget(&env_key(&entry.name, variable))?;
+    }
+    for header in &entry.headers {
+        keys.forget(&header_key(&entry.name, header))?;
+    }
+    if entry.query {
+        keys.forget(&query_key(&entry.name))?;
+    }
+    Ok(())
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -236,15 +295,15 @@ pub struct Added {
 
 /// Adds the server at `source`, or replaces the one of the same name:
 /// reads its tools with `list`, keeps them, and keeps what `kept` gives
-/// (an access token or a sign-in) and the secret environment variables
-/// `secrets` in `keys`. The name is `name`, or comes from the host.
+/// (an access token or a sign-in) and its other `secrets` in `keys`. The
+/// name is `name`, or comes from the host.
 pub fn add(
     paths: &Paths,
     keys: &dyn Keychain,
     source: &Source,
     name: Option<&str>,
     kept: impl FnOnce() -> Option<String>,
-    secrets: &[(String, String)],
+    secrets: &Secrets,
     list: impl FnOnce() -> Result<Vec<Tool>, String>,
 ) -> Result<Added, String> {
     let (host, url, local) = match source {
@@ -277,22 +336,32 @@ pub fn add(
     // What the server of this name had in the keychain goes, as the new
     // one brings its own.
     if let Some(old) = file.servers.iter().find(|entry| entry.name == name) {
-        for variable in old.local.iter().flat_map(|l| &l.secrets) {
-            keys.forget(&env_key(&name, variable))?;
-        }
+        forget_secrets(keys, old)?;
     }
     match kept() {
         Some(value) => keys.set(&name, &value)?,
         None => keys.forget(&name)?,
     }
-    for (variable, value) in secrets {
+    for (variable, value) in &secrets.env {
         keys.set(&env_key(&name, variable), value)?;
+    }
+    for (header, value) in &secrets.headers {
+        keys.set(&header_key(&name, header), value)?;
+    }
+    if let Some(query) = &secrets.query {
+        keys.set(&query_key(&name), query)?;
     }
     file.servers.retain(|entry| entry.name != name);
     file.servers.push(Entry {
         name: name.clone(),
         url,
         local,
+        headers: secrets
+            .headers
+            .iter()
+            .map(|(header, _)| header.clone())
+            .collect(),
+        query: secrets.query.is_some(),
         fetched_ms: now(),
         tools,
     });
@@ -324,9 +393,7 @@ pub fn remove(paths: &Paths, keys: &dyn Keychain, name: &str) -> Result<(), Stri
             ),
         });
     };
-    for variable in entry.local.iter().flat_map(|l| &l.secrets) {
-        keys.forget(&env_key(name, variable))?;
-    }
+    forget_secrets(keys, &entry)?;
     keys.forget(name)?;
     kept.servers.retain(|entry| entry.name != name);
     write(paths, &kept)
@@ -374,18 +441,33 @@ fn server_of(entry: &Entry, keys: &Arc<dyn Keychain>) -> Option<Server> {
         }
         return Some(Server::local(&local.program, &local.args, env).idle_after(IDLE));
     }
+    let headers: Vec<(String, String)> = entry
+        .headers
+        .iter()
+        .filter_map(|header| {
+            let value = keys.get(&header_key(&entry.name, header))?;
+            Some((header.clone(), value))
+        })
+        .collect();
+    let query = match entry.query {
+        true => keys.get(&query_key(&entry.name)),
+        false => None,
+    };
     let kept = keys.get(&entry.name);
-    if let Some(kept) = &kept
-        && Tokens::from_kept(kept).is_some()
-    {
-        let store = Arc::new(KeyStore {
-            keys: Arc::clone(keys),
-            name: entry.name.clone(),
-        });
-        let signed = Signed::open(&entry.name, store)?;
-        return Server::with_auth(&entry.url, Arc::new(signed)).ok();
-    }
-    Server::new(&entry.url, kept).ok()
+    let server = match &kept {
+        Some(signed) if Tokens::from_kept(signed).is_some() => {
+            let store = Arc::new(KeyStore {
+                keys: Arc::clone(keys),
+                name: entry.name.clone(),
+            });
+            let signed = Signed::open(&entry.name, store)?;
+            Server::with_auth(&entry.url, Arc::new(signed))
+        }
+        _ => Server::new(&entry.url, kept),
+    };
+    server
+        .and_then(|server| server.with_secrets(headers, query))
+        .ok()
 }
 
 /// The servers as Trice starts with them: from what was kept, without
@@ -469,10 +551,14 @@ pub fn lines(paths: &Paths, keys: &dyn Keychain) -> Vec<String> {
                 ),
                 None => (
                     entry.url.clone(),
-                    match keys.get(&entry.name) {
-                        Some(kept) if Tokens::from_kept(&kept).is_some() => "signed in",
-                        Some(_) => "token kept",
-                        None => "no token",
+                    match (
+                        keys.get(&entry.name),
+                        !entry.headers.is_empty() || entry.query,
+                    ) {
+                        (Some(kept), _) if Tokens::from_kept(&kept).is_some() => "signed in",
+                        (Some(_), _) => "token kept",
+                        (None, true) => "key kept",
+                        (None, false) => "no token",
                     }
                     .to_owned(),
                 ),
@@ -489,7 +575,6 @@ pub fn lines(paths: &Paths, keys: &dyn Keychain) -> Vec<String> {
 // ---- adding --------------------------------------------------------------
 
 /// What `trice add` was asked to do.
-#[derive(Debug)]
 pub struct Wish {
     /// Where the server is.
     pub source: Source,
@@ -499,8 +584,31 @@ pub struct Wish {
     pub token: bool,
     /// Secret environment variables of a local server, to ask for.
     pub secret_names: Vec<String>,
+    /// Headers a remote server takes a key in, to ask for.
+    pub header_names: Vec<String>,
+    /// Secrets already given: the query of the address, or what another
+    /// app's settings held.
+    pub given: Secrets,
+    /// An access token already given, from another app's settings.
+    pub bearer: Option<String>,
     /// The well-known server it was asked for by name, if so.
     pub known: Option<&'static Known>,
+}
+
+/// Without the token: a value printed by mistake would show it.
+impl std::fmt::Debug for Wish {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Wish")
+            .field("source", &self.source)
+            .field("name", &self.name)
+            .field("token", &self.token)
+            .field("secret_names", &self.secret_names)
+            .field("header_names", &self.header_names)
+            .field("given", &self.given)
+            .field("bearer", &self.bearer.is_some())
+            .field("known", &self.known)
+            .finish()
+    }
 }
 
 /// Reads the arguments of `trice add`.
@@ -508,11 +616,17 @@ pub fn parse_add(args: &[&str]) -> Result<Wish, String> {
     let mut command: Option<&str> = None;
     let mut env = BTreeMap::new();
     let mut secret_names: Vec<String> = Vec::new();
+    let mut header_names: Vec<String> = Vec::new();
     let mut token = false;
     let mut words = Vec::new();
     let mut it = args.iter().copied();
     while let Some(arg) = it.next() {
         match arg {
+            "--header" => {
+                let header = it.next().ok_or("--header needs a header name.")?;
+                mcp::header_ok(header)?;
+                header_names.push(header.to_owned());
+            }
             "--command" => {
                 command = Some(
                     it.next()
@@ -538,8 +652,8 @@ pub fn parse_add(args: &[&str]) -> Result<Wish, String> {
         }
     }
     if let Some(command) = command {
-        if token {
-            return Err("--token is for remote servers.".into());
+        if token || !header_names.is_empty() {
+            return Err("--token and --header are for remote servers.".into());
         }
         let [name] = words.as_slice() else {
             return Err("trice add --command \"PROGRAM ARGS\" NAME needs exactly one name.".into());
@@ -559,6 +673,9 @@ pub fn parse_add(args: &[&str]) -> Result<Wish, String> {
             name: Some((*name).to_owned()),
             token: false,
             secret_names,
+            header_names,
+            given: Secrets::default(),
+            bearer: None,
             known: None,
         });
     }
@@ -574,11 +691,23 @@ pub fn parse_add(args: &[&str]) -> Result<Wish, String> {
         ),
     };
     if target.contains("://") {
+        // A key in the address goes to the keychain; the address is kept
+        // without it.
+        let (address, query) = match target.split_once('?') {
+            Some((address, query)) => (address, Some(query.to_owned())),
+            None => (target, None),
+        };
         return Ok(Wish {
-            source: Source::Remote(target.to_owned()),
+            source: Source::Remote(address.to_owned()),
             name,
             token,
             secret_names,
+            header_names,
+            given: Secrets {
+                query: query.filter(|query| !query.is_empty()),
+                ..Secrets::default()
+            },
+            bearer: None,
             known: None,
         });
     }
@@ -594,6 +723,9 @@ pub fn parse_add(args: &[&str]) -> Result<Wish, String> {
         name: Some(name.unwrap_or_else(|| known.key.to_owned())),
         token,
         secret_names,
+        header_names,
+        given: Secrets::default(),
+        bearer: None,
         known: Some(known),
     })
 }
@@ -652,12 +784,33 @@ fn add_remote(
         }
         None => mcp::name_from(&host),
     };
-    let probe = Server::new(url, None)?;
+    let mut given = wish.given.clone();
+    if !wish.header_names.is_empty() && !io.interactive() {
+        return Err("Trice can ask for the value of a header only in a terminal.".into());
+    }
+    for header in &wish.header_names {
+        let value = io.secret(header)?;
+        if value.trim().is_empty() {
+            return Err(format!(
+                "No value was given for {header}, so nothing was added."
+            ));
+        }
+        given
+            .headers
+            .push((header.clone(), value.trim().to_owned()));
+    }
+    let secret = |server: Server| server.with_secrets(given.headers.clone(), given.query.clone());
+    let probe = secret(Server::new(url, wish.bearer.clone())?)?;
     let challenge = probe.challenge()?;
     let mut staged: Option<Arc<Staged>> = None;
-    let mut typed: Option<String> = None;
+    let mut typed: Option<String> = wish.bearer.clone();
     let server = match challenge {
         None => probe,
+        Some(_) if wish.bearer.is_some() => {
+            return Err(format!(
+                "{host} did not take the token it was given, so nothing was added."
+            ));
+        }
         Some(header) => {
             let signed = match wish.token {
                 true => None,
@@ -669,7 +822,7 @@ fn add_remote(
                     let auth = Signed::open(&name, Arc::clone(&store) as Arc<dyn Store>)
                         .ok_or("The sign-in could not be kept.")?;
                     staged = Some(store);
-                    Server::with_auth(url, Arc::new(auth))?
+                    secret(Server::with_auth(url, Arc::new(auth))?)?
                 }
                 None => {
                     if !io.interactive() {
@@ -685,7 +838,7 @@ fn add_remote(
                         return Err("No token was given, so nothing was added.".into());
                     }
                     typed = Some(token.clone());
-                    Server::new(url, Some(token))?
+                    secret(Server::new(url, Some(token))?)?
                 }
             }
         }
@@ -699,7 +852,10 @@ fn add_remote(
             Some(store) => store.load(),
             None => typed.clone(),
         },
-        &[],
+        &Secrets {
+            env: Vec::new(),
+            ..given.clone()
+        },
         || server.tools(),
     )
 }
@@ -726,16 +882,20 @@ fn add_local(
     for (key, value) in &local.env {
         io.say(&format!("  Environment: {key}={value}"));
     }
+    let given = |variable: &str| wish.given.env.iter().any(|(name, _)| name == variable);
     for variable in &local.secrets {
-        io.say(&format!(
-            "  Environment: {variable} (a secret, asked next, kept in the keychain)"
-        ));
+        io.say(&match given(variable) {
+            true => format!("  Environment: {variable} (from your settings, kept in the keychain)"),
+            false => {
+                format!("  Environment: {variable} (a secret, asked next, kept in the keychain)")
+            }
+        });
     }
     if !io.confirm("Run this program for Trice?")? {
         return Err("Not added.".into());
     }
-    let mut secrets = Vec::new();
-    for variable in &wish.secret_names {
+    let mut secrets = wish.given.env.clone();
+    for variable in wish.secret_names.iter().filter(|variable| !given(variable)) {
         let value = io.secret(variable)?;
         if value.is_empty() {
             return Err(format!(
@@ -753,7 +913,10 @@ fn add_local(
         &wish.source,
         wish.name.as_deref(),
         || None,
-        &secrets,
+        &Secrets {
+            env: secrets,
+            ..Secrets::default()
+        },
         || server.tools(),
     )
 }
@@ -814,8 +977,12 @@ impl Io for Terminal {
 }
 
 /// `trice add`: adds a remote server by address or by the name of a
-/// well-known one, or a program on this computer.
+/// well-known one, or a program on this computer, or the servers another
+/// app has (`--from`).
 pub fn add_command(paths: &Paths, args: &[&str]) -> Result<(), String> {
+    if let ["--from", from, names @ ..] = args {
+        return import_command(paths, from, names);
+    }
     let wish = parse_add(args)?;
     if let Some(known) = wish.known {
         println!("{}: {}", known.title, known.note);
@@ -837,12 +1004,72 @@ pub fn add_command(paths: &Paths, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// `trice add --from claude|cursor|FILE [NAME ...]`: adds the servers
+/// another app's settings hold, or only those named.
+fn import_command(paths: &Paths, from: &str, names: &[&str]) -> Result<(), String> {
+    let files = import::files(from);
+    let settings = import::read(&files, &|variable| std::env::var(variable).ok())?;
+    let wanted: Vec<String> = names
+        .iter()
+        .map(|name| mcp::server_name(name).unwrap_or_default())
+        .collect();
+    let chosen = |name: &str| wanted.is_empty() || wanted.iter().any(|w| w == name);
+    for name in &wanted {
+        let there = settings.found.iter().any(|found| &found.name == name)
+            || settings.left_out.iter().any(|(left, _)| left == name);
+        if !there {
+            let all: Vec<&str> = settings
+                .found
+                .iter()
+                .map(|found| found.name.as_str())
+                .chain(settings.left_out.iter().map(|(name, _)| name.as_str()))
+                .collect();
+            return Err(format!(
+                "There is no server called {name} there; there are {}.",
+                all.join(", ")
+            ));
+        }
+    }
+    let keys: Arc<dyn Keychain> = Arc::new(System);
+    let mut added = 0;
+    for found in settings.found.iter().filter(|found| chosen(&found.name)) {
+        match add_with(paths, &keys, &Terminal, &found.wish) {
+            Ok(done) => {
+                added += 1;
+                println!(
+                    "Added {} ({}): {} verbs run unasked because the server says they only \
+                     read; {} ask first.",
+                    done.name, done.host, done.reading, done.asking
+                );
+                for tool in &done.left_out {
+                    println!("  Left out: {tool}.");
+                }
+            }
+            Err(why) => println!("Not added {}: {why}", found.name),
+        }
+    }
+    for (name, why) in settings.left_out.iter().filter(|(name, _)| chosen(name)) {
+        println!("Not added {name}: it {why}");
+    }
+    match added {
+        0 => Err("Nothing was added.".into()),
+        _ => {
+            println!(
+                "Every verb starts with its server's name; remove one with trice remove NAME."
+            );
+            Ok(())
+        }
+    }
+}
+
 /// `trice remove NAME`.
 pub fn remove_command(paths: &Paths, name: &str) -> Result<(), String> {
     remove(paths, &System, name)?;
     println!("Removed {name} and what was kept for it.");
     Ok(())
 }
+
+mod import;
 
 #[cfg(test)]
 mod tests;
