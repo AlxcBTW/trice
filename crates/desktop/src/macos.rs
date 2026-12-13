@@ -29,10 +29,12 @@ use crate::drag::{self, Pointer};
 use trice_core::{Button, Modifier};
 
 mod apps;
+mod sight;
 pub(crate) use apps::{
     WindowTarget, bring_forward, describes_late, find_window, open_windows, operate, read,
     window_at,
 };
+pub(crate) use sight::{click_point, frame, window_rect};
 
 /// The frontmost app's process id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -449,21 +451,6 @@ fn ns_window(window: &impl HasWindowHandle) -> Option<Retained<NSWindow>> {
         }
         _ => None,
     }
-}
-
-/// What Trice says where it cannot take a picture of a window.
-const NO_PICTURE: &str = "Trice cannot see windows on macOS yet.";
-
-pub(crate) fn frame(_: &WindowTarget) -> Result<crate::picture::Frame, String> {
-    Err(NO_PICTURE.into())
-}
-
-pub(crate) fn window_rect(_: &WindowTarget) -> Result<crate::picture::Rect, String> {
-    Err(NO_PICTURE.into())
-}
-
-pub(crate) fn click_point(_: i32, _: i32) -> Result<(), String> {
-    Err(NO_PICTURE.into())
 }
 
 /// A mouse that posts mouse events to the system, as the hardware would.

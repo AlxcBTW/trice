@@ -27,7 +27,7 @@ const DEPTH: usize = 60;
 /// The app whose window Trice reads: macOS addresses windows through the
 /// process that owns them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WindowTarget(i32);
+pub(crate) struct WindowTarget(pub(super) i32);
 
 /// Whether the app describes its windows only once asked to, as apps
 /// built on Electron do: asking is setting `AXManualAccessibility`, which

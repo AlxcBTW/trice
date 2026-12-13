@@ -23,9 +23,13 @@ pub(crate) struct Rect {
 }
 
 /// What a window showed at one moment, before it was scaled: RGB, three
-/// bytes a pixel, row by row from the top, as large as `rect` on the screen.
+/// bytes a pixel, row by row from the top. `rect` is where the window was on
+/// the screen, in the screen's own units; `size` is the pixels `rgb` holds.
+/// On Windows they are the same; on a macOS display with a backing scale of
+/// 2, `size` is twice `rect`.
 pub(crate) struct Frame {
     pub(crate) rect: Rect,
+    pub(crate) size: (u32, u32),
     pub(crate) rgb: Vec<u8>,
 }
 
@@ -48,7 +52,7 @@ pub struct Shot {
 impl Shot {
     /// The picture of `frame`, scaled to fit.
     pub(crate) fn of(app: &str, frame: &Frame) -> Self {
-        let Rect { width, height, .. } = frame.rect;
+        let (width, height) = frame.size;
         let (to_width, to_height) = fit(width, height);
         let rgb = shrink(&frame.rgb, (width, height), (to_width, to_height));
         Self {
@@ -289,6 +293,7 @@ mod tests {
                 width: 3000,
                 height: 2000,
             },
+            size: (3000, 2000),
             rgb: vec![0; 3000 * 2000 * 3],
         };
         let shot = Shot::of("Test", &frame);
@@ -312,9 +317,31 @@ mod tests {
                 width: 4,
                 height: 3,
             },
+            size: (4, 3),
             rgb: vec![0; 4 * 3 * 3],
         };
         let shot = Shot::of("Test", &small);
         assert_eq!(shot.on_screen(3, 2), Some((13, 22)));
+        // A backing scale of 2: the window is 800 by 600 points and the
+        // picture holds 1600 by 1200 pixels, so a pixel is half a point.
+        let retina = Frame {
+            rect: Rect {
+                left: -400,
+                top: 30,
+                width: 800,
+                height: 600,
+            },
+            size: (1600, 1200),
+            rgb: vec![0; 1600 * 1200 * 3],
+        };
+        let shot = Shot::of("Test", &retina);
+        assert_eq!((shot.width, shot.height), (1238, 928));
+        let (x, y) = shot.on_screen(shot.width / 2, shot.height / 2).unwrap();
+        assert!(x.abs() <= 1 && (y - 330).abs() <= 1, "{x} {y}");
+        let (x, y) = shot.on_screen(shot.width - 1, shot.height - 1).unwrap();
+        assert!(
+            (-400..400).contains(&x) && (30..630).contains(&y),
+            "{x} {y}"
+        );
     }
 }
