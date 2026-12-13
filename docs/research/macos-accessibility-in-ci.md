@@ -49,7 +49,7 @@ exercised in CI?
 ## Consequence for Trice
 
 Accessibility needs no Screen Recording: Trice's macOS look and click use the
-Accessibility API only (`see-app` is not available on macOS yet, ADR 0021).
+Accessibility API only (`see-app` also works on macOS 14 and later, but needs the Screen Recording permission, which the job writes as well; ADR 0021).
 The `gesture-macos` job therefore writes a row for the test binary into both
 databases, restarts `tccd`, and the tests fail loudly when
 `AXIsProcessTrusted` is false. Whether the write is accepted is decided by the

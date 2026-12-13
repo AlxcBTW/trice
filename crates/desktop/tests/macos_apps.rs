@@ -324,10 +324,9 @@ fn textedit_window_is_seen_as_a_picture() {
         "the picture is one color: {:?}",
         &rgb[..3]
     );
-    // Not black either: a window that drew nothing is an error, and a
-    // TextEdit window is mostly light.
-    let light = rgb.iter().filter(|&&byte| byte > 200).count();
-    assert!(light * 4 > rgb.len(), "the picture is mostly dark");
+    // Not all zero either: that is a capture that came out empty. Light or
+    // dark is the user's setting, so nothing is asserted about it.
+    assert!(rgb.iter().any(|&byte| byte != 0), "the picture is all zero");
     println!("seen: {width}x{height} pixels");
 }
 

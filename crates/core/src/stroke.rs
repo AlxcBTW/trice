@@ -118,25 +118,75 @@ impl Stroke {
     }
 
     /// What Trice will do, in words for the user, without the model's: where
-    /// the button goes down and comes up, by place in a picture `width` by
-    /// `height` pixels large rather than by number.
+    /// the button goes down, which places the pointer passes in order (those
+    /// it stays in once, and at most [`MOST_NAMED`]) and where it comes up,
+    /// by place in a picture `width` by `height` pixels large rather than by
+    /// number.
     pub fn plainly(&self, app: &str, width: u32, height: u32) -> String {
-        let (first, last) = (self.path[0], self.path[self.path.len() - 1]);
+        let first = self.path[0];
         let held = match self.hold {
             Some(key) => format!(" while holding {}", key.name()),
             None => String::new(),
         };
-        let route = match self.path.len() {
-            2 => "in a straight line".to_owned(),
-            more => format!("along a path of {more} points"),
-        };
+        let route = self.route(width, height);
         format!(
             "Trice presses the {} mouse button{held} at {} of a picture of {app}, moves it \
-             {route} to {}, and lets go.",
+             {route}, and lets go.",
             self.button.name(),
             place(first, width, height),
-            place(last, width, height),
         )
+    }
+
+    /// How the pointer gets from the first point to the last, by place.
+    fn route(&self, width: u32, height: u32) -> String {
+        let (first, last) = (self.path[0], self.path[self.path.len() - 1]);
+        let end = place(last, width, height);
+        if self.path.len() == 2 {
+            return format!("in a straight line to {end}");
+        }
+        // The places in order, each stretch of points in one place as one.
+        let mut seen: Vec<String> = Vec::new();
+        for &point in &self.path {
+            let here = place(point, width, height);
+            if seen.last() != Some(&here) {
+                seen.push(here);
+            }
+        }
+        // What lies between the first place and the last.
+        let inner = seen.get(1..seen.len().saturating_sub(1)).unwrap_or(&[]);
+        let through = match inner {
+            [] => String::new(),
+            _ => {
+                let shown = &inner[..inner.len().min(MOST_NAMED)];
+                let more = if inner.len() > MOST_NAMED {
+                    " and more"
+                } else {
+                    ""
+                };
+                format!(" through {}{more}", list(shown))
+            }
+        };
+        let ending = match (first == last, seen.first() == seen.last()) {
+            (true, _) => ", back to where it began".to_owned(),
+            (false, true) => format!(", back to the same place, {end}"),
+            (false, false) => format!(" to {end}"),
+        };
+        format!(
+            "along a path of {} points{through}{ending}",
+            self.path.len()
+        )
+    }
+}
+
+/// How many places a route names between its ends before it says "and more".
+const MOST_NAMED: usize = 6;
+
+/// `items` as a list in a sentence: "a", "a and b", "a, b and c".
+fn list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => only.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
@@ -230,7 +280,46 @@ mod tests {
         assert_eq!(
             circle.plainly("Paint", 300, 300),
             "Trice presses the right mouse button while holding Shift at the top of a picture \
-             of Paint, moves it along a path of 5 points to the top, and lets go."
+             of Paint, moves it along a path of 5 points through the right side, the bottom \
+             and the left side, back to where it began, and lets go."
         );
+    }
+
+    #[test]
+    fn the_preview_names_the_places_a_path_passes() {
+        let say =
+            |start, then: &[(u32, u32)]| left(start, then).unwrap().plainly("Paint", 300, 300);
+        // A detour through another region is told, not hidden.
+        assert_eq!(
+            say((10, 150), &[(150, 10), (290, 150)]),
+            "Trice presses the left mouse button at the left side of a picture of Paint, moves \
+             it along a path of 3 points through the top to the right side, and lets go."
+        );
+        // A stretch of points in one place counts once, and a straight run
+        // across the picture says what it crosses.
+        let run: Vec<(u32, u32)> = (1..30).map(|i| (10 + i * 9, 10 + i * 9)).collect();
+        assert_eq!(
+            say((10, 10), &run),
+            "Trice presses the left mouse button at the upper left of a picture of Paint, moves \
+             it along a path of 30 points through the middle to the lower right, and lets go."
+        );
+        // A path that ends in the place it began, but not at the point.
+        assert_eq!(
+            say((10, 10), &[(290, 290), (40, 40)]),
+            "Trice presses the left mouse button at the upper left of a picture of Paint, moves \
+             it along a path of 3 points through the lower right, back to the same place, the \
+             upper left, and lets go."
+        );
+        // A long wandering path names a few places and says there are more.
+        let wander: Vec<(u32, u32)> = (0..20)
+            .map(|i| if i % 2 == 0 { (290, 10) } else { (10, 290) })
+            .chain([(150, 150)])
+            .collect();
+        let said = say((150, 10), &wander);
+        assert!(
+            said.contains(" through the upper right, the lower left, the upper right"),
+            "{said}"
+        );
+        assert!(said.contains(" and more to the middle"), "{said}");
     }
 }

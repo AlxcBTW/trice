@@ -35,7 +35,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-application-services = { version = "0.3", default-features = false, features = ["std", "libc", "HIServices", "AXError", "AXUIElement", "AXValue"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 # Mouse events: a drag is posted as the system's own dragged events.
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGImage", "CGDataProvider", "CGWindow", "CGDirectDisplay"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGRemoteOperation", "CGImage", "CGDataProvider", "CGWindow", "CGDirectDisplay"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSString"] }
 # Pictures of windows: ScreenCaptureKit's screenshot manager, macOS 14 and later (ADR 0021).
 objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "libc", "block2", "objc2-core-graphics", "objc2-core-foundation", "SCShareableContent", "SCStream", "SCScreenshotManager"] }
