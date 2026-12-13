@@ -50,6 +50,8 @@ use bindings::trice::verb::desktop::{
 mod batch;
 mod bom;
 mod grown;
+mod hands;
+pub use hands::{Lasts, Screen};
 mod job;
 pub use job::{Plan, Undo};
 
@@ -131,6 +133,12 @@ pub enum Step<'a> {
 /// What verbs may ask of the machine they run on. Trice passes the real
 /// desktop and web, tests a recording stand-in.
 pub trait Desktop: Send + Sync {
+    /// Where Trice works and whether the user lent it the screen. A desktop
+    /// with none works in view, as the stand-ins of tests do (ADR 0039).
+    fn screen(&self) -> Option<&Screen> {
+        None
+    }
+
     /// Opens `url`, already checked to be an http or https address, in the
     /// user's browser.
     fn open_link(&self, url: &str) -> Result<(), String>;
@@ -1706,6 +1714,11 @@ fn told(before: &Look, after: Option<Look>) -> String {
 }
 
 impl Run {
+    /// The desktop's input, behind the rule of where Trice works.
+    fn hands(&self) -> hands::Hands<'_> {
+        hands::Hands::new(&*self.desktop, &self.ask)
+    }
+
     /// What the desktop did beyond what was asked, as words to follow a
     /// report on the same line; empty where there is nothing.
     fn remarked(&self) -> String {
@@ -1814,7 +1827,7 @@ impl bindings::trice::verb::desktop::Host for Run {
         if text.chars().count() > WRITE {
             return Err(format!("Trice writes at most {WRITE} characters at once."));
         }
-        self.desktop.write(&text)
+        self.hands().write(&text)
     }
 
     fn look(&mut self, app: Option<String>, find: Option<String>) -> Result<String, String> {
@@ -1838,7 +1851,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             name => format!("Click {}", cut(name, ACT)),
         };
         self.consent(reach, &app, &format!("click {called}"), &act)?;
-        let after = self.desktop.click(control)?;
+        let after = self.hands().click(control, &called)?;
         Ok(format!(
             "Clicked {called} in {app}.{}{}",
             self.remarked(),
@@ -1862,7 +1875,7 @@ impl bindings::trice::verb::desktop::Host for Run {
         if !takes_text {
             return Err(takes_no_text(&before, control, &field));
         }
-        let after = self.desktop.type_into(control, &text)?;
+        let after = self.hands().type_into(control, &text, &field.called())?;
         Ok(format!(
             "Typed into {} in {app}.{}{}",
             field.called(),
@@ -1877,7 +1890,7 @@ impl bindings::trice::verb::desktop::Host for Run {
         if keys.is_empty() || keys.chars().count() > KEYS {
             return Err("Name one key or shortcut, such as enter or ctrl+n.".into());
         }
-        let now = self.desktop.bring_forward()?;
+        let now = self.hands().bring_forward(&format!("press {keys}"))?;
         let focused = now.focused();
         let reach = trice_core::reach(Operation::Press {
             keys: &keys,
@@ -1888,7 +1901,7 @@ impl bindings::trice::verb::desktop::Host for Run {
             None => format!("press {keys}"),
         };
         self.consent(reach, &now.app, &doing, &format!("Press {keys}"))?;
-        let after = self.desktop.press(&keys)?;
+        let after = self.hands().press(&keys)?;
         Ok(format!(
             "Pressed {keys} in {}.{}",
             now.app,
@@ -1964,7 +1977,7 @@ impl bindings::trice::verb::desktop::Host for Run {
                 "The user chose not to click {said} in {app}, so Trice did nothing."
             ));
         }
-        self.desktop.click_at(x, y)?;
+        self.hands().click_at(x, y, &said)?;
         Ok(format!("Clicked {said} at ({x}, {y}) in {app}."))
     }
 
@@ -2033,7 +2046,7 @@ impl bindings::trice::verb::desktop::Host for Run {
                 "The user chose not to drag {said} in {app}, so Trice did nothing."
             ));
         }
-        self.desktop.drag(&stroke)?;
+        self.hands().drag(&stroke, &said)?;
         let (from, to) = (stroke.path()[0], stroke.path()[stroke.path().len() - 1]);
         Ok(format!(
             "Dragged {said} from ({}, {}) to ({}, {}) in {app}, with {} points.",

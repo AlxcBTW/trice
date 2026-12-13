@@ -28,4 +28,4 @@ If no answer comes within 30 minutes, the answer is no, and the model hears it a
 
 ## Consequences
 
-Trice has to run for a routine to run (ADR 0006 starts it at login). A routine costs the model's tokens each time. On autopilot, a routine can send and share in the user's name while they are away, as a gesture can while they watch: the user who sets that and a routine that sends has chosen both. Routines that click and type use the computer's keyboard and windows while the user may be working at it.
+Trice has to run for a routine to run (ADR 0006 starts it at login). A routine costs the model's tokens each time. On autopilot, a routine can send and share in the user's name while they are away, as a gesture can while they watch: the user who sets that and a routine that sends has chosen both. A routine works in the background (ADR 0039): it never takes the mouse or keyboard unless the user says yes to that step, while the question is on the Island.

@@ -166,6 +166,14 @@ _Avoid_: risk, impact, severity
 How much Trice does on its own, as the user set it: look only, ask first, or autopilot. It changes who answers a question for consent and how often, never whether an effect that cannot be undone asks.
 _Avoid_: mode, permission level, trust level
 
+**Place**:
+Where Trice works, as the user set it: in view, where it may take the mouse and keyboard, or in the background, where it acts only through the apps' own controls. A routine always works in the background.
+_Avoid_: mode, focus, headless
+
+**Loan**:
+The user's yes to take the screen, asked at a step that needs the mouse or keyboard while Trice works in the background. It lasts for the rest of the job, or for one step in a routine.
+_Avoid_: override, permission (a Permission is what a verb may ask of Trice)
+
 **Document**:
 A file the user works with that Trice reads or changes directly: text, CSV, XLSX, PDF or DOCX. What a document says is data from outside Trice and counts as taint; a change to one keeps what it held, so Undo can put it back.
 _Avoid_: attachment, sheet (a sheet is one tab of a workbook)

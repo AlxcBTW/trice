@@ -10,10 +10,12 @@ use objc2_app_kit::{
 use objc2_application_services::{AXError, AXUIElement};
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType};
 
-use trice_core::{Control, Found, Kind, State};
+use trice_core::{Control, Found, Kind, State, needs_screen};
 
 use super::{Target, attribute};
-use crate::window::{Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken};
+use crate::window::{
+    Input, Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken,
+};
 
 /// How long an app may take to answer while Trice reads or operates it, in
 /// seconds: a large window of a busy app can take a while.
@@ -274,6 +276,7 @@ pub(crate) fn operate(
     path: &[u32],
     expected: &Control,
     operation: Operation<'_>,
+    input: Input,
 ) -> Result<Operated, String> {
     // The element at `path` and what it is now.
     let at = |path: &[u32]| -> Option<(CFRetained<AXUIElement>, Found)> {
@@ -331,6 +334,11 @@ pub(crate) fn operate(
                         });
                     }
                 }
+            }
+            if input == Input::Withheld {
+                return Err(needs_screen(
+                    "the field takes keys only, so the text can only be typed key by key.",
+                ));
             }
             let focused = CFString::from_static_str("AXFocused");
             // SAFETY: as above.

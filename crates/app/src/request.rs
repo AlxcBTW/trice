@@ -10,8 +10,8 @@ use std::thread;
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use trice_core::{Episode, Log, Outcome, Trail, Verdict};
-use trice_verbs::{Ask, Consent, Contract, Verbs};
+use trice_core::{Episode, Log, Outcome, Place, Trail, Verdict};
+use trice_verbs::{Ask, Consent, Contract, Lasts, Screen, Verbs};
 
 use crate::Paths;
 use crate::answer::{Line, Provider, Question, Reply, Run, Step};
@@ -37,11 +37,38 @@ enum Message {
 
 /// Does what `text` asks, and says whether it was done.
 ///
+/// What the command line says about how a request runs.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Whether to show the tokens it used.
+    pub verbose: bool,
+    /// Where Trice works, if the command line says; else the setting does.
+    pub place: Option<Place>,
+}
+
+/// The options at the front of `args` and the words of the request after
+/// them.
+pub fn options<'a>(args: &'a [&'a str]) -> (Options, &'a [&'a str]) {
+    let mut options = Options::default();
+    let mut rest = args;
+    while let [flag, after @ ..] = rest {
+        match *flag {
+            "--verbose" => options.verbose = true,
+            "--background" => options.place = Some(Place::Background),
+            "--in-view" => options.place = Some(Place::InView),
+            _ => break,
+        }
+        rest = after;
+    }
+    (options, rest)
+}
+
 /// On a terminal it shows a status line while it works, ends on a line that
 /// says whether the task was done, and leaves the tokens to `verbose`. When
 /// standard output is a file or a pipe, as for a script or the benchmark, it
 /// prints plain lines and always the tokens.
-pub fn run(paths: &Paths, text: &str, verbose: bool) -> Result<(), String> {
+pub fn run(paths: &Paths, text: &str, options: Options) -> Result<(), String> {
+    let verbose = options.verbose;
     let tty = std::io::stdout().is_terminal();
     let color = term::stdout_color();
     let provider = Provider::configured(paths)
@@ -51,8 +78,15 @@ pub fn run(paths: &Paths, text: &str, verbose: bool) -> Result<(), String> {
     let (send, messages) = mpsc::channel();
     let chores = send.clone();
     let hands: Hands = Box::new(move |chore| chores.send(Message::Chore(chore)).is_ok());
+    // The flag wins; else the setting says; else Trice works in view, as the
+    // benchmark expects (ADR 0039).
+    let place = match options.place {
+        Some(place) => place,
+        None => settings::place(paths)?,
+    };
+    let screen = Arc::new(Screen::new(place, Lasts::Job));
     let verbs = Verbs::builtin_cached(
-        Arc::new(Desktop::new(None, Some(hands))),
+        Arc::new(Desktop::new(None, Some(hands)).with_screen(screen)),
         &paths.root.join("compiled"),
     )
     .map_err(|e| format!("the verbs could not load: {e}"))?;
@@ -646,5 +680,27 @@ mod tests {
             state: Step::Done,
         };
         assert_eq!(status_text(&run), "Thinking");
+    }
+}
+
+#[cfg(test)]
+mod option_tests {
+    use super::*;
+
+    #[test]
+    fn options_come_before_the_request_and_never_inside_it() {
+        let args = ["--background", "--verbose", "mute", "--in-view"];
+        let (options, words) = options(&args);
+        assert_eq!(
+            options,
+            Options {
+                verbose: true,
+                place: Some(Place::Background)
+            }
+        );
+        assert_eq!(words, ["mute", "--in-view"]);
+        let (none, words) = super::options(&["open", "Paint"]);
+        assert_eq!(none, Options::default());
+        assert_eq!(words.len(), 2);
     }
 }
