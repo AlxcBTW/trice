@@ -334,7 +334,7 @@ pub(crate) fn run(
         }
     };
     let before = keep_old(&path, &name, true, ask, keep)?;
-    let kept = files::save(&path, &bytes, before)?;
+    let kept = folders.save(&path, &bytes, before)?;
     let verb = if exists { "Replaced" } else { "Created" };
     Ok((format!("{verb} {name}: {what}."), Some(kept)))
 }

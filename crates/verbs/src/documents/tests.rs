@@ -757,3 +757,56 @@ fn inline_pictures_become_a_marker() {
     );
     assert!(!said.contains("Left out"), "{said}");
 }
+
+#[test]
+fn a_folder_reads_as_its_folders_then_its_files_without_what_holds_keys() {
+    let p = Profile::new("folder");
+    let documents = p.root.join("Documents");
+    std::fs::create_dir_all(documents.join("Invoices")).unwrap();
+    std::fs::create_dir_all(documents.join(".ssh")).unwrap();
+    std::fs::write(documents.join("b.txt"), "hello").unwrap();
+    std::fs::write(documents.join("A.pdf"), vec![0u8; 4096]).unwrap();
+    std::fs::write(documents.join(".env"), "KEY=1").unwrap();
+
+    let said = read(&p.folders(), "Documents", &select(), BUDGET).unwrap();
+    assert!(
+        said.starts_with(
+            "Documents holds 1 folder and 2 files. 2 entries that may hold keys or settings \
+             Trice leaves alone and does not show. Their names follow"
+        ),
+        "{said}"
+    );
+    let lines: Vec<&str> = said.split("\n\n").nth(1).unwrap().lines().collect();
+    assert_eq!(lines[0], "Invoices/");
+    assert!(lines[1].starts_with("A.pdf  4.0 KB, changed 20"), "{said}");
+    assert!(lines[2].starts_with("b.txt  5 bytes, changed 20"), "{said}");
+    assert_eq!(lines.len(), 3);
+    assert!(!said.contains(".env") && !said.contains(".ssh"), "{said}");
+
+    let inner = read(&p.folders(), "Documents/Invoices", &select(), BUDGET).unwrap();
+    assert!(inner.ends_with("Invoices is empty."), "{inner}");
+    let empty = read(&p.folders(), "Desktop", &select(), BUDGET).unwrap();
+    assert_eq!(empty, "Desktop is empty.");
+}
+
+#[test]
+fn a_long_folder_is_read_a_page_at_a_time() {
+    let p = Profile::new("long-folder");
+    for n in 0..205 {
+        std::fs::write(p.root.join("Downloads").join(format!("f{n:03}.txt")), "x").unwrap();
+    }
+    let first = read(&p.folders(), "Downloads", &select(), BUDGET).unwrap();
+    assert!(first.contains("\nf000.txt  1 byte, changed"), "{first}");
+    assert!(first.contains("\nf199.txt") && !first.contains("f200.txt"));
+    assert!(
+        first.ends_with("That was 1 to 200 of 205. Ask with rows \"201-\" for the rest."),
+        "{first}"
+    );
+    let rest = Select {
+        rows: Some("201-".into()),
+        ..Select::default()
+    };
+    let rest = read(&p.folders(), "Downloads", &rest, BUDGET).unwrap();
+    assert!(rest.contains("\nf200.txt") && rest.contains("\nf204.txt"));
+    assert!(rest.ends_with("That was 201 to 205 of 205."), "{rest}");
+}

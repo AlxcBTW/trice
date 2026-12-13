@@ -402,6 +402,15 @@ pub(crate) fn operate(
             let typed = match operation {
                 Operation::Click => click(&element, handle, input).map(|()| Typed::Set)?,
                 Operation::Type(text) => type_into(&element, text, input)?,
+                Operation::Focus => {
+                    if input == Input::Withheld {
+                        return Err(needs_screen("a grid of cells takes its text key by key."));
+                    }
+                    element
+                        .SetFocus()
+                        .map_err(|e| format!("The control did not take the keyboard: {e}"))?;
+                    Typed::Focused
+                }
             };
             Ok(Operated {
                 typed,
@@ -481,8 +490,18 @@ unsafe fn click(element: &IUIAutomationElement, window: HWND, input: Input) -> R
     }
 }
 
+/// Whether UI Automation reaches the element its provider describes so
+/// through the MSAA proxy, as it does LibreOffice and other apps that speak
+/// only the older interfaces. A value set there changes the field's text
+/// without the app hearing of it: a dialog then keeps its old value when OK
+/// is pressed, as WindowsAgentArena's Rename Sheet showed.
+fn through_msaa(provider: &str) -> bool {
+    provider.contains("MSAA Proxy")
+}
+
 /// Puts `text` into `element`: as its value where it takes one, or by
-/// giving it the keyboard for the caller to type.
+/// giving it the keyboard for the caller to type. A field the app would not
+/// hear a value set in gets keys where Trice may type.
 unsafe fn type_into(
     element: &IUIAutomationElement,
     text: &str,
@@ -497,6 +516,10 @@ unsafe fn type_into(
             return Err("Trice does not type passwords; type it yourself.".into());
         }
         let mut held = None;
+        let keys = input == Input::Allowed
+            && element
+                .CurrentProviderDescription()
+                .is_ok_and(|provider| through_msaa(&provider.to_string()));
         if let Ok(value) =
             element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
             && !value
@@ -505,7 +528,7 @@ unsafe fn type_into(
         {
             let before = value.CurrentValue().ok().map(|v| v.to_string());
             held = before.clone();
-            if value.SetValue(&BSTR::from(text)).is_ok() {
+            if !keys && value.SetValue(&BSTR::from(text)).is_ok() {
                 let after = value.CurrentValue().ok().map(|v| v.to_string());
                 // Rich editors say OK and keep their old content: then the
                 // field gets the keyboard and the caller types instead.
@@ -680,6 +703,14 @@ mod tests {
         let read = Window::of_focus(&focus).unwrap();
         let look = read.look();
         println!("{}", look.text());
+        // A plain Win32 field has a proxy of its own, which the app hears:
+        // it takes a whole value below, as before.
+        assert!(!through_msaa(
+            "[pid:1,providerId:0x0 Main:Microsoft: Edit Proxy (unmanaged:uiautomationcore.dll)]"
+        ));
+        assert!(through_msaa(
+            "[pid:1,providerId:0x0 Main:Nested [pid:1,providerId:0x0 Main:Microsoft: MSAA Proxy (unmanaged:uiautomationcore.dll)]]"
+        ));
         let number = |kind: Kind, name: Option<&str>| {
             let i = look
                 .controls
@@ -749,5 +780,62 @@ mod tests {
 
         // SAFETY: asks the window's own thread to close it.
         unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
+    }
+
+    /// LibreOffice speaks only the older interfaces, so its fields reach
+    /// Trice through the MSAA proxy: a value set there is not heard by the
+    /// app (ADR 0043). Calc's Name Box gets the keyboard where Trice may type,
+    /// and still a whole value where it works in the background.
+    #[test]
+    #[ignore = "needs LibreOffice; CI installs it"]
+    fn a_libreoffice_field_gets_keys_and_not_a_value() {
+        let soffice = r"C:\Program Files\LibreOffice\program\soffice.exe";
+        // The starter hands Calc to soffice.bin, and may stay until it ends.
+        let mut starter = std::process::Command::new(soffice)
+            .args(["--calc", "--norestore", "--nologo"])
+            .spawn()
+            .expect("LibreOffice starts");
+        // Its first start makes a profile, which can take minutes.
+        let calc = (0..480).find_map(|_| {
+            let found = app_windows()
+                .into_iter()
+                .find(|&window| window_title(window).contains("LibreOffice Calc"));
+            if found.is_none() {
+                thread::sleep(std::time::Duration::from_millis(500));
+            }
+            found
+        });
+        let window = calc.unwrap_or_else(|| {
+            panic!(
+                "Calc never showed its window; open are {:?}",
+                open_windows()
+            )
+        });
+        // Its controls fill in after the window shows.
+        thread::sleep(std::time::Duration::from_secs(5));
+        let focus = Focus {
+            app: "Soffice".into(),
+            title: String::new(),
+            build: String::new(),
+            target: Target(window as isize),
+        };
+        let read = Window::of_focus(&focus).unwrap();
+        let look = read.look();
+        println!("{}", look.text());
+        let name_box =
+            look.controls
+                .iter()
+                .position(|c| c.kind == Kind::Field && c.name == "A1")
+                .unwrap_or_else(|| panic!("no Name Box in\n{}", look.text())) as u32
+                + 1;
+        let quiet = read.type_into(name_box, "C3", Input::Withheld).unwrap();
+        assert_eq!(quiet.typed, Typed::Set, "a value where no key may be typed");
+        let typed = read.type_into(name_box, "C3", Input::Allowed).unwrap();
+        assert_ne!(typed.typed, Typed::Set, "keys where Trice may type");
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/IM", "soffice.bin"])
+            .status();
+        let _ = starter.kill();
+        let _ = starter.wait();
     }
 }

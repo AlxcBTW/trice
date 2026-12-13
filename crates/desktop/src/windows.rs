@@ -253,6 +253,97 @@ pub(crate) fn open_link(url: &str) -> Result<(), String> {
     shell_open(url)
 }
 
+/// The Restart Manager knows which processes have a file open, and the
+/// name each app gives itself.
+pub(crate) fn holders(path: &Path) -> Vec<String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
+    use windows_sys::Win32::System::RestartManager::{
+        CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources,
+        RmStartSession,
+    };
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut session = 0;
+    let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+    // SAFETY: `key` has room for the session key and its terminating zero,
+    // as the call wants.
+    if unsafe { RmStartSession(&mut session, 0, key.as_mut_ptr()) } != ERROR_SUCCESS {
+        return Vec::new();
+    }
+    let files = [wide.as_ptr()];
+    // SAFETY: one path, a zero-terminated wide string that outlives the
+    // call; no processes and no services.
+    let registered = unsafe {
+        RmRegisterResources(
+            session,
+            1,
+            files.as_ptr(),
+            0,
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+        )
+    };
+    let mut found: Vec<RM_PROCESS_INFO> = Vec::new();
+    if registered == ERROR_SUCCESS {
+        // A process may open the file between the two calls, so the list
+        // is asked for a few times at most.
+        for _ in 0..3 {
+            let (mut needed, mut reasons) = (0, 0);
+            let mut count = found.len() as u32;
+            // SAFETY: `found` has room for `count` entries.
+            let result = unsafe {
+                RmGetList(
+                    session,
+                    &mut needed,
+                    &mut count,
+                    found.as_mut_ptr(),
+                    &mut reasons,
+                )
+            };
+            match result {
+                ERROR_SUCCESS => {
+                    found.truncate(count as usize);
+                    break;
+                }
+                // SAFETY: the entry is plain numbers and characters, for
+                // which zero is a value.
+                ERROR_MORE_DATA => found = vec![unsafe { std::mem::zeroed() }; needed as usize],
+                _ => {
+                    found.clear();
+                    break;
+                }
+            }
+        }
+    }
+    // SAFETY: the session started above and is ended once.
+    unsafe { RmEndSession(session) };
+    let mut names: Vec<String> = Vec::new();
+    for process in &found {
+        let end = process
+            .strAppName
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(process.strAppName.len());
+        let name = String::from_utf16_lossy(&process.strAppName[..end])
+            .trim()
+            .to_owned();
+        // An app without a name of its own goes by its program's.
+        let name = match name.is_empty() {
+            true => path_of_process(process.Process.dwProcessId)
+                .map(|path| app_name_from_path(&path))
+                .unwrap_or_default(),
+            false => name,
+        };
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// Every app in the Start menu, Store apps included, lives in the shell's
 /// Apps folder, and opening its entry there starts it.
 pub(crate) fn open_app(name: &str) -> Result<String, String> {
@@ -782,6 +873,30 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// A file this process holds without letting others replace it is
+    /// named as held by it; one nobody holds, by nobody.
+    #[test]
+    fn a_file_held_open_names_who_holds_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let path = std::env::temp_dir().join(format!("trice-held-{}.txt", std::process::id()));
+        std::fs::write(&path, "held").unwrap();
+        assert!(holders(&path).is_empty(), "nobody holds it yet");
+        // Read sharing only, as LibreOffice and Excel hold an open document.
+        const FILE_SHARE_READ: u32 = 1;
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&path)
+            .unwrap();
+        let names = holders(&path);
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(!names[0].is_empty());
+        drop(held);
+        assert!(holders(&path).is_empty(), "let go of again");
+        let _ = std::fs::remove_file(&path);
+    }
 
     /// Lists the installed apps, which opens nothing.
     #[test]

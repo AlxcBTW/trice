@@ -40,6 +40,11 @@ pub(crate) use sight::{click_point, frame, window_rect};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Target(i32);
 
+/// A file an app has open does not keep others from replacing it here.
+pub(crate) fn holders(_: &Path) -> Vec<String> {
+    Vec::new()
+}
+
 pub(crate) fn open_link(url: &str) -> Result<(), String> {
     open([OsStr::new(url)])
 }

@@ -198,6 +198,13 @@ pub fn surface_focused(window: &impl HasWindowHandle) -> bool {
     platform::has_focus(window)
 }
 
+/// The apps that hold `path` open so that it cannot be replaced, by the
+/// names the user knows them by: none where Trice cannot tell, and none on
+/// a Mac, where a file an app has open can still be replaced.
+pub fn holders(path: &std::path::Path) -> Vec<String> {
+    platform::holders(path)
+}
+
 /// Opens `url` in the user's browser. The caller makes sure it is a web
 /// address, since the system opens any address it has a handler for.
 pub fn open_link(url: &str) -> Result<(), String> {
@@ -390,13 +397,18 @@ pub fn set_dark(dark: bool) -> Result<(), String> {
 /// name that holds it as whole words, so "chrome" finds "Google Chrome" and
 /// "word" never finds "WordPad", else the shortest whose id does. Ids are
 /// the same in every language, so "calculator" finds "Rechner", whose id is
-/// `Microsoft.WindowsCalculator…`.
+/// `Microsoft.WindowsCalculator…`. For an open window the id is its title, so
+/// "LibreOffice Calc" finds the window of `soffice` titled
+/// "Sheet1.xlsx - LibreOffice Calc". Last, an app whose whole name begins
+/// what is wanted: "LibreOffice Calc" finds "LibreOffice" when the system
+/// knows only that one name for all its kinds.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn best_app<'a>(name: &str, apps: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> {
     let wanted = name.trim().to_lowercase();
     if wanted.is_empty() {
         return None;
     }
+    let wanted_words = id_words(name);
     apps.into_iter()
         .enumerate()
         .filter_map(|(i, (app, id))| {
@@ -407,8 +419,12 @@ fn best_app<'a>(name: &str, apps: impl IntoIterator<Item = (&'a str, &'a str)>) 
                 return None;
             } else if holds_words(&have, &wanted) {
                 1
-            } else if holds_words(&id_words(id), &wanted) {
+            } else if holds_words(&id.to_lowercase(), &wanted)
+                || (!wanted_words.is_empty() && holds_words(&id_words(id), &wanted_words))
+            {
                 2
+            } else if !have.is_empty() && begins_with_words(&wanted, &have) {
+                3
             } else {
                 return None;
             };
@@ -418,14 +434,17 @@ fn best_app<'a>(name: &str, apps: impl IntoIterator<Item = (&'a str, &'a str)>) 
         .map(|(_, i)| i)
 }
 
-/// An id as lower-case words, split where a capital follows a small letter
-/// and at everything that is neither letter nor digit.
+/// An id as lower-case words with one space between them, split where a
+/// capital follows a small letter and at everything that is neither letter
+/// nor digit.
 fn id_words(id: &str) -> String {
     let mut words = String::with_capacity(id.len() + 8);
     let mut previous = ' ';
     for c in id.chars() {
         if !c.is_alphanumeric() {
-            words.push(' ');
+            if !words.is_empty() && !words.ends_with(' ') {
+                words.push(' ');
+            }
         } else {
             if c.is_uppercase() && previous.is_lowercase() {
                 words.push(' ');
@@ -434,7 +453,14 @@ fn id_words(id: &str) -> String {
         }
         previous = c;
     }
+    words.truncate(words.trim_end().len());
     words
+}
+
+/// Whether `text` begins with `words` and a word boundary follows them.
+fn begins_with_words(text: &str, words: &str) -> bool {
+    text.strip_prefix(words)
+        .is_some_and(|rest| !rest.chars().next().is_some_and(char::is_alphanumeric))
 }
 
 /// Whether `words` occur in `text` with no letter or digit glued to them.
@@ -551,6 +577,51 @@ mod tests {
         assert_eq!(meant("word"), None);
         assert_eq!(meant("calc"), None);
         assert_eq!(meant(""), None);
+    }
+
+    #[test]
+    fn a_product_name_in_a_window_title_finds_the_window_of_the_process() {
+        // Open windows on Windows: the executable's name and the window's title.
+        let windows = [
+            ("Explorer", "Documents"),
+            ("Notepad", "chrome notes - Notepad"),
+            ("Chrome", "New Tab - Google Chrome"),
+            ("Soffice", "Sheet1.xlsx - LibreOffice Calc"),
+            ("Soffice", "Letter.docx - LibreOffice Writer"),
+        ];
+        let meant = |name| best_app(name, windows).map(|i| windows[i].1);
+        assert_eq!(
+            meant("LibreOffice Calc"),
+            Some("Sheet1.xlsx - LibreOffice Calc")
+        );
+        assert_eq!(
+            meant("libreoffice calc"),
+            Some("Sheet1.xlsx - LibreOffice Calc")
+        );
+        assert_eq!(
+            meant("LibreOffice Writer"),
+            Some("Letter.docx - LibreOffice Writer")
+        );
+        assert_eq!(meant("Soffice"), Some("Sheet1.xlsx - LibreOffice Calc"));
+        assert_eq!(meant("chrome"), Some("New Tab - Google Chrome"));
+        assert_eq!(meant("calc"), Some("Sheet1.xlsx - LibreOffice Calc"));
+        assert_eq!(meant("Paint"), None);
+    }
+
+    #[test]
+    fn an_app_with_one_name_for_all_its_kinds_is_found_by_the_kind() {
+        // Open apps on macOS: the app's name and its bundle id.
+        let apps = [
+            ("Finder", "com.apple.finder"),
+            ("LibreOffice", "org.libreoffice.script"),
+            ("Editor", "com.example.editor"),
+        ];
+        let meant = |name| best_app(name, apps).map(|i| apps[i].0);
+        assert_eq!(meant("LibreOffice Calc"), Some("LibreOffice"));
+        assert_eq!(meant("libreoffice writer"), Some("LibreOffice"));
+        // A name that only ends with an app's name is a different app.
+        assert_eq!(meant("Registrierungs-Editor"), None);
+        assert_eq!(meant("Libre"), None);
     }
 
     #[test]

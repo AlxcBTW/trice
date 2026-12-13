@@ -18,12 +18,12 @@ use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tao::event::{Event as LoopEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use trice_core::Look;
 use trice_core::part::is_marker;
 use trice_core::{
     Action, Autonomy, Check, Conventions, Episode, Gate, LearnedPath, LearnedPaths, Log, Origin,
     Outcome, Pace, Place, Reaction, Status, Tokens, Trail, Verdict, gate,
 };
+use trice_core::{Grid, Look};
 use trice_desktop::{Focus, Input, Selected, Shot, Typed, Window};
 use trice_verbs::{Ask, Consent, Contract, Lasts, Screen, Step, Undo, Verbs};
 use trice_voice::{Audio, Microphone, default_microphone};
@@ -2192,6 +2192,7 @@ impl Gesture {
             Chore::Keys { keys, reply } => {
                 let done = match keys {
                     Keys::Text(text) => self.inserter.insert(&text, &[]),
+                    Keys::Cells(text) => self.inserter.insert_cells(&text),
                     Keys::Chord(keys) => self.inserter.press(&keys),
                 };
                 let _ = reply.send(done);
@@ -2604,6 +2605,9 @@ const SELECT_ALL: &str = if cfg!(target_os = "macos") {
 pub(crate) enum Keys {
     /// Text, as typed.
     Text(String),
+    /// Text for a grid of cells: a tab moves one cell right and a line
+    /// break to the next row.
+    Cells(String),
     /// A key or a shortcut, such as "ctrl+n".
     Chord(String),
 }
@@ -2954,6 +2958,24 @@ impl trice_verbs::Desktop for Desktop {
             Step::Type(number, text) => {
                 let seen = self.seen();
                 let window = seen.as_ref().ok_or(LOOK_FIRST)?;
+                if let Some(grid) = window.look().grid(number) {
+                    // A grid takes its text as keys from the selected cell,
+                    // as a person fills a sheet: a cell is chosen first, and
+                    // a table types where its selection is (ADR 0042).
+                    self.allow_input()?;
+                    forward(window)?;
+                    let operated = match grid {
+                        Grid::Cell => window.click(number, self.input())?,
+                        Grid::Table => window.focus(number, self.input())?,
+                    };
+                    if operated.refound {
+                        self.remark(REFOUND);
+                    }
+                    let keys = Keys::Cells(text.to_owned());
+                    self.chore(|reply| Chore::Keys { keys, reply })??;
+                    self.acted();
+                    return Ok(());
+                }
                 let first = window.type_into(number, text, self.input())?;
                 if first.refound {
                     self.remark(REFOUND);
@@ -3133,6 +3155,10 @@ impl trice_verbs::Desktop for Desktop {
 
     fn folder_path(&self, folder: trice_verbs::Folder) -> Option<std::path::PathBuf> {
         trice_desktop::folder_path(to_folder(folder)).ok()
+    }
+
+    fn holders(&self, path: &std::path::Path) -> Vec<String> {
+        trice_desktop::holders(path)
     }
 
     fn open_folder(&self, folder: trice_verbs::Folder) -> std::result::Result<(), String> {

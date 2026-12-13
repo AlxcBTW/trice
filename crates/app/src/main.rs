@@ -50,9 +50,12 @@ usage: trice [command]
   doctor       check everything Trice needs; --fix repairs what it can
   config       show the settings; config set NAME [VALUE], config unset NAME
   add ADDRESS|NAME [NAME]  add a remote MCP server (signs in through the browser,
-                  or asks for a token); NAME may be linear, github, stripe, ...
+                  or asks for a token); NAME may be linear, github, stripe, ...;
+                  --header H asks for a key the server takes in header H
   add --command \"PROGRAM ARGS\" NAME  add a program on this computer as a server;
                   --env K=V and --secret K give it variables
+  add --from claude|cursor|FILE [NAME ...]  add the servers another app has,
+                  or those named; their keys go to the system keychain
   remove NAME     remove a server
   uninstall    stop Trice and no longer start it at login
   routines     list the routines Trice keeps and when each runs next

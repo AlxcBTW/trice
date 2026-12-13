@@ -31,7 +31,7 @@ pub use episode::{
 };
 pub use ledger::{Entry, Ledger, What, Why};
 pub use log::Log;
-pub use look::{Control, Found, Kind, Look, Operation, Reach, State, reach, shown};
+pub use look::{Control, Found, Grid, Kind, Look, Operation, Reach, State, reach, shown};
 pub use path::{
     Evidence, Grown, LearnedPath, LearnedPaths, MOST_OFFERED, PROMOTE_AFTER, Plan, Rules, Status,
     excluded,

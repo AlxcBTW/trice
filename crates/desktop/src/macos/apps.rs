@@ -318,6 +318,17 @@ pub(crate) fn operate(
     };
     let typed = match operation {
         Operation::Click => press(&element).map(|()| Typed::Set)?,
+        Operation::Focus => {
+            if input == Input::Withheld {
+                return Err(needs_screen("a grid of cells takes its text key by key."));
+            }
+            let focused = CFString::from_static_str("AXFocused");
+            // SAFETY: sets an attribute of an element this process holds.
+            match unsafe { element.set_attribute_value(&focused, CFBoolean::new(true)) } {
+                AXError::Success => Typed::Focused,
+                _ => return Err("The control did not take the keyboard.".into()),
+            }
+        }
         Operation::Type(text) => {
             if found.control.state.secret {
                 return Err("Trice does not type passwords; type it yourself.".into());
