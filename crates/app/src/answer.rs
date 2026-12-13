@@ -13,6 +13,7 @@
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::prelude::{BASE64_STANDARD, Engine as _};
@@ -21,7 +22,7 @@ use serde_json::{Value, json};
 use trice_core::part::is_marker;
 use trice_core::{Action, ActionClass, Autonomy, Check, Gate, Origin, Pace, Tokens, Verdict, gate};
 use trice_desktop::Selected;
-use trice_verbs::{Ask, Contract, Picture, Ran, Undo, Verbs};
+use trice_verbs::{Ask, Consent, Contract, Picture, Ran, Undo, Verbs};
 
 use crate::parts::{self, PartState, Parts};
 use crate::plan::{Attempt, Plan};
@@ -1354,6 +1355,7 @@ impl<'a> Streamed<'a> {
                                      Look at the app as it is now, then go on."
                                 ),
                                 done: false,
+                                edited: false,
                             },
                             Undo::default(),
                             Vec::new(),
@@ -1372,6 +1374,7 @@ impl<'a> Streamed<'a> {
                                     self.replaced.as_deref().unwrap_or("another run")
                                 ),
                                 done: false,
+                                edited: false,
                             },
                             Undo::default(),
                             Vec::new(),
@@ -1658,6 +1661,21 @@ fn act(
     let ask = attempt
         .as_ref()
         .map_or_else(|| guarded(ask, note), Attempt::ask);
+    // What the user changes in a question that is asked at once is what
+    // runs, and what the log holds, marked as theirs (ADR 0038).
+    let changed: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let seen = Arc::clone(&changed);
+    let inner = ask;
+    let ask: Ask = Arc::new(move |consent: &Consent| {
+        let yes = inner(consent);
+        if let (true, Some(text), Some(editable)) = (yes, consent.edited.peek(), &consent.editable)
+        {
+            seen.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((editable.field.clone(), text));
+        }
+        yes
+    });
     let ran = match verbs.contract(&call.name) {
         None => refused(format!("There is no verb called {}.", call.name)),
         Some(contract) => match refusal(contract.class) {
@@ -1670,11 +1688,16 @@ fn act(
         (Ok(report), None) => (report, true),
         (Err(why), None) => (why, false),
     };
+    let changed = changed.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let action = Action {
         verb: call.name.clone(),
-        input: call.input.clone(),
+        input: match changed.is_empty() {
+            true => call.input.clone(),
+            false => crate::plan::changed_input(&call.input, &changed),
+        },
         report,
         done,
+        edited: !changed.is_empty(),
     };
     (action, ran.undo, ran.pictures)
 }
@@ -2396,6 +2419,7 @@ mod tests {
             input: "{}".into(),
             report: format!("{}\nmore", "x".repeat(SHOWN + 5)),
             done: false,
+            edited: false,
         };
         run.end(at, &failed);
         let Line::Step { text, state } = &run.lines[0] else {
@@ -3155,6 +3179,7 @@ mod tests {
             input: "{}".into(),
             report: "A picture of Editor's window, 640×480 pixels.".into(),
             done: true,
+            edited: false,
         };
         let pictured = claude.result(&call, &action, &[drawing()]);
         assert_eq!(
@@ -3532,6 +3557,7 @@ mod tests {
             input: "{}".into(),
             report: "ok".into(),
             done,
+            edited: false,
         };
         let told = owed(&verbs, &[step("click", true), step("type-into", true)]);
         assert!(told.starts_with("\n<done>\n"), "{told}");
@@ -3552,6 +3578,7 @@ mod tests {
             input: "{}".into(),
             report: "It printed:\nGrüße: 42".into(),
             done: true,
+            edited: false,
         };
         let mut run = Run::default();
         let mut tokens = Tokens::default();
@@ -3819,6 +3846,7 @@ mod tests {
             input: input.into(),
             report: format!("{verb} {input}"),
             done: true,
+            edited: false,
         };
         let steps = vec![
             call("open-app", r#"{"name":"Spotify"}"#),

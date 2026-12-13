@@ -30,9 +30,11 @@ use trice_voice::{Audio, Microphone, default_microphone};
 
 use crate::answer::{Line, Provider, Question, Run, Unset};
 use crate::insert::Inserter;
-use crate::island::{Due, Island, Mark, Message, Planned, Reach, Secret, Teaching, View, escape};
+use crate::island::{
+    Changeable, Due, Island, Mark, Message, Planned, Reach, Secret, Teaching, View, escape,
+};
 use crate::learned;
-use crate::plan::{self, Plan};
+use crate::plan::{self, Approval, Plan};
 use crate::reaction::Reactions;
 use crate::reminders::{Reminder, Reminders};
 use crate::routines::{Clock, Due as RoutineDue, Queue, Routines};
@@ -336,14 +338,14 @@ enum Event {
     Asked {
         generation: u64,
         consent: Consent,
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<Approval>,
     },
     /// The panel's question number `generation` ended with steps that wait
     /// for the user's yes; `reply` carries their answer to the whole plan.
     Planned {
         generation: u64,
         consents: Vec<Consent>,
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<Approval>,
     },
     /// A reminder came due.
     Reminded(Reminder),
@@ -359,7 +361,7 @@ enum Event {
     RoutineAsked {
         id: u64,
         consent: Consent,
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<Approval>,
     },
     /// Nobody answered routine run `id`'s question in time.
     RoutineUnasked {
@@ -519,7 +521,7 @@ struct Asking {
     /// The question and its consequence, for the record.
     said: String,
     /// Where the user's answer goes.
-    reply: mpsc::Sender<bool>,
+    reply: mpsc::Sender<Approval>,
 }
 
 /// Brings `window` in front of the others, where keys reach it.
@@ -709,7 +711,9 @@ impl Gesture {
             return; // the key repeats while held
         }
         if self.routine_asks() {
-            // The question on the Island is answered from the keyboard.
+            // What waits for the user comes first, wherever the Island was:
+            // the question shows, and the key answers it.
+            self.paint_routine();
             self.island.take_keyboard();
             return;
         }
@@ -889,7 +893,7 @@ impl Gesture {
                     println!("trice: asks: {}", asking.said);
                 }
             }
-            Message::Consent { id, given } => self.consented(id, given),
+            Message::Consent { id, given, edits } => self.consented(id, Approval { given, edits }),
             Message::Size { height } => self.island.fit(height),
         }
     }
@@ -977,7 +981,7 @@ impl Gesture {
                             reply,
                         })
                         .is_err()
-                        || !answer.recv().unwrap_or(false)
+                        || !answer.recv().is_ok_and(|a| a.given)
                     {
                         let _ = proxy.send_event(Event::Kept { generation });
                         return;
@@ -1065,7 +1069,7 @@ impl Gesture {
 
     /// Asks the user for consent in the panel, if the question it is for
     /// is still the panel's; otherwise the answer is no.
-    fn asked(&mut self, generation: u64, consent: &Consent, reply: mpsc::Sender<bool>) {
+    fn asked(&mut self, generation: u64, consent: &Consent, reply: mpsc::Sender<Approval>) {
         let Some(panel) = &mut self.panel else {
             return;
         };
@@ -1086,6 +1090,8 @@ impl Gesture {
             consequence: &consent.consequence,
             act: &consent.act,
             reach: Reach::of(consent.class),
+            edit: Changeable::of(consent),
+            routine: false,
         });
         // Trice may have brought an app to the front; the answer is the
         // user's to give from the keyboard too.
@@ -1094,7 +1100,7 @@ impl Gesture {
 
     /// Shows the plan in the panel, if the question it is for is still the
     /// panel's; otherwise the answer is no. One yes or no covers all of it.
-    fn planned(&mut self, generation: u64, consents: &[Consent], reply: mpsc::Sender<bool>) {
+    fn planned(&mut self, generation: u64, consents: &[Consent], reply: mpsc::Sender<Approval>) {
         let Some(panel) = &mut self.panel else {
             return;
         };
@@ -1133,7 +1139,8 @@ impl Gesture {
 
     /// The user answered the question `id`; the model goes on. An answer
     /// to a question that no longer waits reaches nothing.
-    fn consented(&mut self, id: u64, given: bool) {
+    fn consented(&mut self, id: u64, approval: Approval) {
+        let given = approval.given;
         let routine = (self.routine.as_mut())
             .filter(|running| running.waiting.as_ref().is_some_and(|w| w.asking.id == id))
             .and_then(|running| running.waiting.take());
@@ -1142,7 +1149,8 @@ impl Gesture {
                 "trice: routine consent {}",
                 if given { "given" } else { "refused" }
             );
-            let _ = waiting.asking.reply.send(given);
+            let _ = waiting.asking.reply.send(approval);
+            self.count_needs();
             self.island.release();
             if self.press.is_none() && self.panel.is_none() {
                 self.paint_routine();
@@ -1156,7 +1164,7 @@ impl Gesture {
             return;
         };
         println!("trice: consent {}", if given { "given" } else { "refused" });
-        let _ = asking.reply.send(given);
+        let _ = asking.reply.send(approval);
         match &self.panel {
             Some(panel) if !panel.run.lines.is_empty() => self.island.show(&View::Answer {
                 lines: &panel.run.lines,
@@ -1212,12 +1220,22 @@ impl Gesture {
         self.island.show(&View::Reminders { due: &due });
     }
 
-    /// Whether a routine's question shows on the Island, which the key
-    /// then answers instead of starting a gesture.
+    /// Whether a routine's question waits and the panel is not open, so
+    /// the key shows it and answers it instead of starting a gesture.
     fn routine_asks(&self) -> bool {
-        self.panel.is_none()
-            && !self.island.idle()
-            && (self.routine.as_ref()).is_some_and(|running| running.waiting.is_some())
+        self.panel.is_none() && self.needs_you() > 0
+    }
+
+    /// How many questions wait for the user: those a routine has asked and
+    /// nobody has answered. The routines' own queue is all there is; a
+    /// question of the panel is answered where the user is.
+    fn needs_you(&self) -> usize {
+        usize::from((self.routine.as_ref()).is_some_and(|running| running.waiting.is_some()))
+    }
+
+    /// Tells the Island the count of questions that wait.
+    fn count_needs(&self) {
+        self.island.needs(self.needs_you());
     }
 
     /// Starts the routine that waits longest, if nothing else has the
@@ -1288,7 +1306,9 @@ impl Gesture {
             if forward.send_event(asked).is_err() {
                 return false;
             }
-            let given = answer.recv_timeout(ROUTINE_WAITS).unwrap_or(false);
+            let given = answer
+                .recv_timeout(ROUTINE_WAITS)
+                .is_ok_and(|approval| approval.answers(consent));
             if !given {
                 let _ = forward.send_event(Event::RoutineUnasked { id });
             }
@@ -1342,7 +1362,7 @@ impl Gesture {
 
     /// The routine's question for consent, which waits for the user, who
     /// may be away. It shows once nothing else has the Island.
-    fn routine_asked(&mut self, id: u64, consent: &Consent, reply: mpsc::Sender<bool>) {
+    fn routine_asked(&mut self, id: u64, consent: &Consent, reply: mpsc::Sender<Approval>) {
         let Some(running) = self.routine.as_mut().filter(|running| running.id == id) else {
             return;
         };
@@ -1357,6 +1377,7 @@ impl Gesture {
             },
             consent: consent.clone(),
         });
+        self.count_needs();
         self.show_routine();
     }
 
@@ -1369,6 +1390,7 @@ impl Gesture {
             return;
         }
         println!("trice: routine: no answer in time, so no");
+        self.count_needs();
         self.island.release();
         if self.press.is_none() && self.panel.is_none() {
             self.paint_routine();
@@ -1402,6 +1424,8 @@ impl Gesture {
                     consequence: &consent.consequence,
                     act: &consent.act,
                     reach: Reach::of(consent.class),
+                    edit: Changeable::of(consent),
+                    routine: true,
                 });
                 self.island.allow_clicks();
             }
@@ -1425,6 +1449,7 @@ impl Gesture {
             return;
         };
         self.queue.finished();
+        self.count_needs();
         let Done {
             actions,
             undo,
@@ -1574,7 +1599,10 @@ impl Gesture {
                 consent: consent.clone(),
                 reply,
             };
-            forward.send_event(asked).is_ok() && answer.recv().unwrap_or(false)
+            forward.send_event(asked).is_ok()
+                && answer
+                    .recv()
+                    .is_ok_and(|approval| approval.answers(consent))
         });
         // Words the model always answered alike need no model (ADR 0014),
         // unless they are about a selection, which differs each time.
@@ -1637,8 +1665,12 @@ impl Gesture {
                         consents,
                         reply: answer,
                     };
-                    let approved =
-                        proxy.send_event(shown).is_ok() && approval.recv().unwrap_or(false);
+                    let answered = match proxy.send_event(shown).is_ok() {
+                        true => approval.recv().unwrap_or_default(),
+                        false => Approval::default(),
+                    };
+                    let approved = answered.given;
+                    plan.edit(&answered.edits);
                     plan.resolve(&mut reply, verbs, approved, &ask);
                     let (actions, run, tokens) =
                         (&reply.actions, &mut reply.run, &mut reply.tokens);
@@ -1774,6 +1806,7 @@ impl Gesture {
                         input,
                         report,
                         done,
+                        edited: false,
                     });
                     if !done {
                         break;
@@ -3071,6 +3104,7 @@ mod tests {
             input: "{}".into(),
             report: String::new(),
             done,
+            edited: false,
         };
         let used = [
             action("weather", true),

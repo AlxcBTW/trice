@@ -7,13 +7,14 @@
 //! keyboard unless the user opened the panel to type.
 
 use crate::answer::Line;
+use crate::plan::Edit;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::{Window, WindowBuilder};
 use trice_core::ActionClass;
-use trice_verbs::Consent;
+use trice_verbs::{Consent, Editable, Value};
 use wry::{WebView, WebViewBuilder};
 
 use crate::Result;
@@ -102,6 +103,12 @@ pub enum View<'a> {
         act: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         reach: Option<Reach>,
+        /// A command or message in it the user may change before saying yes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        edit: Option<Changeable<'a>>,
+        /// A routine asks, so it counts among the questions that wait.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        routine: bool,
     },
     /// Trice asks once for every step that needs a yes, each in its own
     /// words and in the order they run; one button runs them all. `id`
@@ -165,6 +172,26 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// What the user may change in a question, as the Island shows it.
+#[derive(Debug, Serialize)]
+pub struct Changeable<'a> {
+    kind: &'static str,
+    text: &'a str,
+}
+
+impl<'a> Changeable<'a> {
+    pub fn of(consent: &'a Consent) -> Option<Self> {
+        let Editable { value, text, .. } = consent.editable.as_ref()?;
+        Some(Self {
+            kind: match value {
+                Value::Command => "command",
+                Value::Message => "message",
+            },
+            text,
+        })
+    }
+}
+
 /// One step of a plan as the Island shows it.
 #[derive(Debug, Serialize)]
 pub struct Planned<'a> {
@@ -174,6 +201,8 @@ pub struct Planned<'a> {
     consequence: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reach: Option<Reach>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit: Option<Changeable<'a>>,
 }
 
 impl<'a> From<&'a Consent> for Planned<'a> {
@@ -183,6 +212,7 @@ impl<'a> From<&'a Consent> for Planned<'a> {
             exact: consent.exact.as_deref(),
             consequence: &consent.consequence,
             reach: Reach::of(consent.class),
+            edit: Changeable::of(consent),
         }
     }
 }
@@ -237,7 +267,13 @@ pub enum Message {
     /// The question `id` is shown, with the keyboard on Cancel.
     Asking { id: u64 },
     /// The user said yes or no to the question `id`.
-    Consent { id: u64, given: bool },
+    /// `edits` are what they changed first, by the number of the question.
+    Consent {
+        id: u64,
+        given: bool,
+        #[serde(default)]
+        edits: Vec<Edit>,
+    },
     /// What is shown changed height, in logical pixels.
     Size { height: f64 },
 }
@@ -402,6 +438,14 @@ impl Island {
         }
     }
 
+    /// Tells the page how many questions wait for the user, which it shows
+    /// as a count until they are answered.
+    pub fn needs(&self, count: usize) {
+        if self.loaded {
+            self.eval(&format!("island.needs({count})"));
+        }
+    }
+
     /// Tells the page whether the key it sent was saved.
     pub fn key_saved(&self, saved: bool) {
         if self.loaded {
@@ -551,6 +595,54 @@ mod tests {
         );
         let message: Message = serde_json::from_str(r#"{"type":"size","height":52}"#).unwrap();
         assert!(matches!(message, Message::Size { height } if height == 52.0));
+    }
+
+    #[test]
+    fn a_change_to_a_command_comes_back_with_the_answer() {
+        let message: Message = serde_json::from_str(
+            r#"{"type":"consent","id":3,"given":true,"edits":[{"at":1,"text":"Get-Date"}]}"#,
+        )
+        .unwrap();
+        let Message::Consent { id, given, edits } = message else {
+            panic!("an answer was sent");
+        };
+        assert_eq!((id, given), (3, true));
+        assert_eq!(edits.len(), 1);
+        assert_eq!((edits[0].at, edits[0].text.as_str()), (1, "Get-Date"));
+        // An answer from before changes existed is a plain yes or no.
+        let plain: Message =
+            serde_json::from_str(r#"{"type":"consent","id":3,"given":false}"#).unwrap();
+        assert!(matches!(plain, Message::Consent { edits, .. } if edits.is_empty()));
+    }
+
+    #[test]
+    fn only_a_command_or_a_message_is_offered_for_change() {
+        let mut consent = Consent {
+            question: "Run this in PowerShell?".into(),
+            consequence: "It runs.".into(),
+            act: "Run command".into(),
+            class: ActionClass::Irreversible,
+            exact: Some("Get-Date".into()),
+            outside: false,
+            editable: None,
+            edited: Default::default(),
+        };
+        assert!(
+            serde_json::to_string(&Planned::from(&consent))
+                .unwrap()
+                .find("edit")
+                .is_none()
+        );
+        consent.editable = Some(Editable {
+            value: Value::Command,
+            field: "command".into(),
+            text: "Get-Date".into(),
+        });
+        let planned = serde_json::to_string(&Planned::from(&consent)).unwrap();
+        assert!(
+            planned.contains(r#""edit":{"kind":"command","text":"Get-Date"}"#),
+            "{planned}"
+        );
     }
 
     #[test]

@@ -114,6 +114,14 @@ _Avoid_: approval, confirmation, permission (a Permission is what a verb may ask
 The effects of one run that need the user's yes, previewed from the live system and shown together at the end, so that one yes runs them in order. Each is asked again on its own if its preview is no longer what the user saw.
 _Avoid_: queue, batch, to-do list
 
+**Needs you**:
+The count the Island shows of questions for consent that wait for the user, such as a routine's while they are away. It goes down as they are answered.
+_Avoid_: notification, unread, inbox
+
+**Change**:
+What the user rewrites in a question for consent before saying yes: a command, or the text of a message. What they wrote is what runs, and the log marks the action as changed by the user. Nothing else in a step can be changed.
+_Avoid_: edit (a Reaction can be an edit of inserted words), override
+
 **Check**:
 Trice looking, on its own and without the model's words about the result, at what a run left in the apps, and judging whether the task was done, not done, or cannot be told.
 _Avoid_: verification, validation, review, eval

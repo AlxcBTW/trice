@@ -272,6 +272,8 @@ fn do_step(hands: &dyn Hands, step: &Planned, ask: &Ask, patience: Duration) -> 
                 class,
                 exact: None,
                 outside: false,
+                editable: None,
+                edited: Default::default(),
             };
             if !ask(&consent) {
                 return Err("You said no, so Trice stopped there.".into());
@@ -429,7 +431,10 @@ impl Gesture {
                 consent: consent.clone(),
                 reply,
             };
-            forward.send_event(asked).is_ok() && answer.recv().unwrap_or(false)
+            forward.send_event(asked).is_ok()
+                && answer
+                    .recv()
+                    .is_ok_and(|approval| approval.answers(consent))
         });
         let gated = {
             let asking = asking.clone();
@@ -493,6 +498,8 @@ fn repeated(
             class: ActionClass::Shared,
             exact: None,
             outside: false,
+            editable: None,
+            edited: Default::default(),
         };
         if !first(&consent) {
             return ("Nothing done.".into(), false);
