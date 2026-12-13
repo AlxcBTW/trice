@@ -284,15 +284,30 @@ fn local(paths: &Paths) -> Option<Finding> {
         }
     };
     let first = &models[0];
-    let said = read(&format!(
+    let mut prompt = format!(
         "  Found {}. Press Enter to use {first}, or type another name: ",
         term::count(models.len(), "model", "models")
-    ))
-    .unwrap_or_default();
-    let model = match said.trim() {
-        "" => first.as_str(),
-        other => other,
+    );
+    let model = loop {
+        let Some(said) = read(&prompt) else {
+            // Closed input: take the first, as Enter would.
+            break first.clone();
+        };
+        match said.trim() {
+            "" => break first.clone(),
+            other => match installed(&models, other) {
+                Some(name) => break name.to_owned(),
+                None => {
+                    println!(
+                        "  Ollama has no model called {other}. Installed: {}.",
+                        models.join(", ")
+                    );
+                    prompt = "  Type one of those names, or press Enter for the first: ".into();
+                }
+            },
+        }
     };
+    let model = model.as_str();
     let saved = settings::set(paths, "OPENAI_BASE_URL", &format!("{OLLAMA}/v1"))
         .and_then(|()| settings::set(paths, "TRICE_MODEL", model));
     if let Err(why) = saved {
@@ -303,6 +318,15 @@ fn local(paths: &Paths) -> Option<Finding> {
     }
     println!("  Checking {model}…");
     Some(doctor::answers(paths))
+}
+
+/// The installed model a typed name means: Ollama calls `llama3` the same
+/// as `llama3:latest`.
+fn installed<'a>(models: &'a [String], typed: &str) -> Option<&'a str> {
+    models
+        .iter()
+        .find(|name| name.as_str() == typed || name.as_str() == format!("{typed}:latest"))
+        .map(String::as_str)
 }
 
 /// The names of the models Ollama has, or `None` when it does not answer.
@@ -338,11 +362,21 @@ fn read(prompt: &str) -> Option<String> {
     }
 }
 
-/// Asks a yes-or-skip question on the terminal. Enter means yes.
+/// Asks a yes-or-skip question on the terminal. Enter means yes; a closed
+/// input means no, as in [`read`], or a loop that asks again never ends.
 fn ask(question: &str) -> bool {
     println!("  {question}");
     let mut answer = String::new();
-    io::stdin().read_line(&mut answer).is_ok() && !answer.trim().eq_ignore_ascii_case("skip")
+    goes_on(io::stdin().read_line(&mut answer), &answer)
+}
+
+/// Whether what `read_line` gave means "go on": not at the end of the input,
+/// not on an error, and not when the user typed skip.
+fn goes_on(read: io::Result<usize>, answer: &str) -> bool {
+    match read {
+        Ok(0) | Err(_) => false,
+        Ok(_) => !answer.trim().eq_ignore_ascii_case("skip"),
+    }
 }
 
 /// Waits for the user's first gesture and says how it went.
@@ -459,6 +493,32 @@ mod tests {
         );
         assert_eq!(models_in(r#"{"models":[]}"#), Some(vec![]));
         assert_eq!(models_in("not json"), None);
+    }
+
+    #[test]
+    fn the_end_of_input_is_no_and_enter_is_yes() {
+        assert!(!goes_on(Ok(0), ""));
+        assert!(!goes_on(Err(io::Error::other("closed")), ""));
+        assert!(!goes_on(
+            Ok(5),
+            "Skip
+"
+        ));
+        assert!(goes_on(
+            Ok(1),
+            "
+"
+        ));
+    }
+
+    #[test]
+    fn a_typed_model_must_be_an_installed_one() {
+        let models = vec!["llama3:latest".to_owned(), "qwen3:4b".to_owned()];
+        assert_eq!(installed(&models, "qwen3:4b"), Some("qwen3:4b"));
+        assert_eq!(installed(&models, "llama3"), Some("llama3:latest"));
+        assert_eq!(installed(&models, "llama3:latest"), Some("llama3:latest"));
+        assert_eq!(installed(&models, "qwen3"), None);
+        assert_eq!(installed(&models, "gpt-9"), None);
     }
 
     #[test]

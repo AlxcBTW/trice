@@ -25,7 +25,9 @@ case "$(uname -s)" in
   *) echo "Trice runs on macOS and Windows." >&2; exit 1 ;;
 esac
 # The speech model runs on ONNX Runtime, which has no build for Intel Macs.
-if [ "$(uname -m)" != "arm64" ]; then
+# A terminal that runs under Rosetta reports x86_64 on Apple silicon too, so
+# the processor itself is asked as well.
+if [ "$(uname -m)" != "arm64" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" != "1" ]; then
   echo "Trice needs a Mac with Apple silicon (M1 or later)." >&2
   exit 1
 fi
@@ -34,7 +36,12 @@ asset="trice-macos-arm64.tar.gz"
 repo="AlxcBTW/trice"
 bin="$HOME/.local/bin"
 temp="$(mktemp -d)"
-trap 'rm -rf "$temp"' EXIT
+# The new version is unpacked and swapped in next to the old one, in the same
+# folder, so a swap is a rename.
+stage="$bin/.trice-new.$$"
+aside="$bin/.trice-old.$$"
+cleanup() { rm -rf "$temp" "$stage" "$aside"; }
+trap cleanup EXIT
 
 # The tag of the newest stable release, else of the newest pre-release.
 newest_tag() {
@@ -87,7 +94,31 @@ echo "Verified."
 # A running Trice is stopped, so the new one replaces it cleanly.
 if [ -x "$bin/trice" ]; then "$bin/trice" stop >/dev/null 2>&1 || true; fi
 mkdir -p "$bin"
-tar -xzf "$temp/$asset" -C "$bin" || fail "the archive could not be unpacked."
+# ~/.local/bin is shared with other programs, so each file of the archive is
+# swapped on its own, not the folder. Nothing is touched until the whole
+# archive is unpacked.
+rm -rf "$stage" "$aside"
+mkdir "$stage" "$aside" || fail "the install folder $bin cannot be written to."
+tar -xzf "$temp/$asset" -C "$stage" || fail "the archive could not be unpacked."
+[ -f "$stage/trice" ] || fail "the archive holds no trice program."
+
+swapped=""
+# Puts back what the swap moved aside, and removes what it moved in.
+roll_back() {
+  for name in $swapped; do
+    rm -rf "${bin:?}/$name"
+    if [ -e "$aside/$name" ]; then mv "$aside/$name" "$bin/$name"; fi
+  done
+}
+for path in "$stage"/*; do
+  name="${path##*/}"
+  if [ -e "$bin/$name" ]; then
+    mv "$bin/$name" "$aside/$name" || { roll_back; fail "$name in $bin could not be replaced (is Trice still running?). The old version is still in place."; }
+  fi
+  swapped="$swapped $name"
+  mv "$path" "$bin/$name" || { roll_back; fail "$name could not be moved into $bin. The old version is still in place."; }
+done
+rm -rf "$aside" "$stage"
 
 case ":$PATH:" in
   *":$bin:"*) ;;
@@ -103,6 +134,9 @@ echo "Trice is installed in $bin"
 if [ "${TRICE_NO_ONBOARD:-}" != "1" ]; then
   echo
   echo "Next: a setup of about 3 minutes (speech model, microphone, a model for answers)."
+  # exec never returns, so the exit trap would not run: clean up first.
+  cleanup
+  trap - EXIT
   # The script itself arrives on standard input, so questions go to the terminal.
   exec "$bin/trice" onboard </dev/tty
 fi

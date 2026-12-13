@@ -160,6 +160,12 @@ pub fn open_terminal() -> bool {
     platform::open_terminal()
 }
 
+/// How many columns the terminal on standard error has, or `None` when
+/// standard error is not a terminal or the platform cannot say.
+pub fn terminal_columns() -> Option<usize> {
+    platform::terminal_columns()
+}
+
 /// Turns `window` into a surface that floats above every app, stays out of
 /// the task switcher, lets clicks pass through and starts hidden. Call once,
 /// right after creating it, and change it afterwards only through the

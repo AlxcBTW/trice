@@ -30,6 +30,7 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphic
 windows-sys = { version = "0.59", features = ["Win32_System_LibraryLoader"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSResponder", "NSRunningApplication", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-application-services = { version = "0.3", default-features = false, features = ["std", "libc", "HIServices", "AXError", "AXUIElement", "AXValue"] }
