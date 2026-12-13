@@ -789,26 +789,28 @@ mod tests {
     #[test]
     #[ignore = "needs LibreOffice; CI installs it"]
     fn a_libreoffice_field_gets_keys_and_not_a_value() {
-        use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
-
         let soffice = r"C:\Program Files\LibreOffice\program\soffice.exe";
         // The starter hands Calc to soffice.bin, and may stay until it ends.
         let mut starter = std::process::Command::new(soffice)
             .args(["--calc", "--norestore", "--nologo"])
             .spawn()
             .expect("LibreOffice starts");
-        let title = wide("Untitled 1 - LibreOffice Calc");
-        let class = wide("SALFRAME");
-        let mut window = std::ptr::null_mut();
-        for _ in 0..180 {
-            // SAFETY: both strings end in a nul and outlive the call.
-            window = unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) };
-            if !window.is_null() {
-                break;
+        // Its first start makes a profile, which can take minutes.
+        let calc = (0..480).find_map(|_| {
+            let found = app_windows()
+                .into_iter()
+                .find(|&window| window_title(window).contains("LibreOffice Calc"));
+            if found.is_none() {
+                thread::sleep(std::time::Duration::from_millis(500));
             }
-            thread::sleep(std::time::Duration::from_millis(500));
-        }
-        assert!(!window.is_null(), "Calc never showed its window");
+            found
+        });
+        let window = calc.unwrap_or_else(|| {
+            panic!(
+                "Calc never showed its window; open are {:?}",
+                open_windows()
+            )
+        });
         // Its controls fill in after the window shows.
         thread::sleep(std::time::Duration::from_secs(5));
         let focus = Focus {

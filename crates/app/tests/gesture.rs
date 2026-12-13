@@ -680,15 +680,22 @@ fn a_command_runs_once_the_user_has_seen_it_and_said_yes() {
     }
     const ASKED: &str = "What is six times seven?";
     const COMMAND: &str = "$n = 6 * 7\nWrite-Output \"Grüße: $n\"";
-    // The model works it out in the shell and answers from what it printed.
-    let (address, requests) = model_service(|_, turn, request| match turn {
-        0 => vec![
-            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_0", "type": "function", "function": {"name": "run-command", "arguments": json!({"command": COMMAND}).to_string()}}]}, "finish_reason": "tool_calls"}]}),
-        ],
-        _ => match request.to_string().contains("Grüße: 42") {
-            true => vec![said_piece("It is 42.")],
-            false => vec![said_piece("The command printed something else.")],
-        },
+    // The model works it out in the shell and answers from what it printed;
+    // the check, a conversation of its own, judges the command's output.
+    let (address, requests) = model_service(|_, turn, request| {
+        let request = request.to_string();
+        match turn {
+            0 => vec![
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_0", "type": "function", "function": {"name": "run-command", "arguments": json!({"command": COMMAND}).to_string()}}]}, "finish_reason": "tool_calls"}]}),
+            ],
+            _ if request.contains("You check whether Trice") => {
+                vec![said_piece("DONE: it printed Grüße: 42.")]
+            }
+            _ => match request.contains("Grüße: 42") {
+                true => vec![said_piece("It is 42.")],
+                false => vec![said_piece("The command printed something else.")],
+            },
+        }
     });
     let mut trice = Command::new(env!("CARGO_BIN_EXE_trice"))
         .args(["do", ASKED])
@@ -707,14 +714,15 @@ fn a_command_runs_once_the_user_has_seen_it_and_said_yes() {
         "trice do failed: {out}{}",
         String::from_utf8_lossy(&done.stderr)
     );
-    // Nothing clicked or typed, so nothing is checked: the command's own
-    // output confirmed it. The command waited for the plan, so the model
-    // answers from what it printed in its last words, after the yes.
-    assert_eq!(requests.try_iter().count(), 3, "{out}");
+    // A command is checked like any step that changes something (ADR 0040):
+    // after the yes it ran, the check judged it, and the model answers from
+    // what it printed in its last words.
+    assert_eq!(requests.try_iter().count(), 4, "{out}");
     for line in [
         "Run this in PowerShell?",
         "    $n = 6 * 7",
         "    Write-Output \"Grüße: $n\"",
+        "Checked: it printed Grüße: 42.",
         "It is 42.",
     ] {
         assert!(
@@ -725,7 +733,10 @@ fn a_command_runs_once_the_user_has_seen_it_and_said_yes() {
     let episode = last(|e| e.text == ASKED).expect("the request was logged");
     assert_eq!(episode.outcome, Outcome::Acted);
     assert_eq!(episode.actions[0].verb, "run-command");
-    assert!(episode.check.is_none());
+    assert_eq!(
+        episode.check.as_ref().map(|check| check.verdict),
+        Some(Verdict::Done)
+    );
 }
 
 #[test]
