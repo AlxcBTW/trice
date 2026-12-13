@@ -63,7 +63,10 @@ run_one() {  # domain id index
 
 n=0
 while read -r dom id; do
-  n=$((n + 1)); echo "[$n] $dom $id"
+  n=$((n + 1))
+  # resumable: a task that already has a result in this run is not run (and not paid for) again
+  if [ -f "$OUT/results/$dom/$id/summary.json" ]; then echo "[$n] $dom $id: already has a result, skipped"; continue; fi
+  echo "[$n] $dom $id"
   run_one "$dom" "$id" "$n"; rc=$?
   docker stop -t 60 "waa-$NAME" >/dev/null 2>&1; docker rm -f "waa-$NAME" >/dev/null 2>&1
   docker volume rm -f "waa-vm-$NAME" >/dev/null 2>&1

@@ -127,7 +127,16 @@ Results are listed by subset and date, never as one number without them.
 
 ### WindowsAgentArena results
 
-RESULTS_PLACEHOLDER
+**First subset, 2026-12-13: 11 of 20 tasks (55%), not a headline number.** A fixed 20-task spread over the domains (no infeasible task among them), model `claude-opus-5-5`, original WAA at `6d39ed88`, WAA's own evaluators, each task once from a fresh VM on a copy-on-write overlay of the golden image, one VM at a time on one PC, 10-minute cap, 50-step cap on atomic actions. The Trice build was main `cf34f44` for the first 8 tasks and main `4a297ed` for the other 12 and the two re-runs (`trice_commit` is in every later `summary.json`). Two of the 20, LibreOffice Calc `01b269ae` and `035f41ba`, first ran before LibreOffice's first start was done in the image (environment failures, score 0); both were run again on the fixed image and passed, and the table counts the re-runs. Not re-run: notepad `a7d4b6c5` (failed on a Trice bug fixed in `4a297ed`) and chrome `06fe7178` (environment failure).
+
+| Result | Tasks |
+| --- | --- |
+| Passed (11) | file_explorer `0c9dda13`; libreoffice_calc `01b269ae`, `035f41ba` (re-runs); notepad `366de66e`; chrome `030eeff7`; microsoft_paint `3544ac9a`; settings `37e10fc4`, `46adf721`; vs_code `0ed39f63`; msedge `004587f8`; windows_calc `28b91a24` |
+| Trice | microsoft_paint `15f8de6e` (drew with a script, not in Paint); libreoffice_writer `0a0faba3` (turn cap, 136 atomic steps); vlc `215dfd39` (answered INFEASIBLE, but the setting exists); libreoffice_writer `0810415c`; notepad `a7d4b6c5` (trailing newline, fixed) |
+| Trice and evaluator | vs_code `276cc624` (settings.json written with a BOM, the evaluator cannot parse it); file_explorer `016c9a9d` (the evaluator expects bare file names, Trice wrote full paths); clock `02F10F89` (30-minute timer running, the evaluator did not recognise it) |
+| Environment | chrome `06fe7178` (Chrome's debug port answered 502); the first runs of libreoffice_calc `01b269ae`, `035f41ba` (LibreOffice's update window) |
+
+Cost on this subset: 21 model runs, about $4.1 to $4.6 at claude-opus-5-5 prices ($4 / $20 per million tokens, cache reads $0.20), about $0.19 to $0.22 per task, about 117 s per task including the VM boot. The same mix over 154 tasks would be about $30 to $34 and about 5 hours on one VM; long LibreOffice tasks cost more than the mean.
 
 ## Public benchmarks
 
