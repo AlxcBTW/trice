@@ -1,0 +1,4 @@
+I'll switch the open File Explorer window to Details view.
+  ✓ Explorer, window “Documents - File Explorer”
+INFEASIBLE: there was nothing to change, because the Documents folder in File Explorer is already in Details view. I left it as it is.
+Tokens: 23358 read (49% from the cache), 169 written.

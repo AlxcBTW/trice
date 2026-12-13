@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "libreoffice_calc",
+  "id": "4e6fcf72-daf3-439f-a232-c434ce416af6-WOS",
+  "instruction": "Please calculate the ages of the employees according to their birthday.",
+  "infeasible_task": false,
+  "started": "2026-12-13T13:45:54.813867Z",
+  "agent_seconds": 152.1,
+  "consents_asked": 2,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 94,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 314943,
+    "cached": 277149,
+    "output": 6291
+  },
+  "verb_calls": 17,
+  "steps": 19,
+  "evaluator_score": 0.0,
+  "score": 0.0,
+  "seconds": 183.3
+}

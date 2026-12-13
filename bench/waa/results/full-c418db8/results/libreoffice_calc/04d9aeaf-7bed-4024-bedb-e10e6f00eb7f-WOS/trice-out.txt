@@ -1,0 +1,47 @@
+I'll read the balance sheet first, then add the new sheet with the yearly changes.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “SmallBalanceSheet.xlsx — LibreOffice Calc”
+  ✓ SmallBalanceSheet.xlsx is a workbook with 1 sheet: "Sheet1" (A1:I7, 7 rows). Its content follows, as the file's own word…
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Insert Sheet at End...” in Soffice.
+  ✓ Clicked button “OK” in Soffice.
+  ✗ In Soffice, control 19 is table “Sheet Sheet2”, which takes no typed text; click it, or type into a field.
+  ✓ Soffice, window “SmallBalanceSheet.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Formula” in Soffice.
+  ✗ In Soffice, control 20 is control “Cell A1”, which takes no typed text; click it, or type into a field.
+  ✓ Clicked button “Cancel” in Soffice.
+  ✓ Clicked button “Function Wizard” in Soffice.
+  ✓ Soffice, window “Function Wizard”
+  ✓ Soffice, window “Function Wizard”
+  ✓ Typed into field “For~mula:” in Soffice.
+  ✓ Typed into field “For~mula:” in Soffice.
+  ✓ Soffice, window “Function Wizard”
+  ✓ Clicked button “OK” in Soffice.
+  ✓ Soffice, window “SmallBalanceSheet.xlsx — LibreOffice Calc”
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 10 steps in Soffice:
+Press enter on field “A3” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Did 10 steps in Soffice:
+  ✓ Clicked button “Yes” in Soffice.
+  ✓ Soffice, window “SmallBalanceSheet.xlsx — LibreOffice Calc”
+  ✓ Did 9 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Pressed escape in Soffice.
+Click “cell A2 (2015)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click cell A2 (2015)? Type yes to go ahead:   ✓ Clicked cell A2 (2015) at (75, 212) in Soffice.
+  ✓ Did 6 steps in Soffice:
+  ✓ Clicked button “Yes” in Soffice.
+Now saving in xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+  … Click
+Tokens: 885593 read (96% from the cache), 8097 written.

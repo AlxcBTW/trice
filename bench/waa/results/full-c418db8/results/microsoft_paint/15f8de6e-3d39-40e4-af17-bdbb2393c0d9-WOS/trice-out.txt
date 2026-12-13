@@ -1,0 +1,13 @@
+Okay, I'll open Paint and draw a red circle.
+  ✓ Opened Paint.
+Select red, then open shapes.
+  ✓ Did 2 steps in Mspaint:
+  ✓ Clicked button “Oval” in Mspaint.
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+Red is selected and Oval is active. Drawing with Shift held to keep it a circle.
+Drag “a red circle on the canvas” in Mspaint? Trice presses the left mouse button while holding Shift at the left side of a picture of Mspaint, moves it along a path of 3 points through the middle to the bottom, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag a red circle on the canv…? Type yes to go ahead:   ✓ Dragged a red circle on the canvas from (325, 285) to (525, 485) in Mspaint, with 3 points.
+  ✓ A picture of Mspaint's window, 1010×633 pixels.
+I opened Paint and drew a red circle outline, about 200 pixels across, in the middle of the canvas. It isn't filled in, and I haven't saved the picture.
+  ✓ Checked: Paint is open, and the canvas shows a red circle, 201 × 201 px. The circle is still selected and hasn't been sa…
+Tokens: 108586 read (79% from the cache), 713 written.

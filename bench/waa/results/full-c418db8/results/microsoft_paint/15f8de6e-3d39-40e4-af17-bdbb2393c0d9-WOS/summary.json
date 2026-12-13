@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "microsoft_paint",
+  "id": "15f8de6e-3d39-40e4-af17-bdbb2393c0d9-WOS",
+  "instruction": "Open Paint and draw a red circle.",
+  "infeasible_task": false,
+  "started": "2026-12-13T20:22:19.334943Z",
+  "agent_seconds": 65.3,
+  "consents_asked": 1,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 29,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 108586,
+    "cached": 85782,
+    "output": 713
+  },
+  "verb_calls": 6,
+  "steps": 7,
+  "evaluator_score": 1.0,
+  "score": 1.0,
+  "seconds": 85.2
+}

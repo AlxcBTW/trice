@@ -1,0 +1,12 @@
+I'll open Chrome's privacy settings and turn on "Send a Do Not Track request".
+  ✓ Chrome, window “New Tab - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+  ✓ Chrome, window “Settings - Third-party cookies - Google Chrome for Testing”
+Click button “Send a "Do Not Track" request with your browsing traffic” in Chrome? This may send, share, post or buy something in Chrome in your name.
+Click Send a "Do Not Track" re…? Type yes to go ahead:   ✓ Clicked button “Send a "Do Not Track" request with your browsing traffic” in Chrome.
+Click button “Confirm” in Chrome? This may send, share, post or buy something in Chrome in your name.
+Click Confirm? Type yes to go ahead:   ✓ Clicked button “Confirm” in Chrome.
+  ✓ Chrome, window “Settings - Third-party cookies - Google Chrome for Testing”
+Do Not Track is now on in Chrome. I turned on "Send a 'Do Not Track' request with your browsing traffic" in Settings, under Third-party cookies, and confirmed the change. Chrome now asks every site not to track you. Each site decides whether to honor that, so it doesn't block tracking.
+  ✓ Checked: In Chrome's settings, the "Send a 'Do Not Track' request with your browsing traffic" switch is now on.
+Tokens: 106222 read (80% from the cache), 652 written.

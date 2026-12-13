@@ -1,0 +1,42 @@
+I'll look at the spreadsheet open in LibreOffice Calc first.
+  ✓ Customers_New_7digit_Id.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D30, 30 rows). Its content follows, as the file's…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “Customers_New_7digit_Id.xlsx — LibreOffice Calc”
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 4 steps in Soffice:
+  ✓ Pressed escape in Soffice.
+  ✓ Soffice, window “Customers_New_7digit_Id.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “Customers_New_7digit_Id.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Cancel” in Soffice.
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ Soffice, window “Customers_New_7digit_Id.xlsx — LibreOffice Calc”
+  ✗ Customers_New_7digit_Id.xlsx could not be written: Access is denied. (os error 5). If it is open in another program, clo…
+  ✓ Did 6 steps in Soffice:
+  ✓ Soffice, window “Customers_New_7digit_Id.xlsx — LibreOffice Calc”
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 9 steps in Soffice:
+Press enter on field “D2” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 4 steps in Soffice:
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ Customers_New_7digit_Id.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D30, 30 rows). Its content follows, as the file's…
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “Customers_New_7digit_Id.xlsx — LibreOffice Calc”
+  ✓ Customers_New_7digit_Id.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D30, 30 rows). Its content follows, as the file's…
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 10 steps in Soffice:
+  ✓ Customers_New_7digit_Id.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D30, 30 rows). Its content follows, as the file's…
+  ✓ Did 6 steps in Soffice:
+  ✓ Customers_New_7digit_Id.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D30, 30 rows). Its content follows, as the file's…
+I've filled the 'New 7 Digit ID' column with each Old ID padded to seven digits, such as 76 becoming 0000076 and 21540 becoming 0021540. All 29 customers in rows 2 to 30 are done.
+
+Each cell in that column uses the formula =TEXT(C2,REPT(0,7)), so the new IDs are stored as text and will update if an Old ID changes. I saved the file in its Excel format and read it back to check the values.
+  ✓ Checked: The saved file now shows every number in the 'Old ID' column padded to seven digits in the 'New 7 Digit ID' col…
+Tokens: 605168 read (92% from the cache), 7156 written.

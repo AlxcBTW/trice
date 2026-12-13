@@ -1,0 +1,62 @@
+I'll read the workbook first to see its structure.
+  ✓ EasyGDPBreakdown.xlsx is a workbook with 1 sheet: "Sheet1" (A1:P3686, 3686 rows). Its content follows, as the file's own…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+Calc is open. I'll select the data and build a pivot table.
+Press enter on field “B6” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ Clicked button “OK” in Soffice.
+  ✓ A picture of Soffice's window, 657×436 pixels.
+Drag “IndicatorName field to Row Fields” in Soffice? Trice presses the left mouse button at the upper right of a picture of Soffice, moves it along a path of 3 points through the middle to the left side, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag IndicatorName field to R…? Type yes to go ahead:   ✓ Dragged IndicatorName field to Row Fields from (510, 90) to (100, 220) in Soffice, with 3 points.
+Drag “2010 field to Data Fields” in Soffice? Trice presses the left mouse button at the lower right of a picture of Soffice, moves it along a path of 3 points to the middle, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag 2010 field to Data Field…? Type yes to go ahead:   ✓ Dragged 2010 field to Data Fields from (484, 298) to (330, 210) in Soffice, with 3 points.
+  ✓ A picture of Soffice's window, 657×436 pixels.
+Now I need 2011–2013; I'll scroll the field list.
+  ✓ Soffice, window “Pivot Table Layout”
+  ✓ Pressed end in Soffice.
+  ✓ A picture of Soffice's window, 657×436 pixels.
+Drag “2011 field to Data Fields” in Soffice? Trice presses the left mouse button at the right side of a picture of Soffice, moves it along a path of 3 points to the middle, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag 2011 field to Data Field…? Type yes to go ahead:   ✓ Dragged 2011 field to Data Fields from (484, 242) to (330, 260) in Soffice, with 3 points.
+  ✓ A picture of Soffice's window, 657×436 pixels.
+Drag “2012 field to Data Fields” in Soffice? Trice presses the left mouse button at the right side of a picture of Soffice, moves it along a path of 3 points to the middle, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag 2012 field to Data Field…? Type yes to go ahead:   ✓ Dragged 2012 field to Data Fields from (484, 261) to (330, 275) in Soffice, with 3 points.
+  ✓ A picture of Soffice's window, 657×436 pixels.
+Drag “2013 field to Data Fields” in Soffice? Trice presses the left mouse button at the right side of a picture of Soffice, moves it along a path of 3 points to the middle, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag 2013 field to Data Field…? Type yes to go ahead:   ✓ Dragged 2013 field to Data Fields from (484, 280) to (330, 290) in Soffice, with 3 points.
+  ✓ A picture of Soffice's window, 657×436 pixels.
+  ✓ Soffice, window “Pivot Table Layout”
+  ✓ Clicked button “OK” in Soffice.
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+The pivot table landed on a new sheet; now I'll rename it via the Sheet menu.
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Pivot table is in place. Next I'll select A2:E19 and insert the chart.
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Chart” in Soffice.
+  ✓ Clicked item “Bar” in Soffice.
+  ✓ Soffice, window “Chart Wizard”
+  ✓ Pressed down in Soffice.
+  ✓ Clicked text “Chart Elements” in Soffice.
+  ✓ Clicked button “Next >” in Soffice.
+  ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The bar chart is in, with the legend at the bottom. Now I'll leave chart editing and save.
+  ✓ Pressed escape in Soffice.
+  ✓ Pressed ctrl+s in Soffice.
+  ✓ Soffice, window “Confirm File Format”
+  ✓ Soffice, window “Confirm File Format”
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice. The window looked at last could not be brought forward; the app's…
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+  ✗ EasyGDPBreakdown.xlsx: there is no sheet "Indicator Summary"; the sheets are "Sheet1", "Pivot Table_Sheet1_1"
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+The rename didn't take. I'll go back to a cell and rename the sheet again.
+  ✓ Soffice, window “EasyGDPBreakdown.xlsx — LibreOffice Calc”
+Tokens: 1118858 read (96% from the cache), 4596 written.

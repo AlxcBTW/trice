@@ -1,0 +1,10 @@
+I'll make an Archive folder in Documents and move all the .docx files into it with one command.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I've set up the command, but nothing has changed yet: it needs your yes first. Once you approve, it will create an "Archive" folder in Documents and move every .docx file in Documents into it, listing each file it moves. I read "all .docx files" as the ones directly in Documents, not the ones in its subfolders.
+Trice will do this:
+  Run this in PowerShell?
+    $d = [Environment]::GetFolderPath('MyDocuments'); $a = Join-Path $d 'Archive'; New-Item -ItemType Directory -Path $a -Force | Out-Null; Get-ChildItem -Path $d -Filter *.docx -File | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $a; "Moved: $($_.Name)" }
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+I created the "Archive" folder in Documents and moved the two .docx files, Doc01.docx and Doc02.docx, into it.
+Tokens: 23987 read (48% from the cache), 430 written.

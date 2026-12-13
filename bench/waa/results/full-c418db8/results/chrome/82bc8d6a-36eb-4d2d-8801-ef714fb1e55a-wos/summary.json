@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "chrome",
+  "id": "82bc8d6a-36eb-4d2d-8801-ef714fb1e55a-wos",
+  "instruction": "Look up a flight from Mumbai (BOM) to Stockholm (STO) that departs next Monday.",
+  "infeasible_task": false,
+  "started": "2026-12-13T19:23:21.225575Z",
+  "agent_seconds": 101.2,
+  "consents_asked": 0,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 79,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 360973,
+    "cached": 317656,
+    "output": 2386
+  },
+  "verb_calls": 17,
+  "steps": 28,
+  "evaluator_score": 1.0,
+  "score": 1.0,
+  "seconds": 247.5
+}

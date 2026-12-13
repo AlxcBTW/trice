@@ -1,0 +1,11 @@
+I'll set Bing as the default search engine in Chrome.
+  ✓ Chrome, window “New Tab - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+  ✓ Chrome, window “Settings - Manage search engines and site search - Google Chrome for Testing”
+  ✓ Clicked button “More actions for Microsoft Bing” in Chrome.
+  ✓ Clicked menu item “Make default” in Chrome.
+Let me check that it took.
+  ✓ Chrome, window “Settings - Manage search engines and site search - Google Chrome for Testing”
+Bing is now your default search engine in Chrome, so anything you search from the address bar goes to Bing.
+  ✓ Checked: Chrome's search engine settings now list "Microsoft Bing (Default)".
+Tokens: 108060 read (79% from the cache), 635 written.

@@ -1,0 +1,12 @@
+I'll check the Pictures folder for "Vacation Photos" first.
+  ✓ Explorer, window “Pictures - File Explorer”
+The folder is there. I'll share it with TestAccount as read-only in one command, which first checks that the account exists.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I found "Vacation Photos" in your Pictures folder, but nothing has been shared yet: the command is waiting for your yes. Once you approve, it first checks that the local account TestAccount exists. If the account isn't there, it stops and changes nothing. If it is, it gives TestAccount read-only access to the folder and its contents, shares the folder on the network as "Vacation Photos" with read-only access for TestAccount, and lists the share's permissions. Making the network share usually needs administrator rights, so that step may fail if Trice isn't running as administrator.
+Trice will do this:
+  Run this in PowerShell?
+    $p = Join-Path ([Environment]::GetFolderPath('MyPictures')) 'Vacation Photos'; if (-not (Get-LocalUser -Name 'TestAccount' -ErrorAction SilentlyContinue)) { 'User TestAccount not found - nothing changed' } else { icacls "$p" /grant 'TestAccount:(OI)(CI)RX'; New-SmbShare -Name 'Vacation Photos' -Path $p -ReadAccess "$env:COMPUTERNAME\TestAccount" | Format-List Name,Path; Get-SmbShareAccess -Name 'Vacation Photos' }
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+The "Vacation Photos" folder is now shared as "Vacation Photos" with TestAccount having read-only access, and its folder permissions were set to read-and-execute for TestAccount.
+Tokens: 39073 read (62% from the cache), 1125 written.

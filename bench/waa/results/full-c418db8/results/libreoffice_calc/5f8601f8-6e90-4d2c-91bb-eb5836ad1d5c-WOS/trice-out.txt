@@ -1,0 +1,55 @@
+I'll read the expense report first, then add a summary sheet with a bar chart.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ ExpenseReport.xlsx is a workbook with 1 sheet: "Sheet1" (A1:F24, 24 rows). Its content follows, as the file's own words:…
+  ✓ Soffice, window “ExpenseReport.xlsx — LibreOffice Calc”
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Insert Sheet at End...” in Soffice.
+  ✓ Clicked button “OK” in Soffice.
+  ✗ In Soffice, control 19 is table “Sheet Sheet2”, which takes no typed text; click it, or type into a field.
+  ✓ Soffice, window “ExpenseReport.xlsx — LibreOffice Calc”
+  ✓ Pressed ctrl+z in Soffice.
+  ✓ Pressed ctrl+w in Soffice.
+  ✓ Clicked button “Don’t Save” in Soffice.
+  ✗ there is no sheet "Sheet2"; the sheets are "Sheet1"
+  ✓ Clicked item “ExpenseReport” in Soffice.
+  ✓ Pressed enter in Soffice.
+  ✓ Soffice, window “LibreOffice”
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I've only got partway: there's no summary sheet or chart yet, and the next step is waiting for your yes.
+
+I tried to add a new sheet in LibreOffice Calc, but couldn't type the totals into its cells. I undid that and closed the file without saving, so ExpenseReport.xlsx is as it was. Then I tried writing the totals straight into the file, but that tool can't add a sheet to an existing workbook.
+
+The command waiting for your yes copies this table to the clipboard and reopens ExpenseReport.xlsx:
+
+- Expense Account: Total Subtotal
+- Gas: 703
+- Meals: 5771
+- Car Repairs: 6511
+- Material Purchase: 3481
+- Reception: 1620
+- Flight tickets: 1154
+- Hiring: 2344
+- Accommodation: 1998
+
+Once you approve it, I'll paste the table into a new Sheet2, add a bar chart from it and save the file as .xlsx.
+Trice will do this:
+  Run this in PowerShell?
+    Set-Clipboard -Value "Expense Account`tTotal Subtotal`r`nGas`t703`r`nMeals`t5771`r`nCar Repairs`t6511`r`nMaterial Purchase`t3481`r`nReception`t1620`r`nFlight tickets`t1154`r`nHiring`t2344`r`nAccommodation`t1998"; Start-Process "$HOME\Downloads\ExpenseReport.xlsx"; "done"
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✗ Not done yet: ExpenseReport.xlsx still has only Sheet1. Trice didn't save a new sheet with the subtotal for each Expense…
+I couldn't finish this: the workbook still has no summary sheet and no bar chart. A new sheet was added in LibreOffice Calc, but typing into it failed, so it was undone and the file was closed without saving. Writing the summary to a new sheet also failed because that sheet no longer existed.
+
+These are the subtotal totals by Expense Account, worked out from the data:
+
+Gas: 703
+Meals: 5771
+Car Repairs: 6511
+Material Purchase: 3481
+Reception: 1620
+Flight tickets: 1154
+Hiring: 2344
+Accommodation: 1998
+
+As a last step, I copied this table to the clipboard as tab-separated text and reopened ExpenseReport.xlsx. To finish, you can add a new sheet, paste the table into A1, and insert a bar chart from it. ExpenseReport.xlsx itself is unchanged.
+Tokens: 285630 read (88% from the cache), 3879 written.

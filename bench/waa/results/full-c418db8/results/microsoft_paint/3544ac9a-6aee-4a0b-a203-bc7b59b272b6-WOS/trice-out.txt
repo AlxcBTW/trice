@@ -1,0 +1,16 @@
+I'll save the Paint image as circle.png in your Downloads folder.
+  ✓ Mspaint, window “Untitled - Paint”
+  ✓ Clicked button “Save” in Mspaint.
+  ✓ Mspaint, window “Untitled - Paint”
+Typing a full path into the name field works.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+  ✓ Did 2 steps in Mspaint:
+I saved the Paint image as circle.png in your Downloads folder, and Paint's title bar now shows "circle.png". A small check I asked to run earlier, to see whether that file already existed, is still waiting for your yes. It isn't needed anymore, so you can say no.
+Trice will do this:
+  Run this in PowerShell?
+    [Environment]::GetFolderPath('UserProfile') + '\Downloads'; Test-Path "$HOME\Downloads\circle.png"
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✓ Checked: Paint now shows the file as "circle.png - Paint" with a saved size of 2.2KB, and the Save As dialog has closed.…
+I saved the Paint image as circle.png in your Downloads folder (C:\Users\Docker\Downloads), and Paint's title now shows "circle.png - Paint". A file named circle.png was already in that folder before the save, so it has most likely been overwritten.
+Tokens: 94014 read (75% from the cache), 1242 written.

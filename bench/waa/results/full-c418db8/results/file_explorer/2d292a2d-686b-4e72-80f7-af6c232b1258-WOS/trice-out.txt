@@ -1,0 +1,8 @@
+I'll find out which system this is, then write the report with a single command.
+  ✓ Opened the Downloads folder.
+  ✗ Trice does not know which app you were working in; name the app.
+  ✓ Explorer, window “Downloads - File Explorer”
+This is Windows. Only testing.bin is over 5 MB, so I'll write the report now.
+  ✓ Created report.txt: 1 line.
+I saved report.txt on your Desktop. It lists one file, testing.bin, because that's the only file in Downloads over 5 MB. Your Downloads folder holds about 15 MB in three files: testing.bin (about 14.3 MB), solarsystem.docx (581 KB) and example.txt (1 KB). The report only has the file name, not the folder size.
+Tokens: 62482 read (78% from the cache), 795 written.

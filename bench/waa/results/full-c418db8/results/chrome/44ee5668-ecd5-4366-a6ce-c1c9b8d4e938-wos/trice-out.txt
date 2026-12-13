@@ -1,0 +1,14 @@
+I'll open Chrome's history, search for YouTube, and delete those entries.
+  ✓ Chrome, window “New Tab - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+  ✓ Did 2 steps in Chrome:
+  ✓ Chrome, window “History - Google Chrome for Testing”
+Click button “Delete” in Chrome? This may delete or change something in Chrome for good.
+Click Delete? Type yes to go ahead:   ✓ Clicked button “Delete” in Chrome.
+Click button “Remove” in Chrome? This may delete or change something in Chrome for good.
+Click Remove? Type yes to go ahead:   ✓ Clicked button “Remove” in Chrome.
+I deleted your YouTube history in Chrome. I searched the history for "youtube", selected all 27 results and removed them. The same search now shows no results, so the rest of your history should be easier to look through.
+
+I could only check the first 11 entries before deleting, and they were all YouTube videos. The other 16 were selected with them without being checked. If a page from another site had "youtube" in its title or address, it may have been deleted too.
+  ✓ Checked: Chrome's history search for "youtube" now says "No search results". All 27 YouTube entries were selected, delet…
+Tokens: 115989 read (78% from the cache), 1203 written.

@@ -1,0 +1,55 @@
+I'll read the calendar file to find the weekend days.
+  ✓ Calendar_Highlight_Weekend_Days.xlsx is a workbook with 1 sheet: "Sheet1" (B2:F33, 32 rows). Its content follows, as the…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+Weekends found (June 1, 2022 was a Wednesday). I'll mark them red now.
+  ✗ Calendar_Highlight_Weekend_Days.xlsx could not be written: Access is denied. (os error 5). If it is open in another prog…
+The file is locked because it's open, so I'll do it in LibreOffice Calc itself.
+  ✓ Soffice, window “Calendar_Highlight_Weekend_Days.xlsx — LibreOffice Calc”
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The name box won't take several ranges at once, so I'll colour the first weekend through Format Cells and repeat it for the rest.
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ Soffice, window “Format Cells”
+  ✓ Clicked tab “Background” in Soffice.
+  ✓ Soffice, window “Format Cells”
+  ✓ A picture of Soffice's window, 518×583 pixels.
+Click “the Background tab” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Background tab? Type yes to go ahead:   ✓ Clicked the Background tab at (240, 50) in Soffice.
+  ✓ Soffice, window “Format Cells”
+  ✓ Clicked button “Color” in Soffice.
+  ✓ Soffice, window “Format Cells”
+  ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “Format Cells”
+  ✓ Clicked button “OK” in Soffice.
+  ✓ Soffice, window “Calendar_Highlight_Weekend_Days.xlsx — LibreOffice Calc”
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Clicked menu item “Edit” in Soffice.
+  ✓ Did 3 steps in Soffice:
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The name box doesn't move the selection here, so I'll close the unchanged file in Calc and write the red fills straight into it.
+  ✓ Pressed ctrl+w in Soffice.
+  ✓ Clicked button “Don’t Save” in Soffice.
+  ✓ Changed Calendar_Highlight_Weekend_Days.xlsx, sheet "Sheet1": marked 44 cells red.
+Let me reopen it in Calc to check the colour.
+  ✓ Clicked item “Calendar_Highlight_Weekend_Days” in Soffice.
+  ✓ Pressed enter in Soffice.
+I filled all 44 weekend dates in Calendar_Highlight_Weekend_Days.xlsx (in Downloads) with a red background and saved the file. I couldn't check that the shade is exactly #ff0000: I used the spreadsheet tool's built-in red, which doesn't take a colour code.
+
+Colouring the cells inside Calc didn't work, because selecting cell ranges by typing them in didn't move the selection. Nothing from those attempts stayed in the file: I undid them, closed it without saving, and then wrote the colours straight into the file.
+
+These are the weekend days I marked, June to October 2022:
+- June: 4–5, 11–12, 18–19, 25–26
+- July: 2–3, 9–10, 16–17, 23–24, 30–31
+- August: 6–7, 13–14, 20–21, 27–28
+- September: 3–4, 10–11, 17–18, 24–25
+- October: 1–2, 8–9, 15–16, 22–23, 29–30
+
+The file didn't open again from LibreOffice's start screen, so it's still closed. You'll need to open it yourself to see the colours.
+  ✓ Checked: The 44 weekend cells in Downloads/Calendar_Highlight_Weekend_Days.xlsx (B6:B7 … F31:F32) were marked red in the…
+Tokens: 674780 read (93% from the cache), 6370 written.

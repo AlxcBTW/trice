@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "chrome",
+  "id": "121ba48f-9e17-48ce-9bc6-a4fb17a7ebba-wos",
+  "instruction": "Find the Dota 2 official soundtrack and add it to my cart on Steam.",
+  "infeasible_task": false,
+  "started": "2026-12-13T19:32:43.077211Z",
+  "agent_seconds": 87.6,
+  "consents_asked": 0,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 64,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 230934,
+    "cached": 196293,
+    "output": 1059
+  },
+  "verb_calls": 12,
+  "steps": 12,
+  "evaluator_score": 1.0,
+  "score": 1.0,
+  "seconds": 123.0
+}

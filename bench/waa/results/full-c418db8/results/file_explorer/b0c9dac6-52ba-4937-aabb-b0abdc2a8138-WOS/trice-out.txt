@@ -1,0 +1,14 @@
+I'll check that the OldProjects folder and 7-Zip are both on this PC, then make the archive.
+  ✓ Opened the Desktop folder.
+  ✓ Opened 7-Zip File Manager.
+  ✓ Explorer, window “Desktop - File Explorer”
+The folder and 7-Zip are both here, so I'll create the archive with a command.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I've set up the command that will put your Desktop's OldProjects folder into OldProjects.7z with the password 12345, but it hasn't run yet because it's waiting for your yes. The archive will be in 7-Zip's own .7z format to match the name you gave, not a .zip. File names inside will also be hidden until the password is entered.
+Trice will do this:
+  Run this in PowerShell?
+    $d=[Environment]::GetFolderPath('Desktop'); & "$env:ProgramFiles\7-Zip\7z.exe" a -t7z -p12345 -mhe=on "$d\OldProjects.7z" "$d\OldProjects"; if (Test-Path "$d\OldProjects.7z") { "Created $d\OldProjects.7z" }
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+I created OldProjects.7z on your Desktop from the OldProjects folder using 7-Zip, protected with the password 12345. It's in 7z format to match the name you gave, and file names are hidden too.
+Tokens: 49461 read (72% from the cache), 909 written.

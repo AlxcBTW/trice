@@ -1,0 +1,41 @@
+I'll resize the canvas in Paint to 800x600 pixels.
+  ✓ Mspaint, window “Untitled - Paint”
+  ✓ Clicked button “Resize and skew” in Mspaint.
+  ✓ Did 2 steps in Mspaint:
+  ✗ Step 1 of 2 did not run: Mspaint did not describe its window: Malformed Cacheresponse pTreeStructure String (missing clo…
+  ✗ Mspaint did not describe its window: Malformed Cacheresponse pTreeStructure String (missing closing parens) (0x80004005)
+  ✗ Mspaint did not describe its window: Malformed Cacheresponse pTreeStructure String (missing closing parens) (0x80004005)
+  ✗ Mspaint did not describe its window: Malformed Cacheresponse pTreeStructure String (missing closing parens) (0x80004005)
+  ✗ Mspaint did not describe its window: Malformed Cacheresponse pTreeStructure String (missing closing parens) (0x80004005)
+I couldn't finish this: Paint stopped answering partway through, so the canvas is still 768x480 pixels.
+
+I opened Paint's Resize and Skew dialog, switched it to Pixels and turned off "Maintain aspect ratio." When I tried to enter the new size, Paint kept returning an error instead of describing its window or giving a picture of it. I can't see or control the dialog now. One key press (Shift+Tab, to move between fields) may or may not have gone through.
+
+The dialog should still be open. To finish it yourself, type 800 in the Horizontal box and 600 in the Vertical box, then click OK. If you restart Paint or close the dialog, I can try again.
+  ✗ Not done yet: The canvas is still 768x480, not 800x600. The Resize dialog was switched to Pixels and aspect ratio was tu…
+  ✗ Mspaint did not describe its window: Malformed Cacheresponse pTreeStructure String (missing closing parens) (0x80004005)
+Paint still won't describe its window, so I'll fill in the Resize dialog directly through Windows' accessibility interface with a short PowerShell command.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+The canvas is still 768x480, but I've set up a fix that's waiting for your approval. Paint still won't let me read or see its window, so I wrote a short PowerShell command that works on the Resize dialog directly. Once you approve it, it types 800 and 600 into the Horizontal and Vertical boxes and clicks OK.
+
+I can't see what it prints, so I don't know yet whether it worked. If it says the dialog wasn't found, type 800 and 600 into the dialog yourself and click OK.
+Trice will do this:
+  Run this in PowerShell?
+    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+    $A=[Windows.Automation.AutomationElement]; $T=[Windows.Automation.TreeScope]::Descendants
+    $pid0=(Get-Process mspaint | Select-Object -First 1).Id
+    $cond=New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty,$pid0)
+    $dlg=$A::RootElement.FindAll($T,$cond) | Where-Object { $_.Current.Name -eq 'Resize and Skew' } | Select-Object -First 1
+    if(-not $dlg){ 'Dialog not found'; exit 1 }
+    $edits=$dlg.FindAll($T,(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)))
+    $edits | ForEach-Object { "Before: $($_.Current.Name) = $($_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)" }
+    $edits[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('800')
+    $edits[1].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('600')
+    $edits | ForEach-Object { "After: $($_.Current.Name) = $($_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)" }
+    $ok=$dlg.FindFirst($T,(New-Object Windows.Automation.PropertyCondition($A::NameProperty,'OK')))
+    $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); 'Clicked OK'
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✗ Not done yet: The canvas wasn't resized to 800x600. The last thing Paint showed was the Resize dialog set to 768 x 480 p…
+The canvas was not resized to 800x600. I opened Paint's Resize and Skew dialog, switched it to Pixels and turned off Maintain aspect ratio, but Paint then stopped letting me read its window, so I couldn't type the new sizes. A fallback script found no size fields to fill. It printed "Clicked OK," but its own errors show the OK button was never actually pressed. The dialog is probably still open showing 768 x 480. You can type 800 and 600 there and click OK yourself.
+Tokens: 188752 read (84% from the cache), 3880 written.

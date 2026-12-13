@@ -1,0 +1,14 @@
+I'll look at your Downloads folder first, then remove the empty folders in it.
+  ✓ Opened the Downloads folder.
+  ✗ Trice does not know which app you were working in; name the app.
+  ✓ Explorer, window “Downloads - File Explorer”
+It's Windows; I'll remove the empty folders with one command, working from the deepest level up so folders that only held empty folders are removed too.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I've set up a command to delete the empty folders in your Downloads folder, but nothing has been deleted yet because it's waiting for your yes. Downloads has four folders at the top: GroceryList, Photos, SpecialProjects and ToDoLists. I couldn't see which of them are empty. Once you approve, the command will go through all the subfolders, starting with the deepest ones. That means a folder that only held empty folders gets removed too. A folder with even a hidden file in it is kept.
+Trice will do this:
+  Run this in PowerShell?
+    $d = Join-Path $HOME 'Downloads'; Get-ChildItem $d -Directory -Recurse -Force | Sort-Object { $_.FullName.Length } -Descending | Where-Object { -not (Get-ChildItem $_.FullName -Force) } | ForEach-Object { Remove-Item $_.FullName -Force; "Removed: $($_.FullName)" }
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+I removed the empty folders SpecialProjects and ToDoLists from your Downloads folder; GroceryList and Photos were left in place.
+Tokens: 63936 read (75% from the cache), 1007 written.

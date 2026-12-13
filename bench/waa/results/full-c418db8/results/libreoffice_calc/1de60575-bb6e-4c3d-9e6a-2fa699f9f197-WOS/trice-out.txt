@@ -1,0 +1,54 @@
+I'll read the sales workbook first, then add the summary sheet.
+  ✓ EntireSummerSales.xlsx is a workbook with 1 sheet: "Sheet1" (A1:G2001, 2001 rows). Its content follows, as the file's ow…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “EntireSummerSales.xlsx — LibreOffice Calc”
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Insert Sheet at End...” in Soffice.
+  ✓ Clicked button “OK” in Soffice.
+  ✗ In Soffice, control 19 is table “Sheet Sheet2”, which takes no typed text; click it, or type into a field.
+  ✓ Soffice, window “EntireSummerSales.xlsx — LibreOffice Calc”
+  ✗ Step 2 of 3 did not run: The field “A1” is now “O1090”, so Trice did nothing. Look again.
+Press enter on field “O1090” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ Clicked menu item “More Filters” in Soffice.
+  ✓ Clicked menu item “Standard Filter...” in Soffice.
+  ✓ Typed into field “Field Name 1” in Soffice.
+Now I'll open the Value dropdown to see the distinct promotion names.
+  ✓ Clicked dropdown “Value 1” in Soffice.
+  ✓ Did 2 steps in Soffice:
+Promotions are Fall Kite Event, Festival of Flight and None. Now switching to Sheet2 and typing the headers.
+  ✓ Did 12 steps in Soffice:
+  ✗ In Soffice, control 20 is control “Cell A1”, which takes no typed text; click it, or type into a field.
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 5 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+Now copying the formula across to B2:C2.
+Press enter on field “A3” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ Did 2 steps in Soffice:
+  ✓ Clicked menu item “Fill Cells” in Soffice.
+  ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “EntireSummerSales.xlsx — LibreOffice Calc”
+Press enter on field “A3” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “cell A2” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click cell A2? Type yes to go ahead:   ✓ Clicked cell A2 at (75, 211) in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 6 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Totals are in. Now saving in xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+  … Click
+Tokens: 1289739 read (96% from the cache), 9501 written.

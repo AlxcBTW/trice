@@ -1,0 +1,26 @@
+I'll open Chrome's print dialog for that page and save it as a PDF to your Desktop.
+  ✓ Chrome, window “LLM Powered Autonomous Agents | Lil'Log - Google Chrome for Testing”
+  ✓ Pressed ctrl+p in Chrome.
+Destination is already Save as PDF.
+  ✓ Clicked button “Save” in Chrome. The control had moved in the window; Trice found it again by its kind and name.
+  ✓ Chrome, window “Save As”
+  ✓ Clicked item “Start of Quick Access - Desktop (pinned)” in Chrome.
+  ✓ Chrome, window “Save As”
+  ✓ Chrome, window “Save As”
+  ✗ Gave up after 5.7 s: a control named “Address: Desktop” appeared did not happen in Chrome.
+Clicking Desktop didn't change the folder, so I'll type the Desktop path into the file name field.
+  ✓ Did 2 steps in Chrome:
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+  ✓ Chrome, window “LLM Powered Autonomous Agents | Lil'Log - Google Chrome for Testing”
+  ✓ Opened the Desktop folder.
+  ✓ Explorer, window “File Explorer”
+  ✓ Explorer, window “Desktop - File Explorer”
+I saved the page as a PDF on your Desktop. It's called "LLM Powered Autonomous Agents _ Lil'Log.pdf" and is 6.2 MB. Chrome's destination was already set to Save as PDF, not Microsoft Print to PDF, so I didn't have to change it. You don't need to approve the file-check command I suggested, because I already found the file by opening your Desktop folder.
+Trice will do this:
+  Run this in PowerShell?
+    Get-ChildItem "$env:USERPROFILE\Desktop\*.pdf", "$env:USERPROFILE\OneDrive\Desktop\*.pdf" -ErrorAction SilentlyContinue | Select-Object FullName, Length, LastWriteTime
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✓ Checked: The Desktop now has the 25-page PDF "LLM Powered Autonomous Agents _ Lil'Log.pdf" of the page you were viewing,…
+I saved the page as a PDF on your Desktop using the "Save as PDF" destination; it's named "LLM Powered Autonomous Agents _ Lil'Log.pdf" (about 6 MB).
+Tokens: 243222 read (85% from the cache), 2012 written.

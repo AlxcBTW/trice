@@ -1,0 +1,10 @@
+I'll zip everything in your Downloads folder into DownloadsBackup.zip and save the archive in Downloads.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+Nothing has been created yet, because the command to make DownloadsBackup.zip needs your yes first. Once you approve, it will zip everything in your Downloads folder, including subfolders, and save the archive in Downloads as DownloadsBackup.zip. It leaves out any older DownloadsBackup.zip, so the archive doesn't end up inside itself.
+Trice will do this:
+  Run this in PowerShell?
+    $d = "$HOME\Downloads"; $items = Get-ChildItem -LiteralPath $d -Force | Where-Object Name -ne 'DownloadsBackup.zip'; Compress-Archive -LiteralPath $items.FullName -DestinationPath "$d\DownloadsBackup.zip" -Force; Get-Item "$d\DownloadsBackup.zip" | Select-Object FullName, Length, LastWriteTime
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+The zip archive was not created. Compressing the Downloads folder failed on the hidden system file desktop.ini, and afterwards C:\Users\Docker\Downloads\DownloadsBackup.zip did not exist.
+Tokens: 25296 read (45% from the cache), 932 written.

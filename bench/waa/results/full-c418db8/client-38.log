@@ -1,0 +1,74 @@
+/usr/local/lib/python3.9/site-packages/google/api_core/_python_version_support.py:242: FutureWarning: You are using a non-supported Python version (3.9.25). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/auth/__init__.py:54: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/oauth2/__init__.py:40: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+2026-12-13 17:30:03,213 INFO desktopenv.env: Initializing...
+2026-12-13 17:30:03,213 INFO desktopenv.env: Using external emulator...
+2026-12-13 17:30:03,215 INFO desktopenv.env: (QEMU) get_status: {
+  "status": "running",
+  "running": true
+}
+2026-12-13 17:30:03,215 INFO desktopenv.trice-run: === libreoffice_calc / 5d353deb-c4b0-4126-a99e-5490817b48cb-WOS
+2026-12-13 17:30:03,217 INFO desktopenv.env: Resetting environment...
+2026-12-13 17:30:03,217 INFO desktopenv.env: Switching task...
+2026-12-13 17:30:03,217 INFO desktopenv.env: Setting counters...
+2026-12-13 17:30:03,217 INFO desktopenv.env: Reverting to snapshot to init_state...
+2026-12-13 17:30:03,217 ERROR desktopenv.env: Not implemented! Reverting to snapshot is not supported for remote VMs! Closing all applications instead
+2026-12-13 17:30:03,224 INFO desktopenv.setup: Command executed successfully: All windows closed successfully.
+2026-12-13 17:30:08,230 INFO desktopenv.env: Starting emulator...
+2026-12-13 17:30:08,238 INFO desktopenv.env: VM is up and ready.
+2026-12-13 17:30:08,238 INFO desktopenv.env: Emulator started.
+2026-12-13 17:30:08,238 INFO desktopenv.env: Cleaning up existing task files...
+2026-12-13 17:30:08,246 INFO desktopenv.setup: Command executed successfully: No task files to clear from 'C:\\Users\\Docker\\Downloads'.
+2026-12-13 17:30:08,246 INFO desktopenv.env: Setting task info...
+2026-12-13 17:30:08,247 INFO desktopenv.env: Setting up environment...
+2026-12-13 17:30:08,565 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 17:30:08,652 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 17:30:08,652 INFO desktopenv.setup: SETUP: _download_setup({'files': [{'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/calc/5d353deb-c4b0-4126-a99e-5490817b48cb-WOS/config/EasyGDPBreakdown.xlsx', 'path': 'C:\\Users\\Docker\\Downloads\\EasyGDPBreakdown.xlsx'}]})
+2026-12-13 17:30:14,155 INFO desktopenv.setup: Command executed successfully: File opened successfully
+2026-12-13 17:30:16,156 INFO desktopenv.setup: SETUP: _open_setup({'path': 'C:\\Users\\Docker\\Downloads\\EasyGDPBreakdown.xlsx'})
+2026-12-13 17:30:21,161 INFO desktopenv.env: Environment setup complete.
+2026-12-13 17:30:30,929 INFO desktopenv.agent.trice: Trice installed in the VM: usage: trice [command]
+
+  (none)       set Trice up the first time, start it afterwards
+  do [--verbose] [--background|-
+2026-12-13 17:32:18,597 INFO desktopenv.agent.trice: Trice finished: FAIL (Trice did not finish the task: trice: the model still wanted to act after 40 turns)
+2026-12-13 17:32:21,828 INFO desktopenv.setup: activate window setup RESPONSE: <Response [200]>, Window activated successfully
+2026-12-13 17:32:21,829 INFO desktopenv.setup: Command executed successfully: Window activated successfully
+2026-12-13 17:32:21,829 INFO desktopenv.setup: SETUP: _activate_window_setup({'window_name': 'EasyGDPBreakdown.xlsx — LibreOffice Calc', 'strict': True})
+2026-12-13 17:32:22,329 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 17:32:23,043 INFO desktopenv.setup: Command executed successfully: python -c import pyautogui; pyautogui.hotkey('ctrl', 's'); -> {
+  "error": "",
+  "output": "",
+  "returncode": 0,
+  "status": "success"
+}
+
+2026-12-13 17:32:23,043 INFO desktopenv.setup: SETUP: _execute_setup({'command': ['python', '-c', "import pyautogui; pyautogui.hotkey('ctrl', 's');"]})
+2026-12-13 17:32:23,544 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 17:32:25,636 INFO desktopenv.setup: activate window setup RESPONSE: <Response [200]>, Window activated successfully
+2026-12-13 17:32:25,636 INFO desktopenv.setup: Command executed successfully: Window activated successfully
+2026-12-13 17:32:25,636 INFO desktopenv.setup: SETUP: _activate_window_setup({'window_name': 'EasyGDPBreakdown.xlsx — LibreOffice Calc', 'strict': True})
+2026-12-13 17:32:26,137 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 17:32:26,736 INFO desktopenv.setup: Command executed successfully: python -c import pyautogui; pyautogui.hotkey('ctrl', 's'); -> {
+  "error": "",
+  "output": "",
+  "returncode": 0,
+  "status": "success"
+}
+
+2026-12-13 17:32:26,736 INFO desktopenv.setup: SETUP: _execute_setup({'command': ['python', '-c', "import pyautogui; pyautogui.hotkey('ctrl', 's');"]})
+2026-12-13 17:32:27,237 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 17:32:27,276 INFO desktopenv.pycontroller: GET_FILE, file_path: C:\Users\Docker\Downloads\EasyGDPBreakdown.xlsx
+2026-12-13 17:32:27,276 INFO desktopenv.pycontroller: File downloaded successfully
+2026-12-13 17:32:32,523 INFO desktopenv.metrics.utils: WORKSHEET: <Worksheet "Sheet1">
+2026-12-13 17:32:32,523 INFO desktopenv.metrics.utils: UTILS: .[Sheet1].charts: {}
+2026-12-13 17:32:32,523 INFO desktopenv.metrics.utils: WORKSHEET: <Worksheet "Sheet2">
+2026-12-13 17:32:32,524 INFO desktopenv.metrics.utils: UTILS: .[Sheet2].charts: {'Sheet2!$B$2:$B$19,Sheet2!$A$2:$A$19;Sheet2!$C$2:$C$19,Sheet2!$A$2:$A$19;Sheet2!$D$2:$D$19,Sheet2!$A$2:$A$19;Sheet2!$E$2:$E$19,Sheet2!$A$2:$A$19': {'legend': 'b', 'type': 'barChart'}}
+2026-12-13 17:32:32,524 INFO desktopenv.metric.table: charts1: {}
+2026-12-13 17:32:32,524 INFO desktopenv.metric.table: charts2: {'Sheet2!$B$2:$B$19,Sheet2!$A$2:$A$19;Sheet2!$C$2:$C$19,Sheet2!$A$2:$A$19;Sheet2!$D$2:$D$19,Sheet2!$A$2:$A$19;Sheet2!$E$2:$E$19,Sheet2!$A$2:$A$19': {'legend': 'b', 'type': 'barChart'}}
+2026-12-13 17:32:32,524 INFO desktopenv.metric.table: Assertion: 0[chart] == EI0[chart] - False
+2026-12-13 17:32:32,524 INFO desktopenv.trice-run: === libreoffice_calc / 5d353deb-c4b0-4126-a99e-5490817b48cb-WOS: score 0.0, 149.3 s
+2026-12-13 17:32:32,524 INFO desktopenv.trice-run: ran 1 tasks

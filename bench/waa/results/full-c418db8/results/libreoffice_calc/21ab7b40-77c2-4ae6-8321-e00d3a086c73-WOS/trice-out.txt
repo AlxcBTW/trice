@@ -1,0 +1,62 @@
+I'll look at your PeriodRate.xlsx data first, then add the column.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “PeriodRate.xlsx — LibreOffice Calc”
+  ✓ PeriodRate.xlsx is a workbook with 1 sheet: "Sheet1" (A1:B25, 25 rows). Its content follows, as the file's own words: da…
+  ✗ Step 3 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click…
+Press enter on field “B3” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “PeriodRate.xlsx — LibreOffice Calc”
+  ✓ Did 12 steps in Soffice:
+  ✓ Pressed escape in Soffice.
+  ✓ Soffice, window “PeriodRate.xlsx — LibreOffice Calc”
+  ✓ Did 4 steps in Soffice:
+Now at C1; typing the header.
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 4 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+  ✓ Did 2 steps in Soffice:
+  ✓ Clicked button “Yes” in Soffice.
+Now converting the formulas to plain numbers via Data menu.
+  ✓ Clicked menu item “Data” in Soffice.
+  ✓ Clicked menu item “Calculate” in Soffice.
+  ✓ Clicked menu item “Formula to Value” in Soffice.
+  ✓ Did 10 steps in Soffice:
+  ✓ Pressed ctrl+1 in Soffice.
+  ✓ Soffice, window “Format Cells”
+  ✓ Clicked tab “Font Effects” in Soffice.
+  ✓ Soffice, window “Format Cells”
+  ✓ A picture of Soffice's window, 518×583 pixels.
+Value 14.724 confirmed in C20. Opening Font Effects tab.
+Click “Font Effects tab” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Font Effects tab? Type yes to go ahead:   ✓ Clicked Font Effects tab at (305, 72) in Soffice.
+  ✓ A picture of Soffice's window, 518×583 pixels.
+Click “Font color dropdown” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Font color dropdown? Type yes to go ahead:   ✓ Clicked Font color dropdown at (197, 128) in Soffice.
+  ✓ A picture of Soffice's window, 518×583 pixels.
+  ✓ Soffice, window “Format Cells”
+  ✓ Clicked button “Custom Color…” in Soffice.
+  ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “Pick a Color”
+  ✓ A picture of Soffice's window, 476×456 pixels.
+  ✓ Did 4 steps in Soffice:
+  ✓ A picture of Soffice's window, 476×456 pixels.
+Click “OK button of Pick a Color” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click OK button of Pick a Colo…? Type yes to go ahead:   ✓ Clicked OK button of Pick a Color at (327, 427) in Soffice.
+  ✓ Soffice, window “Pick a Color”
+  ✓ A picture of Soffice's window, 518×583 pixels.
+Click “OK button of Format Cells” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click OK button of Format Cell…? Type yes to go ahead:   ✓ Clicked OK button of Format Cells at (369, 554) in Soffice.
+Now saving in xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+  ✓ Soffice, window “Confirm File Format”
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice. The window looked at last could not be brought forward; the app's…
+  ✓ PeriodRate.xlsx is a workbook with 1 sheet: "Sheet1" (A1:C25, 25 rows). Its content follows, as the file's own words: da…
+I added a "Period Rate (%)" column C to PeriodRate.xlsx and saved it in its Excel format. Each value is the annual rate divided by the periods per year.
+
+- **Number type:** I first filled the column with formulas, then changed them to plain numbers. Reading the saved file back shows numbers in C2 to C25, not formulas.
+- **Highest result:** It's 14.724 in C20, from 14.724% paid once a year. I set that cell's font color to green, #00FF00. The save went through, but I didn't check the color in the saved file.
+  ✓ Checked: PeriodRate.xlsx now has a "Period Rate (%)" column C, with each annual rate divided by its periods per year. Th…
+Tokens: 935235 read (94% from the cache), 7115 written.

@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "file_explorer",
+  "id": "34a4fee9-e52e-4a4a-96d2-68d35091504a-WOS",
+  "instruction": "Change the view in File Explorer to \"Details\" view.",
+  "infeasible_task": false,
+  "started": "2026-12-13T11:31:42.059207Z",
+  "agent_seconds": 25.2,
+  "consents_asked": 0,
+  "activation_failure": false,
+  "final_action": "FAIL",
+  "fail_returned": true,
+  "api_error": false,
+  "reason": "Trice said the task is infeasible",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 5,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 23358,
+    "cached": 11445,
+    "output": 169
+  },
+  "verb_calls": 1,
+  "steps": 1,
+  "evaluator_score": 0.0,
+  "score": 0.0,
+  "seconds": 42.7
+}

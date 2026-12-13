@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "libreoffice_calc",
+  "id": "035f41ba-6653-43ab-aa63-c86d449d62e5-WOS",
+  "instruction": "Help me fill in the Gross profit column. Then under column A named \"Year_Profit\" in a new sheet, display the Year Column in Sheet 1 as text appended by a \"_\" with the corresponding Gross Profit value.",
+  "infeasible_task": false,
+  "started": "2026-12-13T17:34:44.723391Z",
+  "agent_seconds": 109.3,
+  "consents_asked": 2,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 92,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 529186,
+    "cached": 486851,
+    "output": 5570
+  },
+  "verb_calls": 26,
+  "steps": 30,
+  "evaluator_score": 1.0,
+  "score": 1.0,
+  "seconds": 130.7
+}

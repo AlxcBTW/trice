@@ -1,0 +1,1 @@
+trice: not done: The saved file has the "Net Income" column with =A−B formulas in C2:C20. The numbers still show plainly (e.g. 39929, 29101), with no accounting symbol or thousands separators, so the accounting format wasn't applied.

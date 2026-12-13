@@ -1,0 +1,11 @@
+I'll bookmark the open Chrome page to your bookmarks bar.
+  ✓ Chrome, window “The Illustrated Transformer – Jay Alammar – Visualizing machine learning one concept at a time. - Go…”
+  ✓ Clicked button “Bookmark this tab” in Chrome.
+  ✓ Clicked dropdown “Folder” in Chrome.
+  ✓ Chrome, window “The Illustrated Transformer – Jay Alammar – Visualizing machine learning one concept at a time. - Go…”
+  ✓ Pressed alt+down in Chrome.
+  ✓ Clicked menu item “Bookmarks bar” in Chrome.
+  ✓ Clicked button “Done” in Chrome.
+I've bookmarked "The Illustrated Transformer – Jay Alammar" in Chrome and saved it to your bookmarks bar.
+  ✓ Checked: The page is now on your bookmarks bar. Before clicking "Done" in the bookmark box, the folder was changed from…
+Tokens: 114698 read (83% from the cache), 913 written.

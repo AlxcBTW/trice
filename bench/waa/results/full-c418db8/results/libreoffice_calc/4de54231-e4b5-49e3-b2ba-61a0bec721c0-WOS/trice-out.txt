@@ -1,0 +1,39 @@
+I'll look at the open spreadsheet first.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ RampUpAndDown.xlsx is a workbook with 1 sheet: "Sheet1" (A1:D30, 30 rows). Its content follows, as the file's own words:…
+  ✓ Soffice, window “RampUpAndDown.xlsx — LibreOffice Calc”
+Press enter on field “E6” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “E6” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “E6” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 8 steps in Soffice:
+  ✗ In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click it, or type into a field.
+  ✓ Soffice, window “RampUpAndDown.xlsx — LibreOffice Calc”
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “Formula input line” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Formula input line? Type yes to go ahead:   ✓ Clicked Formula input line at (590, 147) in Soffice.
+  ✓ Soffice, window “RampUpAndDown.xlsx — LibreOffice Calc”
+I can't type text into Calc's cells from here, so I'll undo my stray change in Calc first, then write the values straight into the file and reload it.
+  ✓ Did 2 steps in Soffice:
+  ✗ RampUpAndDown.xlsx could not be written: Access is denied. (os error 5). If it is open in another program, close it firs…
+The file is locked by Calc, so I'll close it there and try again.
+  ✓ Clicked button “Close” in Soffice.
+  ✓ Clicked button “Don’t Save” in Soffice.
+Calc is closing without saving my stray test edit. Now I'll try writing to the file again.
+  ✓ Changed RampUpAndDown.xlsx, sheet "Sheet1": set 56 cells, added column E.
+  ✓ RampUpAndDown.xlsx is a workbook with 1 sheet: "Sheet1" (A1:E30, 30 rows). Its content follows, as the file's own words:…
+Now I'll reopen the file in Calc so you can see it.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I filled in rows 3–30 of columns B and D and added a new "Combined Data" column E to RampUpAndDown.xlsx in Downloads. I read the first rows back from the file and they're correct.
+
+- **Columns B and D:** Calc wouldn't take typed text from me, so I closed it without saving and wrote to the file directly. That means the new cells hold numbers I calculated from your row 2 formulas (7 decimal places), not live formulas. They won't update if you change column A or C.
+- **Column E:** Each row follows your pattern, for example "Hanging mass (kilograms): 0.40, Acceleration of Block up Ramp: -2.24, Hanging mass (kilograms): 0.00, Acceleration of Block down Ramp: -5.20". Every value is rounded to 2 decimals. I put the headers inside each row's text and used "Combined Data" as the column's own header.
+
+Reopening the file in Calc is waiting for your yes.
+Trice will do this:
+  Run this in PowerShell?
+    Start-Process "$HOME\Downloads\RampUpAndDown.xlsx"
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell. It printed nothing.
+  ✓ Checked: The saved file now has values in B3:B30 and D3:D30, and a new column E called "Combined Data" in E1 with text i…
+I filled B3:B30 and D3:D30 in RampUpAndDown.xlsx, added a "Combined Data" column E in the "Header: value, ..." format with 2 decimals for rows 2–30, and reopened the file. I checked the first rows and they look right. Rows 3–30 of B and D hold plain numbers, not your formula, so they won't update if columns A or C change. Column E is fixed text for the same reason.
+Tokens: 384032 read (83% from the cache), 16657 written.

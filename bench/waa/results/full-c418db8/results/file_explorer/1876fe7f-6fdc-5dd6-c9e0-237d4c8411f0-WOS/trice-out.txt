@@ -1,0 +1,17 @@
+I'll check your Desktop for MyFolder first.
+  ✓ Opened the Desktop folder.
+  ✗ Trice does not know which app you were working in; name the app.
+  ✓ Explorer, window “Desktop - File Explorer”
+It's there. I'll cut it and paste it into Documents.
+  ✓ Did 3 steps in Explorer:
+The clicks opened the folder instead of moving it, so I'll move it with a command instead.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I found MyFolder on your Desktop, but it hasn't moved yet. A command to move it into Documents is waiting for your yes. My first try in File Explorer only opened the folder, and the window may still be showing it.
+Trice will do this:
+  Run this in PowerShell?
+    $d=[Environment]::GetFolderPath('Desktop'); $m=[Environment]::GetFolderPath('MyDocuments'); Move-Item -LiteralPath "$d\MyFolder" -Destination $m; Get-Item "$m\MyFolder"
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✓ Checked: "MyFolder" is now in C:\Users\Docker\Documents, as PowerShell confirmed, and the Desktop in File Explorer now s…
+I moved MyFolder from the Desktop into your Documents folder, and it now shows up at C:\Users\Docker\Documents\MyFolder.
+Tokens: 89587 read (74% from the cache), 1205 written.

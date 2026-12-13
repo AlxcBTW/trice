@@ -1,0 +1,52 @@
+I'll do this in the open Calc workbook: rename the sheet, copy it as a backup and rename Sheet2.
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+Rename "Sheet1" to "LARS Resources" (waiting)
+make a copy of it. Place the copy before "Sheet2" and rename it by appending a suffix "(Backup)" (waiting)
+rename "Sheet2" by appending the suffix "(Offline)" (waiting)
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+  ✓ Pressed up in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Maximize” in Soffice.
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+  ✓ A picture of Soffice's window, 1280×752 pixels.
+The first rename didn't take, so I'll do it again.
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Typed into field “Name” in Soffice.
+Press enter on field “Name” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Pressed enter in Soffice.
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+  ✓ A picture of Soffice's window, 1280×752 pixels.
+  ✓ Did 1 step in Soffice:
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Did 3 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+Press enter on field “Name” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 4 steps in Soffice:
+Renamed. Now the copy, via Move or Copy Sheet.
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Duplicate Sheet” in Soffice.
+  ✓ Did 1 step in Soffice:
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Did 12 steps in Soffice:
+Press enter on field “Name” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Pressed enter in Soffice.
+  ✓ Soffice, window “copy_sheet_insert.xlsx — LibreOffice Calc”
+  ✓ Clicked tab “Sheet2” in Soffice.
+  ✓ A picture of Soffice's window, 1280×752 pixels.
+  ✓ Pressed ctrl+pagedown in Soffice.
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Did 11 steps in Soffice:
+Press enter on field “Name” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Pressed enter in Soffice.
+Now I'll save the file in its xlsx format.
+  … Press keys: ctrl+s
+Tokens: 994266 read (96% from the cache), 4953 written.

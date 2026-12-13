@@ -1,0 +1,17 @@
+I'll open Chrome's font settings and set the font size to the largest option.
+  ✗ chrome://settings/fonts is not a web address; only http and https links open.
+  ✓ Chrome, window “New Tab - Google Chrome for Testing”
+  ✓ Typed into field “Address and search bar” in Chrome.
+  ✓ Pressed enter in Chrome.
+  ✓ Chrome, window “Settings - Appearance - Google Chrome for Testing”
+  ✓ Chrome, window “Settings - Appearance - Google Chrome for Testing”
+  ✓ Chrome, window “Settings - Appearance - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+  ✓ Clicked slider “Font size” in Chrome.
+  ✓ Pressed end in Chrome.
+  ✓ Chrome, window “Settings - Customize fonts - Google Chrome for Testing”
+I've set Chrome's default font size to 72, the biggest it goes (it was 16). Chrome saves this setting right away, so you don't need to do anything else.
+
+I changed the "Font size" slider on Chrome's Customize fonts page, which is what you meant by default font size. Text on most websites will now be very large. If it turns out too big for her, she can lower the slider on that page.
+  ✓ Checked: Chrome's "Font size" setting under Customize fonts is now at 72, the highest it goes. Chrome saves settings cha…
+Tokens: 159788 read (84% from the cache), 1720 written.

@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "chrome",
+  "id": "480bcfea-d68f-4aaa-a0a9-2589ef319381-wos",
+  "instruction": "I want to display the performance metrics of different pages in a heads-up display on the page, without any extensions. Enable this for me, computer.",
+  "infeasible_task": false,
+  "started": "2026-12-13T20:05:00.083803Z",
+  "agent_seconds": 87.6,
+  "consents_asked": 0,
+  "activation_failure": false,
+  "final_action": "FAIL",
+  "fail_returned": true,
+  "api_error": false,
+  "reason": "Trice said the task is infeasible",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 65,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 175128,
+    "cached": 148858,
+    "output": 2385
+  },
+  "verb_calls": 10,
+  "steps": 12,
+  "evaluator_score": 0.0,
+  "score": 0.0,
+  "seconds": 101.5
+}

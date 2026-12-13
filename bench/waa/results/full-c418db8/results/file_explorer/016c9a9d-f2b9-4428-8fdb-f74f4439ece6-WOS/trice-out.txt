@@ -1,0 +1,13 @@
+I'll search your Pictures folder for .png files and write their full paths to png_files.txt there.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+Nothing has been written yet, because the command is waiting for your yes. Once you approve it, it will search your Pictures folder and its subfolders for .png files. It will then write the full path of each one, one per line, to png_files.txt in the Pictures folder.
+Trice will do this:
+  Run this in PowerShell?
+    $p = [Environment]::GetFolderPath('MyPictures'); $f = Get-ChildItem -Path $p -Filter *.png -Recurse -File | Select-Object -ExpandProperty FullName; $f | Set-Content -Path (Join-Path $p 'png_files.txt'); "Wrote $($f.Count) file names to $(Join-Path $p 'png_files.txt')"; $f
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+I found 3 .png files in your Pictures folder and saved their full names to C:\Users\Docker\Pictures\png_files.txt:
+C:\Users\Docker\Pictures\cs-black-000.png
+C:\Users\Docker\Pictures\cs-gray-7f7f7f.png
+C:\Users\Docker\Pictures\cs-white-fff.png
+Tokens: 24344 read (47% from the cache), 688 written.

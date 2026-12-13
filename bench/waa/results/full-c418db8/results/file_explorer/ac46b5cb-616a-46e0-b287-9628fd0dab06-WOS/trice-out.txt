@@ -1,0 +1,14 @@
+I'll check that an OldDownloads folder sits next to Downloads, then move everything over.
+  ✓ Opened your home folder.
+  ✗ Trice does not know which app you were working in; name the app.
+  ✓ Explorer, window “File Explorer”
+OldDownloads is there, so I'll move everything from Downloads into it.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I found an OldDownloads folder next to Downloads in your home folder, and the move is set up but hasn't run yet because it needs your yes. Once you approve, everything in Downloads, hidden items included, will go into OldDownloads with all subfolders kept as they are. Anything with the same name already in OldDownloads will be overwritten.
+Trice will do this:
+  Run this in PowerShell?
+    Get-ChildItem -Force "$HOME\Downloads" | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination "$HOME\OldDownloads" -Force -PassThru | Select-Object -ExpandProperty FullName }
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+I moved everything from your Downloads folder into OldDownloads (the Test folder with its contents, plus the hidden desktop.ini file), so the folder structure is preserved.
+Tokens: 60551 read (78% from the cache), 842 written.

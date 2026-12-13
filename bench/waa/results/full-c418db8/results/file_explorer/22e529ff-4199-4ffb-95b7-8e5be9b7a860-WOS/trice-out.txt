@@ -1,0 +1,36 @@
+I'll look at the Summer Trip folder in Explorer first.
+  ✓ Explorer, window “Summer Trip - File Explorer”
+Two JPGs. I'll select all and open the Details pane to set the tag.
+  ✓ Did 3 steps in Explorer:
+The pane offers no tag field for multiple files, so I'll use the Properties dialog.
+Press alt+enter in Explorer? Explorer does not say what it does, so Trice cannot tell what will happen.
+Press alt+enter? Type yes to go ahead:   ✓ Pressed alt+enter in Explorer.
+  ✗ Trice does not know which app you were working in; name the app.
+  ✓ Explorer, window “Summer Trip - File Explorer”
+  ✗ Properties has no window open. Open it first, then look again.
+I'll set the Tags (keywords) metadata with a PowerShell command instead, which is what Explorer shows as Tags.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I've set up a PowerShell command that adds the tag "2023Vacation" to both photos in Summer Trip, TestImage1.jpg and TestImage2.jpg, but it hasn't run yet. It's waiting for your yes. Explorer has no Tags field when several files are selected, and its Properties window didn't open, so the tag is written into each file's tag data instead. Explorer shows that data in the Tags column. One thing to know: saving the tag this way re-saves each image at maximum quality rather than leaving the original file untouched. Once you approve, it will list each photo it tagged.
+Trice will do this:
+  Run this in PowerShell?
+    Add-Type -AssemblyName PresentationCore
+    $dir = Get-ChildItem -Path "$HOME\Pictures","$HOME\OneDrive\Pictures" -Directory -Filter "Summer Trip" -ErrorAction SilentlyContinue | Select-Object -First 1
+    Get-ChildItem $dir.FullName -File | Where-Object { $_.Extension -match '^\.(jpe?g|tiff?)$' } | ForEach-Object {
+      $in = [IO.File]::Open($_.FullName,'Open','Read','Read')
+      $dec = [Windows.Media.Imaging.BitmapDecoder]::Create($in,'PreservePixelFormat','OnLoad')
+      $frame = $dec.Frames[0]
+      $md = if ($frame.Metadata) { $frame.Metadata.Clone() } else { New-Object Windows.Media.Imaging.BitmapMetadata 'jpg' }
+      $kw = @($md.Keywords) | Where-Object { $_ }
+      $md.Keywords = New-Object 'System.Collections.ObjectModel.ReadOnlyCollection[string]' (,[string[]](@($kw) + '2023Vacation' | Select-Object -Unique))
+      $enc = New-Object Windows.Media.Imaging.JpegBitmapEncoder
+      $enc.QualityLevel = 100
+      $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($frame,$frame.Thumbnail,$md,$frame.ColorContexts))
+      $tmp = "$($_.FullName).tmp"; $out = [IO.File]::Create($tmp); $enc.Save($out); $out.Close(); $in.Close()
+      Move-Item $tmp $_.FullName -Force
+      "Tagged $($_.Name)"
+    }
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✗ Not done yet: Neither photo got the "2023Vacation" tag. For each photo, the script failed to set the tag ("Keywords cann…
+The tag was not added: the script printed "Tagged" for TestImage1.jpg and TestImage2.jpg, but it actually failed on both, because it couldn't set the keyword and then couldn't save a new image. Please check those two photos right away. The way the script was written, it may have replaced each one with an empty file, so they might be damaged. If so, restore them from a backup or the Recycle Bin. Opening the Properties window to add the tag by hand didn't work either.
+Tokens: 124234 read (78% from the cache), 2718 written.

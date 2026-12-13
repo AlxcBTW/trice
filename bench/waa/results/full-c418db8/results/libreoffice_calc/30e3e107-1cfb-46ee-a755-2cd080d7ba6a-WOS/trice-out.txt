@@ -1,0 +1,54 @@
+I'll look at the workbook in LibreOffice Calc first.
+  ✓ DemographicProfile.xlsx is a workbook with 1 sheet: "Sheet1" (A1:D41, 41 rows). Its content follows, as the file's own w…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “DemographicProfile.xlsx — LibreOffice Calc”
+I'll add the sheet and pivot tables with a short LibreOffice Basic macro in Calc's macro editor, then save the file.
+  ✓ Clicked menu item “Tools” in Soffice.
+  ✓ Clicked menu item “Macros” in Soffice.
+  ✓ Clicked menu item “Edit Macros...” in Soffice.
+  ✓ Soffice, window “My Macros & Dialogs.Standard — LibreOffice Basic”
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “the Basic code editor area” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Basic code editor ar…? Type yes to go ahead:   ✓ Clicked the Basic code editor area at (580, 300) in Soffice.
+  ✓ Pressed ctrl+a in Soffice.
+  ✗ Asked on the command line, Trice does not know where the user was working; look at the app the text is for and type into…
+  ✓ Soffice, window “My Macros & Dialogs.Standard — LibreOffice Basic”
+  ✗ write-document writes .txt, .md and .docx files; MakeProfile.bas is a .bas file.
+  ✓ Created MakeProfile.txt: 32 lines.
+  ✓ Clicked button “Import BASIC” in Soffice.
+  ✓ Soffice, window “Open”
+  ✓ Typed into field “File name:” in Soffice.
+Press enter on field “File name:” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Pressed enter in Soffice.
+  ✓ Soffice, window “My Macros & Dialogs.Standard — LibreOffice Basic”
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Clicked button “Run” in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Clicked menu item “Window” in Soffice.
+  ✓ Clicked control “DemographicProfile.xlsx — LibreOffice Calc” in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The sheet and pivot tables are there. Now I'll save the file and keep it as .xlsx.
+  ✓ Pressed ctrl+s in Soffice.
+  ✓ Soffice, window “My Macros & Dialogs.Standard — LibreOffice Basic”
+  ✓ Soffice, window “My Macros & Dialogs.Standard — LibreOffice Basic”
+  ✓ Soffice, window “My Macros & Dialogs.Standard — LibreOffice Basic”
+  ✓ Clicked button “Close” in Soffice.
+  ✓ Soffice, window “DemographicProfile.xlsx — LibreOffice Calc”
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ Soffice, window “DemographicProfile.xlsx — LibreOffice Calc”
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ DemographicProfile.xlsx is a workbook with 2 sheets: "Sheet1" (A1:D41, 41 rows), "Sheet2" (A1:B24, 18 rows). Its content…
+I added a new sheet, Sheet2, with the header and three pivot tables, and saved DemographicProfile.xlsx in Excel format.
+
+- **Header:** A1:C1 is merged and says "Demographic Profile" in bold white text on blue (#0000ff).
+- **Sex:** Female 42.5%, Male 57.5%.
+- **Civil Status:** Married 27.5%, Single 30%, Widow 42.5%.
+- **Highest Educational Attainment:** Elementary 32.5%, Junior High School 37.5%, Senior High School 30%.
+
+Each percentage is that group's share of all 40 respondents. The tables are stacked from row 3 with one blank row between them, as you asked. LibreOffice puts a blank row and a small "Filter" row above each table, but it's still one table after another.
+
+I built it with a short macro, and two leftovers are still there. The macro is in your LibreOffice macros (My Macros, Standard, Module1, where it replaced the empty starter code). Its text is also saved as MakeProfile.txt in Documents. You can delete either one.
+  ✓ Checked: The file now has a new sheet, "Sheet2". A1:C1 is merged and says "Demographic Profile" in bold white text on bl…
+Tokens: 964164 read (94% from the cache), 9025 written.

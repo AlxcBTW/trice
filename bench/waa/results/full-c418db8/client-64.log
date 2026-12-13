@@ -1,0 +1,52 @@
+/usr/local/lib/python3.9/site-packages/google/api_core/_python_version_support.py:242: FutureWarning: You are using a non-supported Python version (3.9.25). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/auth/__init__.py:54: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/oauth2/__init__.py:40: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+2026-12-13 20:22:19,322 INFO desktopenv.env: Initializing...
+2026-12-13 20:22:19,322 INFO desktopenv.env: Using external emulator...
+2026-12-13 20:22:19,329 INFO desktopenv.env: (QEMU) get_status: {
+  "status": "running",
+  "running": true
+}
+2026-12-13 20:22:19,329 INFO desktopenv.trice-run: === microsoft_paint / 15f8de6e-3d39-40e4-af17-bdbb2393c0d9-WOS
+2026-12-13 20:22:19,334 INFO desktopenv.env: Resetting environment...
+2026-12-13 20:22:19,335 INFO desktopenv.env: Switching task...
+2026-12-13 20:22:19,335 INFO desktopenv.env: Setting counters...
+2026-12-13 20:22:19,335 INFO desktopenv.env: Reverting to snapshot to init_state...
+2026-12-13 20:22:19,335 ERROR desktopenv.env: Not implemented! Reverting to snapshot is not supported for remote VMs! Closing all applications instead
+2026-12-13 20:22:19,369 INFO desktopenv.setup: Command executed successfully: All windows closed successfully.
+2026-12-13 20:22:24,375 INFO desktopenv.env: Starting emulator...
+2026-12-13 20:22:24,402 INFO desktopenv.env: VM is up and ready.
+2026-12-13 20:22:24,402 INFO desktopenv.env: Emulator started.
+2026-12-13 20:22:24,402 INFO desktopenv.env: Cleaning up existing task files...
+2026-12-13 20:22:24,430 INFO desktopenv.setup: Command executed successfully: No task files to clear from 'C:\\Users\\Docker\\Downloads'.
+2026-12-13 20:22:24,431 INFO desktopenv.env: Setting task info...
+2026-12-13 20:22:24,433 INFO desktopenv.env: Setting up environment...
+2026-12-13 20:22:26,435 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 2})
+2026-12-13 20:22:31,440 INFO desktopenv.env: Environment setup complete.
+2026-12-13 20:23:02,553 INFO desktopenv.agent.trice: Trice installed in the VM: usage: trice [command]
+
+  (none)       set Trice up the first time, start it afterwards
+  do [--verbose] [--background|-
+2026-12-13 20:23:38,174 INFO desktopenv.agent.trice: Trice finished: DONE (Trice finished the task)
+2026-12-13 20:23:41,465 INFO desktopenv.setup: activate window setup RESPONSE: <Response [200]>, Window activated successfully
+2026-12-13 20:23:41,465 INFO desktopenv.setup: Command executed successfully: Window activated successfully
+2026-12-13 20:23:41,466 INFO desktopenv.setup: SETUP: _activate_window_setup({'window_name': 'Untitled - Paint', 'strict': True})
+2026-12-13 20:23:42,467 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 1})
+2026-12-13 20:23:43,445 INFO desktopenv.setup: Command executed successfully: python -c import pyautogui;from PIL import Image;import subprocess;screenshot=pyautogui.screenshot();print(type(screenshot));screenshot.save(r"C:\Users\Docker\Downloads\Screenshot.png");subprocess.call("taskkill /f /im mspaint.exe"); -> {
+  "error": "",
+  "output": "SUCCESS: The process \"mspaint.exe\" with PID 6288 has been terminated.\n<class 'PIL.Image.Image'>\n",
+  "returncode": 0,
+  "status": "success"
+}
+
+2026-12-13 20:23:43,445 INFO desktopenv.setup: SETUP: _execute_setup({'command': ['python', '-c', 'import pyautogui;from PIL import Image;import subprocess;screenshot=pyautogui.screenshot();print(type(screenshot));screenshot.save(r"C:\\Users\\Docker\\Downloads\\Screenshot.png");subprocess.call("taskkill /f /im mspaint.exe");']})
+2026-12-13 20:23:44,446 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 1})
+2026-12-13 20:23:44,469 INFO desktopenv.pycontroller: GET_FILE, file_path: C:\Users\Docker\Downloads\Screenshot.png
+2026-12-13 20:23:44,469 INFO desktopenv.pycontroller: File downloaded successfully
+2026-12-13 20:23:44,552 INFO desktopenv.metric.microsoftpaint: Result: Found a red circle in the screenshot
+2026-12-13 20:23:44,553 INFO desktopenv.trice-run: === microsoft_paint / 15f8de6e-3d39-40e4-af17-bdbb2393c0d9-WOS: score 1.0, 85.2 s
+2026-12-13 20:23:44,553 INFO desktopenv.trice-run: ran 1 tasks
+True True

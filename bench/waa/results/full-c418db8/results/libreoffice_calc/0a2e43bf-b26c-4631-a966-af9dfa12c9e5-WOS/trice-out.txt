@@ -1,0 +1,67 @@
+I'll read the SalesRep sheet, add a Total row, and then make a line chart in Calc.
+  ✓ SalesRep.xlsx is a workbook with 1 sheet: "Sheet1" (A1:G11, 11 rows). Its content follows, as the file's own words: data…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “SalesRep.xlsx — LibreOffice Calc”
+  ✗ Step 3 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click…
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “SalesRep.xlsx — LibreOffice Calc”
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 7 steps in Soffice:
+Press enter on field “A2” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+Before I make the chart, I'll save and check the Total row.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ SalesRep.xlsx is a workbook with 1 sheet: "Sheet1" (A1:G11, 11 rows). Its content follows, as the file's own words: data…
+  ✓ A picture of Soffice's window, 946×536 pixels.
+A1 and B1 got overwritten by mistake, so I'll undo that first.
+  ✓ Did 3 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “cell A12” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click cell A12? Type yes to go ahead:   ✓ Clicked cell A12 at (65, 393) in Soffice.
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 6 steps in Soffice:
+Now I'll select B2:G12 and use AutoSum to fill in the totals.
+Drag “selecting cells B2 to G12” in Soffice? Trice presses the left mouse button at the left side of a picture of Soffice, moves it in a straight line to the bottom, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag selecting cells B2 to G1…? Type yes to go ahead:   ✓ Dragged selecting cells B2 to G12 from (125, 213) to (430, 393) in Soffice, with 2 points.
+Click “the Sum (Σ) button” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Sum (Σ) button? Type yes to go ahead:   ✓ Clicked the Sum (Σ) button at (193, 147) in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The totals are in. Next I'll select the month row and the Total row for the chart.
+Drag “selecting header row A1 to G1” in Soffice? Trice presses the left mouse button at the left side of a picture of Soffice, moves it in a straight line to the middle, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag selecting header row A1…? Type yes to go ahead:   ✓ Dragged selecting header row A1 to G1 from (60, 195) to (430, 195) in Soffice, with 2 points.
+Drag “adding Total row A12 to G12 to the selection” in Soffice? Trice presses the left mouse button while holding Ctrl at the lower left of a picture of Soffice, moves it in a straight line to the bottom, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag adding Total row A12 to…? Type yes to go ahead:   ✓ Dragged adding Total row A12 to G12 to the selection from (60, 393) to (430, 393) in Soffice, with 2 points.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Both rows are selected. Now I'll open the chart wizard.
+  ✓ Soffice, window “SalesRep.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Chart” in Soffice.
+  ✓ Did 2 steps in Soffice:
+The data range and settings are right, so I'll finish the wizard.
+  ✓ Clicked button “Finish” in Soffice.
+Now I'll leave chart editing and save in Excel format.
+  ✓ Did 3 steps in Soffice:
+  ✓ Soffice, window “SalesRep.xlsx — LibreOffice Calc”
+  ✓ Pressed ctrl+s in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The chart came out as columns, not lines. I'll delete it and make it again as a line chart.
+Press delete on table “Sheet Sheet1” in Soffice? This may delete or change something in Soffice for good.
+Press delete? Type yes to go ahead:   ✓ Pressed delete in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Drag “selecting header row A1 to G1” in Soffice? Trice presses the left mouse button at the left side of a picture of Soffice, moves it in a straight line to the middle, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag selecting header row A1…? Type yes to go ahead:   ✓ Dragged selecting header row A1 to G1 from (60, 195) to (430, 195) in Soffice, with 2 points.
+Drag “adding Total row A12 to G12 to the selection” in Soffice? Trice presses the left mouse button while holding Ctrl at the lower left of a picture of Soffice, moves it in a straight line to the bottom, and lets go. It cannot tell what that does: it may draw, select, move, resize or delete something.
+Drag adding Total row A12 to…? Type yes to go ahead:   ✓ Dragged adding Total row A12 to G12 to the selection from (60, 393) to (430, 393) in Soffice, with 2 points.
+  ✓ Clicked button “Chart” in Soffice.
+This time I'll pick Line with the keyboard and check it took.
+  ✓ Did 5 steps in Soffice:
+  ✓ Clicked item “Points and Lines” in Soffice.
+  ✓ Pressed tab in Soffice.
+  ✓ Pressed right in Soffice.
+  ✓ Clicked button “Finish” in Soffice.
+  ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Tokens: 912517 read (96% from the cache), 6250 written.

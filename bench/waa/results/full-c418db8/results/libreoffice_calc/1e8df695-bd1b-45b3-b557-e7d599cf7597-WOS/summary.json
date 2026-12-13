@@ -1,0 +1,31 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "libreoffice_calc",
+  "id": "1e8df695-bd1b-45b3-b557-e7d599cf7597-WOS",
+  "instruction": "Add a new column named \"Profit\" and calculate the profit for each week by subtracting \"COGS\" from \"Sales\" in that column.",
+  "infeasible_task": false,
+  "started": "2026-12-13T13:22:03.218026Z",
+  "agent_seconds": 83.6,
+  "consents_asked": 5,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 69,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 296223,
+    "cached": 266600,
+    "output": 3390
+  },
+  "verb_calls": 17,
+  "steps": 53,
+  "evaluator_score": 1.0,
+  "step_limit_exceeded": true,
+  "score": 0.0,
+  "seconds": 106.6
+}

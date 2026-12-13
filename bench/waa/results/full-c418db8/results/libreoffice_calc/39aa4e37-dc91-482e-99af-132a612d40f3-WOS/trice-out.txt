@@ -1,0 +1,51 @@
+I'll rename Sheet1 in the open LibreOffice Calc workbook.
+  ✓ Soffice, window “LARS_Science_Assessment_Resource_List_7-30-21.xlsx — LibreOffice Calc”
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Did 2 steps in Soffice:
+Now saving it in its xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ Soffice, window “LARS_Science_Assessment_Resource_List_7-30-21.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “LARS_Science_Assessment_Resource_List_7-30-21.xlsx — LibreOffice Calc”
+The sheet's accessible name still says Sheet1, so I'll open the Rename dialog again to check what it's really called.
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+The rename didn't stick. This time I'll type the name and check the field before pressing OK.
+  ✓ Typed into field “Name” in Soffice.
+Press enter on field “Name” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Pressed enter in Soffice.
+  ✓ Soffice, window “LARS_Science_Assessment_Resource_List_7-30-21.xlsx — LibreOffice Calc”
+The accessibility name may just be out of date, so I'll take a picture to see the sheet tab itself.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The sheet tabs are off screen, so I'll open the Rename dialog once more to read the current name.
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+Twice the name was set in the field but didn't take, so this time I'll select the field and type the name as keystrokes.
+  ✓ Pressed ctrl+a in Soffice.
+  ✗ Asked on the command line, Trice does not know where the user was working; look at the app the text is for and type into…
+Writing to the field didn't work from here, so I'll fill it in and then press a few real keys so LibreOffice registers the change before OK.
+  ✓ Did 4 steps in Soffice:
+  ✓ Soffice, window “LARS_Science_Assessment_Resource_List_7-30-21.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “LARS_Science_Assessment_Resource_List_7-30-21.xlsx — LibreOffice Calc”
+I still can't tell whether the rename took, so I'll maximize the window to bring the sheet tabs into view.
+Click “the Maximize button of the LibreOffice window” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Maximize button of t…? Type yes to go ahead:   ✓ Clicked the Maximize button of the LibreOffice window at (876, 15) in Soffice.
+  ✓ A picture of Soffice's window, 1280×752 pixels.
+The tab now reads "Sheet1t": only real key presses register in that dialog. I'll rename it again by typing every character as a key.
+  ✓ Soffice, window “LARS_Science_Assessment_Resource_List_7-30-21.xlsx — LibreOffice Calc”
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Rename Sheet...” in Soffice.
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Clicked button “OK” in Soffice.
+The tab now reads LARS_Science_Assessment, so I'll save the file in its xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+No format prompt came up this time, so I'll check that the document no longer shows as modified.
+  ✓ A picture of Soffice's window, 1280×752 pixels.
+I renamed Sheet1 to LARS_Science_Assessment and saved the workbook as .xlsx. LibreOffice no longer shows the file as having unsaved changes.
+
+It took a few tries because the rename box only picked up the name when it was typed key by key. On the way, the sheet was briefly called "Sheet1t" and that version got saved once, but the final save has the right name. I also maximized the LibreOffice window so I could see the sheet tab.
+  ✓ Checked: The sheet was renamed "LARS_Science_Assessment", and the change is saved in the file. The saved workbook in Dow…
+Tokens: 598209 read (93% from the cache), 4326 written.

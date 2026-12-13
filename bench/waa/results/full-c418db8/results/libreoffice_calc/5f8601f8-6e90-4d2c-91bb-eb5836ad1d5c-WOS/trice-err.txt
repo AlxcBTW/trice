@@ -1,0 +1,1 @@
+trice: not done: ExpenseReport.xlsx still has only Sheet1. Trice didn't save a new sheet with the subtotal for each Expense Account, and didn't make a bar chart. Its last step only copied the totals to the clipboard and reopened the file.

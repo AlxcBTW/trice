@@ -1,0 +1,62 @@
+I'll look at the open spreadsheet in LibreOffice Calc first.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ NetIncome.xlsx is a workbook with 1 sheet: "Sheet1" (A1:B20, 20 rows). Its content follows, as the file's own words: dat…
+  ✓ Soffice, window “NetIncome.xlsx — LibreOffice Calc”
+Press enter on field “H10” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+  ✓ Pressed escape in Soffice.
+  ✓ Did 3 steps in Soffice:
+  ✓ Soffice, window “NetIncome.xlsx — LibreOffice Calc”
+  ✗ Asked on the command line, Trice does not know where the user was working; look at the app the text is for and type into…
+  ✗ In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click it, or type into a field.
+The header goes into C1 by typing it key by key.
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 11 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+  ✓ Did 5 steps in Soffice:
+  ✓ Soffice, window “Format Cells”
+  ✓ Typed into field “Format Code” in Soffice.
+  ✓ Soffice, window “Format Cells”
+  ✓ Clicked button “OK” in Soffice.
+Now I'll save it as xlsx and keep the format.
+  ✓ Pressed ctrl+s in Soffice.
+  ✓ Soffice, window “Confirm File Format”
+  ✓ Soffice, window “Confirm File Format”
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice. The window looked at last could not be brought forward; the app's…
+  ✓ NetIncome.xlsx is a workbook with 1 sheet: "Sheet1" (A1:C20, 20 rows). Its content follows, as the file's own words: dat…
+  ✓ Soffice, window “NetIncome.xlsx — LibreOffice Calc”
+I added a "Net Income" column in C, gave it the accounting number format along with the other data, and saved NetIncome.xlsx as an Excel file.
+
+1. **Net Income column:** C1 holds the header "Net Income". C2 to C20 work out Revenue minus Total Expenses for each row (C2 is =A2-B2). Reading the saved file back confirms the header and formulas are there. C2 comes to 29,101, for example.
+2. **Accounting format:** I gave A2 to C20 Excel's standard accounting format: a dollar sign, thousands separators, two decimals and negatives in brackets. Calc took the format, but I couldn't confirm from the file that it covers that whole range. I left the header row unformatted.
+  ✗ Not done yet: The saved file has the "Net Income" column with =A−B formulas in C2:C20. The numbers still show plainly (e…
+  ✓ Soffice, window “NetIncome.xlsx — LibreOffice Calc”
+  ✓ Pressed ctrl+1 in Soffice.
+  ✓ Clicked item “Currency” in Soffice.
+  ✓ Soffice, window “Format Cells”
+  ✓ Did 2 steps in Soffice:
+Click field “Format Code” in Soffice? This may delete or change something in Soffice for good.
+Click Format Code? Type yes to go ahead: Press backspace on item “Number” in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead:   ✓ Did 4 steps in Soffice:
+  ✓ Did 3 steps in Soffice:
+  ✓ Soffice, window “Format Cells”
+Click field “Format Code” in Soffice? This may delete or change something in Soffice for good.
+Click Format Code? Type yes to go ahead: Press backspace on item “Number” in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+  ✓ Soffice, window “Format Cells”
+  ✓ Did 3 steps in Soffice:
+  ✓ A picture of Soffice's window, 518×583 pixels.
+Click “Currency category in the Format Cells dialog” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Currency category in the…? Type yes to go ahead:   ✓ Clicked Currency category in the Format Cells dialog at (44, 193) in Soffice.
+  ✓ A picture of Soffice's window, 518×583 pixels.
+Click “the "-$1,234.00" format entry lower in the Currency format l…” in Soffice? The amount $1,234.00 came from what do-steps returned. Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the "-$1,234.00" format…? Type yes to go ahead:   ✓ Clicked the "-$1,234.00" format entry lower in the Currency format l… at (200, 303) in Soffice.
+  ✓ A picture of Soffice's window, 518×583 pixels.
+Click “OK button” in Soffice? The amount $1,234.00 came from what do-steps returned. Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click OK button? Type yes to go ahead:   ✓ Clicked OK button at (369, 553) in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Soffice, window “NetIncome.xlsx — LibreOffice Calc”
+  … Click
+Tokens: 865339 read (95% from the cache), 8632 written.

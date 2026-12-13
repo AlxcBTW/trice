@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "file_explorer",
+  "id": "1876fe7f-6fdc-5dd6-c9e0-237d4c8411f0-WOS",
+  "instruction": "Move the folder named \"MyFolder\" from the Desktop to the Documents folder.",
+  "infeasible_task": false,
+  "started": "2026-12-13T11:56:05.050693Z",
+  "agent_seconds": 80.9,
+  "consents_asked": 1,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 46,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 89587,
+    "cached": 66294,
+    "output": 1205
+  },
+  "verb_calls": 5,
+  "steps": 7,
+  "evaluator_score": 1.0,
+  "score": 1.0,
+  "seconds": 95.2
+}

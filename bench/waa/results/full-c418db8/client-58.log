@@ -1,0 +1,67 @@
+/usr/local/lib/python3.9/site-packages/google/api_core/_python_version_support.py:242: FutureWarning: You are using a non-supported Python version (3.9.25). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/auth/__init__.py:54: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/oauth2/__init__.py:40: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+2026-12-13 19:53:31,980 INFO desktopenv.env: Initializing...
+2026-12-13 19:53:31,980 INFO desktopenv.env: Using external emulator...
+2026-12-13 19:53:31,983 INFO desktopenv.env: (QEMU) get_status: {
+  "status": "running",
+  "running": true
+}
+2026-12-13 19:53:31,983 INFO desktopenv.trice-run: === chrome / 99146c54-4f37-4ab8-9327-5f3291665e1e-wos
+2026-12-13 19:53:31,984 INFO desktopenv.env: Resetting environment...
+2026-12-13 19:53:31,985 INFO desktopenv.env: Switching task...
+2026-12-13 19:53:31,985 INFO desktopenv.env: Setting counters...
+2026-12-13 19:53:31,985 INFO desktopenv.env: Reverting to snapshot to init_state...
+2026-12-13 19:53:31,985 ERROR desktopenv.env: Not implemented! Reverting to snapshot is not supported for remote VMs! Closing all applications instead
+2026-12-13 19:53:31,992 INFO desktopenv.setup: Command executed successfully: All windows closed successfully.
+2026-12-13 19:53:36,997 INFO desktopenv.env: Starting emulator...
+2026-12-13 19:53:37,005 INFO desktopenv.env: VM is up and ready.
+2026-12-13 19:53:37,006 INFO desktopenv.env: Emulator started.
+2026-12-13 19:53:37,006 INFO desktopenv.env: Cleaning up existing task files...
+2026-12-13 19:53:37,015 INFO desktopenv.setup: Command executed successfully: No task files to clear from 'C:\\Users\\Docker\\Downloads'.
+2026-12-13 19:53:37,015 INFO desktopenv.env: Setting task info...
+2026-12-13 19:53:37,016 INFO desktopenv.env: Setting up environment...
+2026-12-13 19:53:37,056 INFO desktopenv.setup: launch_setup(), response: {"command": ["google-chrome", "--remote-debugging-port=1337", "--force-renderer-accessibility"], "shell": false}
+2026-12-13 19:53:37,056 INFO desktopenv.setup: launch_setup(), response: <Response [200]>
+2026-12-13 19:53:37,056 INFO desktopenv.setup: Command executed successfully: ['chrome', '--remote-debugging-port=1337', '--force-renderer-accessibility'] launched successfully
+2026-12-13 19:53:37,056 INFO desktopenv.setup: SETUP: _launch_setup({'command': ['google-chrome', '--remote-debugging-port=1337', '--force-renderer-accessibility']})
+2026-12-13 19:53:37,088 INFO desktopenv.setup: launch_setup(), response: {"command": ["socat", "tcp-listen:9222,fork", "tcp:localhost:1337"], "shell": false}
+2026-12-13 19:53:37,088 INFO desktopenv.setup: launch_setup(), response: <Response [200]>
+2026-12-13 19:53:37,088 INFO desktopenv.setup: Command executed successfully: ['socat', 'tcp-listen:9222,fork', 'tcp:localhost:1337'] launched successfully
+2026-12-13 19:53:37,088 INFO desktopenv.setup: SETUP: _launch_setup({'command': ['socat', 'tcp-listen:9222,fork', 'tcp:localhost:1337']})
+2026-12-13 19:53:42,093 INFO desktopenv.env: Environment setup complete.
+2026-12-13 19:54:01,373 INFO desktopenv.agent.trice: Trice installed in the VM: usage: trice [command]
+
+  (none)       set Trice up the first time, start it afterwards
+  do [--verbose] [--background|-
+2026-12-13 19:54:46,850 INFO desktopenv.agent.trice: Trice finished: DONE (Trice finished the task)
+2026-12-13 19:54:48,220 INFO desktopenv.setup: Command executed successfully: taskkill /IM chrome.exe /F -> {
+  "error": "'\\\\host.lan\\Data'\nCMD.EXE was started with the above path as the current directory.\nUNC paths are not supported.  Defaulting to Windows directory.\n",
+  "output": "SUCCESS: The process \"chrome.exe\" with PID 6028 has been terminated.\nSUCCESS: The process \"chrome.exe\" with PID 7620 has been terminated.\nSUCCESS: The process \"chrome.exe\" with PID 4196 has been terminated.\nSUCCESS: The process \"chrome.exe\" with PID 7828 has been terminated.\nSUCCESS: The process \"chrome.exe\" with PID 1404 has been terminated.\nSUCCESS: The process \"chrome.exe\" with PID 7376 has been terminated.\nSUCCESS: The process \"chrome.exe\" with PID 7336 has been terminated.\nSUCCESS: The process \"chrome.exe\" with PID 3204 has been terminated.\n",
+  "returncode": 0,
+  "status": "success"
+}
+
+2026-12-13 19:54:48,220 INFO desktopenv.setup: SETUP: _execute_setup({'command': 'taskkill /IM chrome.exe /F', 'shell': 'true'})
+2026-12-13 19:54:48,857 INFO desktopenv.pycontroller: Command executed successfully: {
+  "error": "",
+  "output": "Windows\n",
+  "returncode": 0,
+  "status": "success"
+}
+
+2026-12-13 19:54:49,346 INFO desktopenv.pycontroller: Command executed successfully: {
+  "error": "",
+  "output": "C:\\Users\\Docker\\AppData\\Local\\Google/Chrome/User Data/Default/Preferences\n",
+  "returncode": 0,
+  "status": "success"
+}
+
+2026-12-13 19:54:49,375 INFO desktopenv.pycontroller: GET_FILE, file_path: C:\Users\Docker\AppData\Local\Google/Chrome/User Data/Default/Preferences
+2026-12-13 19:54:49,375 INFO desktopenv.pycontroller: File downloaded successfully
+2026-12-13 19:54:49,376 INFO desktopenv.trice-run: === chrome / 99146c54-4f37-4ab8-9327-5f3291665e1e-wos: score 1.0, 77.4 s
+2026-12-13 19:54:49,376 INFO desktopenv.trice-run: ran 1 tasks
+true true

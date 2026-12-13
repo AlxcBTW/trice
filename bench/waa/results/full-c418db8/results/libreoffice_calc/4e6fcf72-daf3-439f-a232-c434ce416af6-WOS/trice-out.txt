@@ -1,0 +1,40 @@
+I'll look at the open spreadsheet to see the birthdays and where the ages go.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “Employee_Age_By_Birthday.xlsx — LibreOffice Calc”
+  ✓ Employee_Age_By_Birthday.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D29, 29 rows). Its content follows, as the file's…
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “Employee_Age_By_Birthday.xlsx — LibreOffice Calc”
+  ✗ Step 1 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click…
+  ✓ Clicked button “Formula” in Soffice.
+  ✓ Soffice, window “Employee_Age_By_Birthday.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Cancel” in Soffice.
+Typing into Calc's cells doesn't work through my tools, so I'll write each employee's age as of today into column D of the file and then reload it in Calc.
+  ✗ Employee_Age_By_Birthday.xlsx could not be written: Access is denied. (os error 5). If it is open in another program, cl…
+Calc is holding the file open, so I'll close the unchanged document, write the ages and then reopen it.
+  ✓ Clicked menu item “File” in Soffice.
+  ✓ Clicked menu item “Close” in Soffice.
+Calc has closed the document, so I'll write each age into column D as of today, 2026-12-13.
+  ✓ Changed Employee_Age_By_Birthday.xlsx, sheet "Sheet1": set 28 cells.
+  ✓ Clicked item “Employee_Age_By_Birthday” in Soffice.
+  ✓ Pressed enter in Soffice.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+  ✓ Soffice, window “LibreOffice”
+I've added every employee's age to the Age column (D2:D29) of Employee_Age_By_Birthday.xlsx, counted in whole years as of today, 13 December 2026. My tools couldn't type a formula into Calc's cells, so I closed the unchanged file, wrote the ages straight into it as fixed numbers, and checked they were saved. Because they're fixed numbers, they won't update on their own as birthdays pass.
+
+The ages are: Benedict Cucum 57, Blake Dreary 32, Bey Twice 30, Arnold Shawarma 33, Clint Eastwood 39, Olivia Calme 27, Parah Salin 41, Elijah Plastic 34, Tom Softy 39, John Badman 37, Kanye East 36, Reese Without 34, Swan Ronson 37, 50 Dollar Dollar 41, Jonah Mountain 30, Jeff Tunnels 41, Keira Daily 33, Morgan Prisoner 37, Emma Stoned 30, Leonardo DiHatrio 29, Tom Drive 35, Selena Stopmez 31, Demi Tomato 29, Lady Haha 39, Angelina Sad 30, Ellen Degreedy 33, Roger Lesse 28 and Jim Doesntcarrey 28.
+
+The file isn't open in LibreOffice right now. Clicking it in the start screen's list didn't open it, so reopening it with a command is waiting for your yes.
+Trice will do this:
+  Run this in PowerShell?
+    Start-Process "$HOME\Downloads\Employee_Age_By_Birthday.xlsx"
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell. It printed nothing.
+  ✓ Checked: Column D of Employee_Age_By_Birthday.xlsx now has all 28 ages, and the file was saved, which I checked by readi…
+I filled in the Age column (D2 to D29) for all 28 employees in Employee_Age_By_Birthday.xlsx, and the file was saved.
+
+These are fixed numbers, not formulas, so they won't update as birthdays pass. To save, I had to close the file in LibreOffice Calc, and I couldn't confirm it reopened afterwards. You may need to open it again yourself.
+
+The ages entered:
+Benedict Cucum 57, Blake Dreary 32, Bey Twice 30, Arnold Shawarma 33, Clint Eastwood 39, Olivia Calme 27, Parah Salin 41, Elijah Plastic 34, Tom Softy 39, John Badman 37, Kanye East 36, Reese Without 34, Swan Ronson 37, 50 Dollar Dollar 41, Jonah Mountain 30, Jeff Tunnels 41, Keira Daily 33, Morgan Prisoner 37, Emma Stoned 30, Leonardo DiHatrio 29, Tom Drive 35, Selena Stopmez 31, Demi Tomato 29, Lady Haha 39, Angelina Sad 30, Ellen Degreedy 33, Roger Lesse 28, Jim Doesntcarrey 28.
+Tokens: 314943 read (88% from the cache), 6291 written.

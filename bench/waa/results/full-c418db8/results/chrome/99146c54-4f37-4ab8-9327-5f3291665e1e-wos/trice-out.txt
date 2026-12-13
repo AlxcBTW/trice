@@ -1,0 +1,12 @@
+I'll open Chrome's on-device site data settings and turn on clearing data when all windows close.
+  ✓ Chrome, window “New Tab - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+  ✓ Chrome, window “Settings - On-device site data - Google Chrome for Testing”
+Click radio button “Delete data sites have saved to your device when you close all windows” in Chrome? This may delete or change something in Chrome for good.
+Click Delete data sites have s…? Type yes to go ahead:   ✓ Clicked radio button “Delete data sites have saved to your device when you close all windows” in Chrome.
+  ✓ Chrome, window “Settings - On-device site data - Google Chrome for Testing”
+The click didn't select it; trying the space key.
+  ✓ Pressed space in Chrome.
+I've set Chrome to delete the data sites save on your computer whenever you close all its windows. It's the option called "Delete data sites have saved to your device when you close all windows," under Settings > On-device site data. Clicking it didn't select it, so I selected it with the keyboard. Chrome now shows it as the selected option.
+  ✓ Checked: Chrome's On-device site data settings now have "Delete data sites have saved to your device when you close all…
+Tokens: 98195 read (81% from the cache), 879 written.

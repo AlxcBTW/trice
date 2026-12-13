@@ -1,0 +1,1 @@
+trice: not done: Neither photo got the "2023Vacation" tag. For each photo, the script failed to set the tag ("Keywords cannot be found") and then failed to save ("Cannot save an image with no frames"). It may also have replaced TestImage1.jpg and TestImage2.jpg with the empty temporary files, so the originals could be lost.

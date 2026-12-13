@@ -1,0 +1,66 @@
+I'll read the sales workbook first, then add the Revenue column, build the pivot table and chart.
+  ✓ BoomerangSales.xlsx is a workbook with 2 sheets: "Sheet1" (A1:F36, 36 rows), "Retail Price" (A1:B23, 23 rows). Its conte…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+calculate the revenue for each transaction in the sales table considering corresponding retail price and discount, in a new column with header "Revenue" (waiting)
+create a pivot table in a new sheet to show the counts of the websites on which boomerangs were sold (waiting)
+plot a bar chart in this new sheet for the pivot table with chart title "Sales frequency by website" and without legends (waiting)
+  ✓ Soffice, window “BoomerangSales.xlsx — LibreOffice Calc”
+Press enter on field “F19” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✗ In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click it, or type into a field.
+  ✓ Soffice, window “BoomerangSales.xlsx — LibreOffice Calc”
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “cell G1” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click cell G1? Type yes to go ahead:   ✓ Clicked cell G1 at (467, 195) in Soffice.
+  ✓ Soffice, window “BoomerangSales.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Function Wizard” in Soffice.
+  ✓ Soffice, window “Function Wizard”
+  ✓ Soffice, window “Function Wizard”
+  ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Press backspace on table “Sheet Sheet1” in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press enter on checkbox “Delete all” in Soffice? This may delete or change something in Soffice for good.
+Press enter? Type yes to go ahead:   ✓ Did 9 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Soffice, window “BoomerangSales.xlsx — LibreOffice Calc”
+Click “the formula input line” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the formula input line? Type yes to go ahead:   ✓ Clicked the formula input line at (590, 148) in Soffice.
+  ✓ Soffice, window “BoomerangSales.xlsx — LibreOffice Calc”
+Now in edit mode; I'll type into the cell control.
+  ✗ In Soffice, control 20 is control “Cell G1”, which takes no typed text; click it, or type into a field.
+  ✓ Pressed shift+r in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Did 12 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 6 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+Now select G2:G36 via the Name Box and paste.
+Click “the Name Box” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Name Box? Type yes to go ahead:   ✓ Clicked the Name Box at (65, 148) in Soffice.
+Press enter on field “g2:g36” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 9 steps in Soffice:
+Overwriting G2 with itself is fine.
+  ✓ Clicked button “Yes” in Soffice. The window looked at last could not be brought forward; the app's front window got the…
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “the Name Box” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click the Name Box? Type yes to go ahead:   ✓ Clicked the Name Box at (65, 148) in Soffice.
+Press enter on field “a1:g36” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 8 steps in Soffice:
+  ✓ Soffice, window “BoomerangSales.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Pivot Table” in Soffice.
+  ✓ Clicked button “OK” in Soffice.
+  ✓ A picture of Soffice's window, 657×436 pixels.
+  … Drag: Web Site field into Row Fields
+Tokens: 1145697 read (96% from the cache), 9037 written.

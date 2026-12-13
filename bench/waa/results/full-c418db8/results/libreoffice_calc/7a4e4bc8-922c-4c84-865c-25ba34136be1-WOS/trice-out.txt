@@ -1,0 +1,60 @@
+I'll look at the open spreadsheet first to see its current columns.
+  ✓ Name_Order_Id_move_column.xlsx is a workbook with 1 sheet: "Sheet1" (B1:F23, 23 rows). Its content follows, as the file'…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “Name_Order_Id_move_column.xlsx — LibreOffice Calc”
+I'll move the columns in Calc with cut and paste, using empty column A as a temporary spot.
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Now I'll save it in xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ Name_Order_Id_move_column.xlsx is a workbook with 1 sheet: "Sheet1" (B1:F23, 23 rows). Its content follows, as the file'…
+The saved file still shows the old order, so I'll check what the sheet actually holds.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Typing into the Name Box didn't move the selection, so nothing was cut or pasted. I'll select the columns by clicking their headers instead.
+Click “Column E header (Date column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column E header (Date co…? Type yes to go ahead:   ✓ Clicked Column E header (Date column) at (438, 176) in Soffice.
+  ✓ Pressed ctrl+x in Soffice.
+Click “Column A header (empty column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column A header (empty c…? Type yes to go ahead:   ✓ Clicked Column A header (empty column) at (79, 176) in Soffice.
+  ✓ Pressed ctrl+v in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The Date column moved to A. Next I'll move Order ID from column C to column E.
+Click “Column C header (Order ID column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column C header (Order I…? Type yes to go ahead:   ✓ Clicked Column C header (Order ID column) at (258, 176) in Soffice.
+  ✓ Pressed ctrl+x in Soffice.
+Click “Column E header (empty column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column E header (empty c…? Type yes to go ahead:   ✓ Clicked Column E header (empty column) at (438, 176) in Soffice.
+  ✓ Pressed ctrl+v in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Now First Name goes from column B to column C.
+Click “Column B header (First Name column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column B header (First N…? Type yes to go ahead:   ✓ Clicked Column B header (First Name column) at (168, 176) in Soffice.
+  ✓ Pressed ctrl+x in Soffice.
+Click “Column C header (empty column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column C header (empty c…? Type yes to go ahead:   ✓ Clicked Column C header (empty column) at (258, 176) in Soffice.
+  ✓ Pressed ctrl+v in Soffice.
+Last, Date goes from column A to column B.
+Click “Column A header (Date column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column A header (Date co…? Type yes to go ahead:   ✓ Clicked Column A header (Date column) at (79, 176) in Soffice.
+  ✓ Pressed ctrl+x in Soffice.
+Click “Column B header (empty column)” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click Column B header (empty c…? Type yes to go ahead:   ✓ Clicked Column B header (empty column) at (168, 176) in Soffice.
+  ✓ Pressed ctrl+v in Soffice.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+The order is right now. I'll save it, keeping the xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+  ✓ Soffice, window “Name_Order_Id_move_column.xlsx — LibreOffice Calc”
+  ✓ Name_Order_Id_move_column.xlsx is a workbook with 1 sheet: "Sheet1" (B1:F23, 23 rows). Its content follows, as the file'…
+I reordered the columns in Name_Order_Id_move_column.xlsx to Date, First Name, Last Name, Order ID, Sales, and saved it as xlsx. Reading the saved file back shows the new order. The data still sits in columns B to F, and every value stayed in its own row.
+  ✓ Checked: The saved file now has the columns in the order Date, First Name, Last Name, Order ID, Sales (B1:F1), and all 2…
+Tokens: 634692 read (94% from the cache), 4270 written.

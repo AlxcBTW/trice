@@ -1,0 +1,15 @@
+I'll clear Amazon's cookies and saved site data in Chrome.
+  ✓ Chrome, window “Amazon.com : huggingface transformers book - Google Chrome for Testing”
+Go to Chrome's site data settings filtered for Amazon.
+  ✓ Did 2 steps in Chrome:
+  ✓ Chrome, window “Settings - All sites - Google Chrome for Testing”
+  ✓ Chrome, window “Settings - All sites - Google Chrome for Testing”
+Click button “Delete displayed data” in Chrome? This may delete or change something in Chrome for good.
+Click Delete displayed data? Type yes to go ahead:   ✓ Clicked button “Delete displayed data” in Chrome.
+Click button “Delete” in Chrome? This may delete or change something in Chrome for good.
+Click Delete? Type yes to go ahead:   ✓ Clicked button “Delete” in Chrome.
+I deleted all the cookies and site data Amazon had stored in Chrome, 606 KB in total. Chrome's site list now finds no Amazon sites, so Amazon no longer has anything saved to recognize you by.
+
+You still have an Amazon tab open. If you reload it or keep browsing there, Amazon will start saving new cookies, so close that tab if you want it to stay cleared.
+  ✓ Checked: Chrome's "All sites" settings, filtered to "amazon", now show "No sites found" and "Total storage used by displ…
+Tokens: 145126 read (78% from the cache), 1066 written.

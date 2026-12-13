@@ -1,0 +1,1 @@
+trice: not done: The canvas wasn't resized to 800x600. The last thing Paint showed was the Resize dialog set to 768 x 480 pixels. The script that tried to enter 800 and 600 and click OK failed at every step: it found no fields and no OK button. I couldn't check the window now because Paint won't describe its window or take a picture.

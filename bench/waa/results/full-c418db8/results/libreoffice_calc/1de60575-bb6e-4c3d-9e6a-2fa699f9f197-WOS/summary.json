@@ -1,0 +1,32 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "libreoffice_calc",
+  "id": "1de60575-bb6e-4c3d-9e6a-2fa699f9f197-WOS",
+  "instruction": "Summarize the total revenue for each promotion type in a new sheet (Sheet2) with the promotion names as the column headers.",
+  "infeasible_task": false,
+  "started": "2026-12-13T17:08:03.220850Z",
+  "agent_seconds": 240.5,
+  "consents_asked": 7,
+  "activation_failure": false,
+  "final_action": "FAIL",
+  "fail_returned": true,
+  "api_error": false,
+  "reason": "Trice did not finish the task: trice: the model still wanted to act after 40 turns",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 217,
+    "exit_code": 1
+  },
+  "tokens": {
+    "input": 1289739,
+    "cached": 1238149,
+    "output": 9501
+  },
+  "verb_calls": 40,
+  "steps": 160,
+  "evaluator_score": 0.0,
+  "step_limit_exceeded": true,
+  "score": 0.0,
+  "state_score_if_done": 0.0,
+  "seconds": 272.5
+}

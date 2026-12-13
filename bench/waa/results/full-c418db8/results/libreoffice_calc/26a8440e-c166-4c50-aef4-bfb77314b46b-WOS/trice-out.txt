@@ -1,0 +1,43 @@
+I'll read SalesRep.xlsx first to see how the sales data is laid out.
+  ✓ SalesRep.xlsx is a workbook with 1 sheet: "Sheet1" (A1:G11, 11 rows). Its content follows, as the file's own words: data…
+The file is open in Calc, so I'll add the new sheet there.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “SalesRep.xlsx — LibreOffice Calc”
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Insert Sheet at End...” in Soffice.
+  ✓ Clicked button “OK” in Soffice.
+  ✓ Soffice, window “SalesRep.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “SalesRep.xlsx — LibreOffice Calc”
+I'll put the headers and monthly totals into the new Sheet2, starting at cell A1.
+  ✗ In Soffice, control 19 is table “Sheet Sheet2”, which takes no typed text; click it, or type into a field.
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead: Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 11 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead: Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 9 steps in Soffice:
+Now saving it, keeping the xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ SalesRep.xlsx is a workbook with 2 sheets: "Sheet1" (A1:G11, 11 rows), "Sheet2" (A1:B7, 7 rows). Its content follows, as…
+I added a new sheet, Sheet2, to SalesRep.xlsx with "Month" and "Total" headers and the total sales for each month. I saved it in its own xlsx format, and reading the file back shows it's all there.
+
+The totals are plain numbers I added up from Sheet1, not formulas, so they won't update if Sheet1 changes:
+
+Jan: 4852
+Feb: 4587
+Mar: 3943
+Apr: 3857
+May: 4677
+Jun: 4243
+  ✓ Checked: The saved SalesRep.xlsx now has a new sheet, "Sheet2", with the headers "Month" and "Total" and the months Jan…
+Tokens: 334976 read (90% from the cache), 5022 written.

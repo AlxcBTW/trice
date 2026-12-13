@@ -1,0 +1,31 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "libreoffice_calc",
+  "id": "7a4e4bc8-922c-4c84-865c-25ba34136be1-WOS",
+  "instruction": "Reorder the columns to be \"Date\", \"First Name\", \"Last Name\", \"Order ID\", \"Sales\"",
+  "infeasible_task": false,
+  "started": "2026-12-13T17:14:47.326823Z",
+  "agent_seconds": 142.5,
+  "consents_asked": 17,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 123,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 634692,
+    "cached": 596610,
+    "output": 4270
+  },
+  "verb_calls": 31,
+  "steps": 53,
+  "evaluator_score": 1.0,
+  "step_limit_exceeded": true,
+  "score": 0.0,
+  "seconds": 165.8
+}

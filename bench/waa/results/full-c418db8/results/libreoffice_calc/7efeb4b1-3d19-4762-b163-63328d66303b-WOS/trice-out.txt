@@ -1,0 +1,39 @@
+I'll look at the open spreadsheet to find the "Seq No." column.
+  ✓ Order_Sales_Serial#.xlsx is a workbook with 1 sheet: "Sheet1" (B1:E29, 29 rows). Its content follows, as the file's own…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “Order_Sales_Serial#.xlsx — LibreOffice Calc”
+  ✗ Step 3 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click…
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✗ Order_Sales_Serial#.xlsx could not be written: Access is denied. (os error 5). If it is open in another program, close i…
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✗ Step 7 of 9 did not run: The field “A1” is now “A2”, so Trice did nothing. Look again.
+Press enter on field “A2” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Pressed ctrl+z in Soffice.
+Click “cell B2” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click cell B2? Type yes to go ahead:   ✓ Clicked cell B2 at (168, 217) in Soffice.
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 6 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead: Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “cell B2” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click cell B2? Type yes to go ahead:   ✓ Clicked cell B2 at (168, 217) in Soffice.
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 3 steps in Soffice:
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Fill Cells” in Soffice.
+  ✓ Clicked menu item “Fill Series...” in Soffice.
+  ✓ Did 2 steps in Soffice:
+Now I'll save the file in its xlsx format and check the result.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ Order_Sales_Serial#.xlsx is a workbook with 1 sheet: "Sheet1" (B1:E29, 29 rows). Its content follows, as the file's own…
+I filled the "Seq No." column with "No. 1" to "No. 28", one for each order in rows 2 to 29, and saved the file as .xlsx. I read the saved file back and all 28 numbers are there. Along the way, "No. 1" landed in cell A1 by mistake, but I undid that, so A1 is empty again.
+  ✓ Checked: The saved file now has "No. 1" to "No. 28" in the Seq No. column (B2 to B29), one for each row, and nothing els…
+Tokens: 477594 read (91% from the cache), 6308 written.

@@ -1,0 +1,14 @@
+I'll turn on Chrome's "Show performance metrics in HUD" flag.
+  ✓ Chrome, window “New Tab - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+  ✓ Chrome, window “Experiments - Google Chrome for Testing”
+  ✓ Typed into field “Search flags” in Chrome.
+  ✓ Typed into field “Search flags” in Chrome. The field kept its old text, so Trice selected it first and typed over it.
+  ✓ Chrome, window “Experiments - Google Chrome for Testing”
+  ✓ Chrome, window “Experiments - Google Chrome for Testing”
+  ✓ Typed into field “Search flags” in Chrome. The field kept its old text, so Trice selected it first and typed over it.
+  ✓ Did 2 steps in Chrome:
+  ✓ Chrome, window “Experiments - Google Chrome for Testing”
+INFEASIBLE: This Chrome can't show page performance metrics in a heads-up display. The setting for it, "Show performance metrics in HUD" (chrome://flags/#show-performance-metrics-hud), isn't in this version (Chrome for Testing 135). I looked for it on both the Available and Unavailable lists of chrome://flags, and the only similar setting is an overlay for Cast Streaming. I didn't change anything. The closest option is the "Frame rendering stats" overlay in Chrome's developer tools, under the Rendering panel, but you'd have to turn it on each time you open them.
+  ✓ Checked: This looks INFEASIBLE, and Trice correctly changed nothing. Chrome for Testing 135 has no performance metrics H…
+Tokens: 175128 read (85% from the cache), 2385 written.

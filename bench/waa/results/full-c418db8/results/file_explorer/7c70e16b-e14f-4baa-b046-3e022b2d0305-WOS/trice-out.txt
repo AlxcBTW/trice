@@ -1,0 +1,6 @@
+I'll sort the open Documents window in File Explorer by date modified.
+  ✓ Explorer, window “Documents - File Explorer”
+  ✓ Clicked button “Date modified” in Explorer.
+The Documents folder in File Explorer is now sorted by date modified, newest first. The three SampleText files, from today at 11:46 AM, are at the top, and the WindowsPowerShell folder, from yesterday, is at the bottom.
+  ✓ Checked: The Documents folder is now sorted by date modified, newest first. The three text files dated 12/13/2026 are at…
+Tokens: 43721 read (62% from the cache), 460 written.

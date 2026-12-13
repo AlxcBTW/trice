@@ -1,0 +1,48 @@
+I'll read the spreadsheet to find the blank cells, then fill each one from the cell above.
+  ✓ Student_Level_Fill_Blank.xlsx is a workbook with 1 sheet: "Sheet1" (B1:E30, 30 rows). Its content follows, as the file's…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✗ Student_Level_Fill_Blank.xlsx could not be written: Access is denied. (os error 5). If it is open in another program, cl…
+The file is locked because it's open, so I'll do it in LibreOffice Calc instead.
+  ✓ Soffice, window “Student_Level_Fill_Blank.xlsx — LibreOffice Calc”
+  ✗ Step 3 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click…
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead: Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Now I'll save in xlsx format and check the result.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+Saved. Now I'll read the file back to check the filled cells.
+  ✓ Student_Level_Fill_Blank.xlsx is a workbook with 1 sheet: "Sheet1" (B1:E30, 30 rows). Its content follows, as the file's…
+The saved file shows no change, so I'll check what the sheet in Calc actually holds.
+  ✓ Soffice, window “Student_Level_Fill_Blank.xlsx — LibreOffice Calc”
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Filling in Calc didn't work, and the sheet is unchanged. I'll close the document, edit the file directly, then reopen it.
+  ✓ Pressed ctrl+w in Soffice.
+  ✓ Changed Student_Level_Fill_Blank.xlsx, sheet "Sheet1": set 46 cells.
+  ✓ Clicked item “Student_Level_Fill_Blank” in Soffice.
+  ✓ Pressed enter in Soffice.
+  ✓ Student_Level_Fill_Blank.xlsx is a workbook with 1 sheet: "Sheet1" (B1:E30, 30 rows). Its content follows, as the file's…
+  ✓ Soffice, window “LibreOffice”
+I filled all 46 blank cells in Student_Level_Fill_Blank.xlsx, and I read the file back to make sure every row now has its level and student name. My first try in Calc didn't change anything, so I closed the file there and wrote the cells into the file directly instead.
+
+- **Level (column B):** each blank now repeats the level above it: Primary, Secondary, Intermediate or Advance.
+- **Student (column C):** each blank now repeats the name above it. For example, Blake Dreary fills rows 3–4 and Tom Softy fills rows 26–30.
+
+The file is closed now. I tried to reopen it from LibreOffice's start screen, but it didn't open. You can open it from the recent-documents list there.
+  ✓ Checked: The blank cells are now filled with the value from the cell above, and the change is saved in Student_Level_Fil…
+Tokens: 387607 read (90% from the cache), 6757 written.

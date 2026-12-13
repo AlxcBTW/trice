@@ -1,0 +1,31 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "chrome",
+  "id": "7b6c7e24-c58a-49fc-a5bb-d57b80e5b4c3-wos",
+  "instruction": "Can you help me clean up my computer by getting rid of all the tracking things that Amazon might have saved? I want to make sure my browsing is private and those sites don't remember me.",
+  "infeasible_task": false,
+  "started": "2026-12-13T19:19:25.907312Z",
+  "agent_seconds": 46.6,
+  "consents_asked": 2,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 29,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 145126,
+    "cached": 113198,
+    "output": 1066
+  },
+  "verb_calls": 6,
+  "steps": 7,
+  "score": 0.0,
+  "harness_error": "TypeError: 'NoneType' object is not iterable",
+  "traceback": "Traceback (most recent call last):\n  File \"/client/run_trice.py\", line 127, in run_task\n    score = env.evaluate()\n  File \"/client/desktop_env/envs/desktop_env.py\", line 391, in evaluate\n    metric: float = self.metric(result_state, expected_state,\n  File \"/client/desktop_env/evaluators/metrics/chrome.py\", line 329, in is_cookie_deleted\n    cookies_domains = [cookie[1] for cookie in cookie_data]\nTypeError: 'NoneType' object is not iterable\n",
+  "seconds": 73.9
+}

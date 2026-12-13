@@ -1,0 +1,101 @@
+/usr/local/lib/python3.9/site-packages/google/api_core/_python_version_support.py:242: FutureWarning: You are using a non-supported Python version (3.9.25). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/auth/__init__.py:54: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/oauth2/__init__.py:40: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+2026-12-13 20:09:45,462 INFO desktopenv.env: Initializing...
+2026-12-13 20:09:45,462 INFO desktopenv.env: Using external emulator...
+2026-12-13 20:09:45,466 INFO desktopenv.env: (QEMU) get_status: {
+  "status": "running",
+  "running": true
+}
+2026-12-13 20:09:45,466 INFO desktopenv.trice-run: === chrome / 35253b65-1c19-4304-8aa4-6884b8218fc0-wos
+2026-12-13 20:09:45,470 INFO desktopenv.env: Resetting environment...
+2026-12-13 20:09:45,470 INFO desktopenv.env: Switching task...
+2026-12-13 20:09:45,470 INFO desktopenv.env: Setting counters...
+2026-12-13 20:09:45,470 INFO desktopenv.env: Reverting to snapshot to init_state...
+2026-12-13 20:09:45,470 ERROR desktopenv.env: Not implemented! Reverting to snapshot is not supported for remote VMs! Closing all applications instead
+2026-12-13 20:09:45,551 INFO desktopenv.setup: Command executed successfully: All windows closed successfully.
+2026-12-13 20:09:50,555 INFO desktopenv.env: Starting emulator...
+2026-12-13 20:09:50,619 INFO desktopenv.env: VM is up and ready.
+2026-12-13 20:09:50,620 INFO desktopenv.env: Emulator started.
+2026-12-13 20:09:50,620 INFO desktopenv.env: Cleaning up existing task files...
+2026-12-13 20:09:50,697 INFO desktopenv.setup: Command executed successfully: No task files to clear from 'C:\\Users\\Docker\\Downloads'.
+2026-12-13 20:09:50,697 INFO desktopenv.env: Setting task info...
+2026-12-13 20:09:50,699 INFO desktopenv.env: Setting up environment...
+2026-12-13 20:09:50,989 INFO desktopenv.setup: launch_setup(), response: {"command": ["google-chrome", "--remote-debugging-port=1337", "--force-renderer-accessibility"], "shell": false}
+2026-12-13 20:09:50,989 INFO desktopenv.setup: launch_setup(), response: <Response [200]>
+2026-12-13 20:09:50,989 INFO desktopenv.setup: Command executed successfully: ['chrome', '--remote-debugging-port=1337', '--force-renderer-accessibility'] launched successfully
+2026-12-13 20:09:50,990 INFO desktopenv.setup: SETUP: _launch_setup({'command': ['google-chrome', '--remote-debugging-port=1337', '--force-renderer-accessibility']})
+2026-12-13 20:09:51,260 INFO desktopenv.setup: launch_setup(), response: {"command": ["socat", "tcp-listen:9222,fork", "tcp:localhost:1337"], "shell": false}
+2026-12-13 20:09:51,260 INFO desktopenv.setup: launch_setup(), response: <Response [200]>
+2026-12-13 20:09:51,260 INFO desktopenv.setup: Command executed successfully: ['socat', 'tcp-listen:9222,fork', 'tcp:localhost:1337'] launched successfully
+2026-12-13 20:09:51,260 INFO desktopenv.setup: SETUP: _launch_setup({'command': ['socat', 'tcp-listen:9222,fork', 'tcp:localhost:1337']})
+2026-12-13 20:09:51,260 INFO desktopenv.setup: Connect to Chrome @: http://20.20.20.21:9222
+2026-12-13 20:11:03,675 ERROR desktopenv.setup: Attempt 1: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:10,123 ERROR desktopenv.setup: Attempt 2: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:18,469 ERROR desktopenv.setup: Attempt 3: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:24,868 ERROR desktopenv.setup: Attempt 4: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:31,268 ERROR desktopenv.setup: Attempt 5: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:37,316 ERROR desktopenv.setup: Attempt 6: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:44,068 ERROR desktopenv.setup: Attempt 7: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:52,034 ERROR desktopenv.setup: Attempt 8: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:11:58,445 ERROR desktopenv.setup: Attempt 9: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:06,883 ERROR desktopenv.setup: Attempt 10: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:14,914 ERROR desktopenv.setup: Attempt 11: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:23,712 ERROR desktopenv.setup: Attempt 12: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:32,580 ERROR desktopenv.setup: Attempt 13: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:40,480 ERROR desktopenv.setup: Attempt 14: Failed to connect, retrying. Error: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:49,390 ERROR desktopenv.setup: Failed to connect after multiple attempts: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:49,407 ERROR desktopenv.trice-run: harness error in chrome/35253b65-1c19-4304-8aa4-6884b8218fc0-wos: BrowserType.connect_over_cdp: connect EHOSTUNREACH 20.20.20.21:9222
+Call log:
+  - <ws preparing> retrieving websocket url from http://20.20.20.21:9222
+
+2026-12-13 20:12:49,408 INFO desktopenv.trice-run: === chrome / 35253b65-1c19-4304-8aa4-6884b8218fc0-wos: score 0.0, 183.9 s
+2026-12-13 20:12:49,409 INFO desktopenv.trice-run: ran 1 tasks

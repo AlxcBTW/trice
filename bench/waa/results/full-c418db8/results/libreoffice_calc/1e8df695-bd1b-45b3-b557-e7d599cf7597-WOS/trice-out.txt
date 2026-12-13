@@ -1,0 +1,27 @@
+I'll add the Profit column in WeeklySales.xlsx in LibreOffice Calc.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “WeeklySales.xlsx — LibreOffice Calc”
+  ✓ WeeklySales.xlsx is a workbook with 1 sheet: "Sheet1" (A1:C11, 11 rows). Its content follows, as the file's own words: d…
+  ✗ Step 3 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click…
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “WeeklySales.xlsx — LibreOffice Calc”
+  ✓ Clicked button “Formula” in Soffice.
+  ✓ Clicked button “Cancel” in Soffice.
+  ✓ Soffice, window “WeeklySales.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “WeeklySales.xlsx — LibreOffice Calc”
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 9 steps in Soffice:
+  ✓ Did 11 steps in Soffice:
+  ✓ Did 2 steps in Soffice:
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+Let me check the saved file.
+  ✓ WeeklySales.xlsx is a workbook with 1 sheet: "Sheet1" (A1:D11, 11 rows). Its content follows, as the file's own words: d…
+I added a "Profit" column in column D of WeeklySales.xlsx. Each week's profit is calculated as Sales minus COGS, from Week 1 (=B2-C2) through Week 10 (=B11-C11). I saved the file in its Excel format, and reading it back shows the new column and results. For example, Week 1 comes to 11,577.18 and Week 9 to 97,994.65.
+  ✓ Checked: The saved WeeklySales.xlsx file now has a "Profit" column in D1. Each week's row, D2 to D11, holds =B−C, which…
+Tokens: 296223 read (90% from the cache), 3390 written.

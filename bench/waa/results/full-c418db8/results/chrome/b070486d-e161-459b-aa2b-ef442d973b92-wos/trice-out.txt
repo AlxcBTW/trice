@@ -1,0 +1,10 @@
+I'll look up Tamiflu's side effects on Drugs.com in Chrome.
+  ✓ Chrome, window “Drugs.com – Know More. Be Sure. - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+The text doubled; I'll go straight to the side effects page.
+  ✓ Typed into field “Address and search bar” in Chrome.
+  ✓ Pressed enter in Chrome.
+  ✓ Chrome, window “Tamiflu Side Effects: Common, Severe, Long Term - Google Chrome for Testing”
+Tamiflu's side effects page is now open on Drugs.com in Chrome. It has sections for common and serious side effects. I couldn't read the full list from the page, so the details are only on screen there.
+  ✓ Checked: Chrome now shows the "Tamiflu Side Effects: Common, Severe, Long Term" page on drugs.com (drugs.com/sfx/tamiflu…
+Tokens: 84271 read (69% from the cache), 740 written.

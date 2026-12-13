@@ -1,0 +1,10 @@
+I'll change File Explorer's settings so it shows hidden files and protected system files.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I haven't changed anything yet. Once you say yes, a command will turn on both "Show hidden files, folders, and drives" and system files, which Explorer calls "protected operating system files", for your account. If a File Explorer window is already open, press F5 or reopen it to see the change.
+Trice will do this:
+  Run this in PowerShell?
+    $k='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Set-ItemProperty $k Hidden 1; Set-ItemProperty $k ShowSuperHidden 1; Get-ItemProperty $k | Select-Object Hidden, ShowSuperHidden
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+File Explorer is now set to show hidden files and protected system files. The setting reads back as on for both. Open File Explorer windows may need a refresh or reopen before the files appear.
+Tokens: 23929 read (48% from the cache), 467 written.

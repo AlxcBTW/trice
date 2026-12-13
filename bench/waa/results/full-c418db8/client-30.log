@@ -1,0 +1,54 @@
+/usr/local/lib/python3.9/site-packages/google/api_core/_python_version_support.py:242: FutureWarning: You are using a non-supported Python version (3.9.25). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/auth/__init__.py:54: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/oauth2/__init__.py:40: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+2026-12-13 13:26:31,412 INFO desktopenv.env: Initializing...
+2026-12-13 13:26:31,412 INFO desktopenv.env: Using external emulator...
+2026-12-13 13:26:31,415 INFO desktopenv.env: (QEMU) get_status: {
+  "status": "running",
+  "running": true
+}
+2026-12-13 13:26:31,415 INFO desktopenv.trice-run: === libreoffice_calc / 30e3e107-1cfb-46ee-a755-2cd080d7ba6a-WOS
+2026-12-13 13:26:31,416 INFO desktopenv.env: Resetting environment...
+2026-12-13 13:26:31,416 INFO desktopenv.env: Switching task...
+2026-12-13 13:26:31,416 INFO desktopenv.env: Setting counters...
+2026-12-13 13:26:31,416 INFO desktopenv.env: Reverting to snapshot to init_state...
+2026-12-13 13:26:31,416 ERROR desktopenv.env: Not implemented! Reverting to snapshot is not supported for remote VMs! Closing all applications instead
+2026-12-13 13:26:31,422 INFO desktopenv.setup: Command executed successfully: All windows closed successfully.
+2026-12-13 13:26:36,427 INFO desktopenv.env: Starting emulator...
+2026-12-13 13:26:36,438 INFO desktopenv.env: VM is up and ready.
+2026-12-13 13:26:36,438 INFO desktopenv.env: Emulator started.
+2026-12-13 13:26:36,438 INFO desktopenv.env: Cleaning up existing task files...
+2026-12-13 13:26:36,445 INFO desktopenv.setup: Command executed successfully: No task files to clear from 'C:\\Users\\Docker\\Downloads'.
+2026-12-13 13:26:36,445 INFO desktopenv.env: Setting task info...
+2026-12-13 13:26:36,446 INFO desktopenv.env: Setting up environment...
+2026-12-13 13:26:36,684 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 13:26:36,698 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 13:26:36,698 INFO desktopenv.setup: SETUP: _download_setup({'files': [{'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/calc/30e3e107-1cfb-46ee-a755-2cd080d7ba6a-WOS/config/DemographicProfile.xlsx', 'path': 'C:\\Users\\Docker\\Downloads\\DemographicProfile.xlsx'}]})
+2026-12-13 13:26:42,149 INFO desktopenv.setup: Command executed successfully: File opened successfully
+2026-12-13 13:26:44,152 INFO desktopenv.setup: SETUP: _open_setup({'path': 'C:\\Users\\Docker\\Downloads\\DemographicProfile.xlsx'})
+2026-12-13 13:26:49,158 INFO desktopenv.env: Environment setup complete.
+2026-12-13 13:26:58,207 INFO desktopenv.agent.trice: Trice installed in the VM: usage: trice [command]
+
+  (none)       set Trice up the first time, start it afterwards
+  do [--verbose] [--background|-
+2026-12-13 13:29:57,927 INFO desktopenv.agent.trice: Trice finished: DONE (Trice finished the task)
+2026-12-13 13:30:01,147 INFO desktopenv.setup: activate window setup RESPONSE: <Response [200]>, Window activated successfully
+2026-12-13 13:30:01,147 INFO desktopenv.setup: Command executed successfully: Window activated successfully
+2026-12-13 13:30:01,147 INFO desktopenv.setup: SETUP: _activate_window_setup({'window_name': 'DemographicProfile.xlsx — LibreOffice Calc', 'strict': True})
+2026-12-13 13:30:01,648 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 13:30:02,306 INFO desktopenv.setup: Command executed successfully: python -c import pyautogui; pyautogui.hotkey('ctrl', 's'); -> {
+  "error": "",
+  "output": "",
+  "returncode": 0,
+  "status": "success"
+}
+
+2026-12-13 13:30:02,306 INFO desktopenv.setup: SETUP: _execute_setup({'command': ['python', '-c', "import pyautogui; pyautogui.hotkey('ctrl', 's');"]})
+2026-12-13 13:30:02,807 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 13:30:02,815 INFO desktopenv.pycontroller: GET_FILE, file_path: C:\Users\Docker\Downloads\DemographicProfile.xlsx
+2026-12-13 13:30:02,815 INFO desktopenv.pycontroller: File downloaded successfully
+2026-12-13 13:30:03,097 INFO desktopenv.trice-run: === libreoffice_calc / 30e3e107-1cfb-46ee-a755-2cd080d7ba6a-WOS: score 0.0, 211.7 s
+2026-12-13 13:30:03,097 INFO desktopenv.trice-run: ran 1 tasks

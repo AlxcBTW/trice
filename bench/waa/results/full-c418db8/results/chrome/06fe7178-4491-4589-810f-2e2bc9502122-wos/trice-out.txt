@@ -1,0 +1,6 @@
+I'll reopen your last closed tab in Chrome.
+  ✓ Chrome, window “Airbnb | Vacation rentals, cabins, beach houses, & more - Google Chrome for Testing”
+  ✓ Pressed ctrl+shift+t in Chrome.
+I reopened your last closed tab in Chrome: tripadvisor.com is back and open. The site is showing a device check page that you may need to get past.
+  ✓ Checked: Chrome now shows a third tab, Tripadvisor, open next to Lonely Planet and Airbnb. It came back after Trice pres…
+Tokens: 46684 read (60% from the cache), 466 written.

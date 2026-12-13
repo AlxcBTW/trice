@@ -1,0 +1,30 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "chrome",
+  "id": "bb5e4c0d-f964-439c-97b6-bdb9747de3f4-wos",
+  "instruction": "Can you make Bing the main search thingy when I look stuff up on the internet?",
+  "infeasible_task": false,
+  "started": "2026-12-13T19:29:39.536294Z",
+  "agent_seconds": 40.4,
+  "consents_asked": 0,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 21,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 108060,
+    "cached": 85367,
+    "output": 635
+  },
+  "verb_calls": 6,
+  "steps": 7,
+  "evaluator_score": 1.0,
+  "score": 1.0,
+  "seconds": 53.2
+}

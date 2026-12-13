@@ -1,0 +1,26 @@
+I'll open Notepad, type the text, and save it as draft.txt in Documents.
+  ✓ Opened Notepad.
+  ✓ Notepad, window “PopupHost”
+  ✓ Clicked button “Got it” in Notepad.
+  ✓ Notepad, window “Untitled - Notepad”
+  ✓ Did 2 steps in Notepad:
+  ✓ Notepad, window “Save as”
+Typing a full path avoids navigating the folder pane.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+  ✓ Clicked item “Pictures (pinned)” in Notepad.
+That click landed on Pictures rather than Documents, so I'll find the Documents entry again.
+  ✓ Notepad, window “Save as”
+  ✓ Clicked item “Documents (pinned)” in Notepad.
+  ✓ Notepad, window “Save as”
+Press enter on field “File name:” in Notepad? This may send, share, post or buy something in Notepad in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Notepad:
+  ✓ Notepad, window “draft.txt - Notepad”
+I saved draft.txt in your Documents folder. It contains "This is a draft.", and Notepad shows the file as saved with no unsaved changes.
+Trice will do this:
+  Run this in PowerShell?
+    [Environment]::GetFolderPath('MyDocuments')
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✓ Checked: draft.txt is saved in C:\Users\Docker\Documents and contains "This is a draft." Notepad shows it as unmodified.
+I saved "This is a draft." as draft.txt in Notepad; the save dialog showed the Documents folder (C:\Users\Docker\Documents) as the location, but I didn't check that folder to confirm the file is there.
+Tokens: 198480 read (88% from the cache), 1501 written.

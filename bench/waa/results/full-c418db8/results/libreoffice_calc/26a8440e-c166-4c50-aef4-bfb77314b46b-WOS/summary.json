@@ -1,0 +1,31 @@
+{
+  "trice_commit": "c418db8",
+  "domain": "libreoffice_calc",
+  "id": "26a8440e-c166-4c50-aef4-bfb77314b46b-WOS",
+  "instruction": "Create a table with two headers (\"Month\" and \"Total\") in a new sheet to show the total sales for all months.",
+  "infeasible_task": false,
+  "started": "2026-12-13T13:00:03.817038Z",
+  "agent_seconds": 140.5,
+  "consents_asked": 9,
+  "activation_failure": false,
+  "final_action": "DONE",
+  "fail_returned": false,
+  "api_error": false,
+  "reason": "Trice finished the task",
+  "trice_result": {
+    "timed_out": false,
+    "seconds": 100,
+    "exit_code": 0
+  },
+  "tokens": {
+    "input": 334976,
+    "cached": 301478,
+    "output": 5022
+  },
+  "verb_calls": 18,
+  "steps": 80,
+  "evaluator_score": 1.0,
+  "step_limit_exceeded": true,
+  "score": 0.0,
+  "seconds": 163.6
+}

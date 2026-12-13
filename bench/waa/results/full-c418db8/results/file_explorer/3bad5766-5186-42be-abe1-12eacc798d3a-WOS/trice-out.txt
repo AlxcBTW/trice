@@ -1,0 +1,21 @@
+I'll create a new library named "Arena" in File Explorer.
+  ✓ Explorer, window “Downloads - File Explorer”
+  ✓ Did 2 steps in Explorer:
+  ✓ Explorer, window “Downloads - File Explorer”
+  ✓ Pressed escape in Explorer.
+I'll create the library file directly, with the Arena Docs, Arena Code and Arena Data folders from Downloads added to it.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I've prepared the "Arena" library, but it hasn't been created yet: the command that makes it is waiting for your yes. Typing "shell:Libraries" into File Explorer's address bar only opened a popup, so I'm creating the library file directly instead. Once you approve, it will show under Libraries in File Explorer. It will hold the three Arena folders in your Downloads: Arena Docs, Arena Code and Arena Data. New files saved to the library will go to Arena Docs.
+Trice will do this:
+  Run this in PowerShell?
+    $lib = "$env:APPDATA\Microsoft\Windows\Libraries\Arena.library-ms"
+    $dl = "$env:USERPROFILE\Downloads"
+    $locs = "Arena Docs","Arena Code","Arena Data" | ForEach-Object { "<searchConnectorDescription><isDefaultSaveLocation>$(if($_ -eq 'Arena Docs'){'true'}else{'false'})</isDefaultSaveLocation><isSupported>true</isSupported><simpleLocation><url>$dl\$_</url></simpleLocation></searchConnectorDescription>" }
+    $xml = "<?xml version=`"1.0`" encoding=`"UTF-8`"?><libraryDescription xmlns=`"http://schemas.microsoft.com/windows/2009/library`"><isLibraryPinned>true</isLibraryPinned><iconReference>imageres.dll,-1002</iconReference><templateInfo><folderType>{7d49d726-3c21-4f05-99aa-fdc2c9474656}</folderType></templateInfo><searchConnectorDescriptionList>$($locs -join '')</searchConnectorDescriptionList></libraryDescription>"
+    [System.IO.File]::WriteAllText($lib, $xml, (New-Object System.Text.UTF8Encoding($false)))
+    Get-Item $lib | Select-Object FullName, Length
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+  ✓ Checked: Trice created the "Arena" library file (Arena.library-ms, 1041 bytes) in the Libraries folder. It points to the…
+I created the "Arena" library file (Arena.library-ms) in your Libraries folder. It includes the Arena Docs, Arena Code and Arena Data folders from Downloads, with Arena Docs as the default save location. I haven't checked that it shows up correctly in File Explorer.
+Tokens: 105942 read (77% from the cache), 2935 written.

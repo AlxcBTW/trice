@@ -1,0 +1,79 @@
+/usr/local/lib/python3.9/site-packages/google/api_core/_python_version_support.py:242: FutureWarning: You are using a non-supported Python version (3.9.25). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/auth/__init__.py:54: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/oauth2/__init__.py:40: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+2026-12-13 11:41:17,310 INFO desktopenv.env: Initializing...
+2026-12-13 11:41:17,310 INFO desktopenv.env: Using external emulator...
+2026-12-13 11:41:17,313 INFO desktopenv.env: (QEMU) get_status: {
+  "status": "running",
+  "running": true
+}
+2026-12-13 11:41:17,314 INFO desktopenv.trice-run: === file_explorer / 3bad5766-5186-42be-abe1-12eacc798d3a-WOS
+2026-12-13 11:41:17,316 INFO desktopenv.env: Resetting environment...
+2026-12-13 11:41:17,316 INFO desktopenv.env: Switching task...
+2026-12-13 11:41:17,316 INFO desktopenv.env: Setting counters...
+2026-12-13 11:41:17,316 INFO desktopenv.env: Reverting to snapshot to init_state...
+2026-12-13 11:41:17,317 ERROR desktopenv.env: Not implemented! Reverting to snapshot is not supported for remote VMs! Closing all applications instead
+2026-12-13 11:41:17,335 INFO desktopenv.setup: Command executed successfully: All windows closed successfully.
+2026-12-13 11:41:22,341 INFO desktopenv.env: Starting emulator...
+2026-12-13 11:41:22,359 INFO desktopenv.env: VM is up and ready.
+2026-12-13 11:41:22,359 INFO desktopenv.env: Emulator started.
+2026-12-13 11:41:22,359 INFO desktopenv.env: Cleaning up existing task files...
+2026-12-13 11:41:22,370 INFO desktopenv.setup: Command executed successfully: No task files to clear from 'C:\\Users\\Docker\\Downloads'.
+2026-12-13 11:41:22,370 INFO desktopenv.env: Setting task info...
+2026-12-13 11:41:22,371 INFO desktopenv.env: Setting up environment...
+2026-12-13 11:41:22,395 INFO desktopenv.setup: Command executed successfully: {
+  "message": "C:\\Users\\Docker\\Downloads\\Arena Code created.",
+  "status": "success"
+}
+
+2026-12-13 11:41:22,395 INFO desktopenv.setup: SETUP: _create_folder_setup({'path': 'C:\\Users\\Docker\\Downloads\\Arena Code'})
+2026-12-13 11:41:22,896 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 11:41:22,923 INFO desktopenv.setup: Command executed successfully: {
+  "message": "C:\\Users\\Docker\\Downloads\\Arena Data created.",
+  "status": "success"
+}
+
+2026-12-13 11:41:22,923 INFO desktopenv.setup: SETUP: _create_folder_setup({'path': 'C:\\Users\\Docker\\Downloads\\Arena Data'})
+2026-12-13 11:41:23,424 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 11:41:23,479 INFO desktopenv.setup: Command executed successfully: {
+  "message": "C:\\Users\\Docker\\Downloads\\Arena Docs created.",
+  "status": "success"
+}
+
+2026-12-13 11:41:23,479 INFO desktopenv.setup: SETUP: _create_folder_setup({'path': 'C:\\Users\\Docker\\Downloads\\Arena Docs'})
+2026-12-13 11:41:23,980 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 11:41:24,004 INFO desktopenv.setup: Command executed successfully: {
+  "message": "C:\\Users\\Docker\\Downloads\\Fun created.",
+  "status": "success"
+}
+
+2026-12-13 11:41:24,004 INFO desktopenv.setup: SETUP: _create_folder_setup({'path': 'C:\\Users\\Docker\\Downloads\\Fun'})
+2026-12-13 11:41:24,505 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 11:41:24,800 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 11:41:24,826 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 11:41:24,892 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 11:41:24,925 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 11:41:24,984 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 11:41:25,015 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 11:41:25,080 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 11:41:25,110 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 11:41:25,110 INFO desktopenv.setup: SETUP: _download_setup({'files': [{'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/file_explorer/3bad5766-5186-42be-abe1-12eacc798d3a-WOS/config/SampleText.txt', 'path': 'C:\\Users\\Docker\\Downloads\\Arena Code\\SampleText.txt'}, {'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/file_explorer/3bad5766-5186-42be-abe1-12eacc798d3a-WOS/config/SampleText.txt', 'path': 'C:\\Users\\Docker\\Downloads\\Arena Data\\SampleText.txt'}, {'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/file_explorer/3bad5766-5186-42be-abe1-12eacc798d3a-WOS/config/SampleText.txt', 'path': 'C:\\Users\\Docker\\Downloads\\Arena Docs\\SampleText.txt'}, {'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/file_explorer/3bad5766-5186-42be-abe1-12eacc798d3a-WOS/config/SampleText.txt', 'path': 'C:\\Users\\Docker\\Downloads\\Fun\\SampleText.txt'}]})
+2026-12-13 11:41:25,205 INFO desktopenv.setup: launch_setup(), response: {"command": ["explorer", "C:\\Users\\Docker\\Downloads"], "shell": false}
+2026-12-13 11:41:25,205 INFO desktopenv.setup: launch_setup(), response: <Response [200]>
+2026-12-13 11:41:25,205 INFO desktopenv.setup: Command executed successfully: ['explorer', 'C:\\Users\\Docker\\Downloads'] launched successfully
+2026-12-13 11:41:25,205 INFO desktopenv.setup: SETUP: _launch_setup({'command': ['explorer', 'C:\\Users\\Docker\\Downloads']})
+2026-12-13 11:41:26,206 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 1})
+2026-12-13 11:41:31,207 INFO desktopenv.env: Environment setup complete.
+2026-12-13 11:42:11,152 INFO desktopenv.agent.trice: Trice installed in the VM: usage: trice [command]
+
+  (none)       set Trice up the first time, start it afterwards
+  do [--verbose] [--background|-
+2026-12-13 11:43:26,664 INFO desktopenv.agent.trice: Trice finished: DONE (Trice finished the task)
+2026-12-13 11:43:27,842 INFO desktopenv.metric.fileexplorer: Library name: Arena
+2026-12-13 11:43:28,351 INFO desktopenv.pycontroller: Library folders ['C:\\Users\\Docker\\Downloads\\Arena Code', 'C:\\Users\\Docker\\Downloads\\Arena Data', 'C:\\Users\\Docker\\Downloads\\Arena Docs'] downloaded successfully
+2026-12-13 11:43:28,352 INFO desktopenv.trice-run: === file_explorer / 3bad5766-5186-42be-abe1-12eacc798d3a-WOS: score 1.0, 131.0 s
+2026-12-13 11:43:28,352 INFO desktopenv.trice-run: ran 1 tasks
+['C:\\Users\\Docker\\Downloads\\Arena Code', 'C:\\Users\\Docker\\Downloads\\Arena Data', 'C:\\Users\\Docker\\Downloads\\Arena Docs'] ['C:\\Users\\Docker\\Downloads\\Arena Code', 'C:\\Users\\Docker\\Downloads\\Arena Data', 'C:\\Users\\Docker\\Downloads\\Arena Docs']

@@ -1,0 +1,51 @@
+I'll add Sheet2 in FutureValue.xlsx in LibreOffice Calc, then merge the cells and type the headers.
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “FutureValue.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “FutureValue.xlsx — LibreOffice Calc”
+Only Sheet1 exists. I'll insert a sheet at the end via the Sheet menu.
+  ✓ Clicked menu item “Sheet” in Soffice.
+  ✓ Clicked menu item “Insert Sheet at End...” in Soffice.
+  ✓ Did 2 steps in Soffice:
+Now I'll type the texts in A1, A2 and C2, then merge the ranges.
+  ✗ Expected {"steps": [{"do": ...}]}: unknown variant `write_placeholder`, expected one of `click`, `type-into`, `press-key…
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “FutureValue.xlsx — LibreOffice Calc”
+  ✗ Step 1 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet2”, which takes no typed text; click…
+  ✗ Asked on the command line, Trice does not know where the user was working; look at the app the text is for and type into…
+I'll type the text key by key into the selected cell A1.
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 7 steps in Soffice:
+Now "High Interest Rate" in A2.
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 7 steps in Soffice:
+Press enter on field “A3” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 12 steps in Soffice:
+The jump to C2 may not have worked, and the typing may have gone into A3. I'll cancel that edit and check.
+  ✓ Pressed escape in Soffice.
+  ✓ Soffice, window “FutureValue.xlsx — LibreOffice Calc”
+I'll move to C2 with the arrow keys instead.
+  ✓ Did 3 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Did 9 steps in Soffice:
+Click button “Merge Cells” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Click Merge Cells? Type yes to go ahead:   ✓ Clicked button “Merge Cells” in Soffice.
+  ✓ Soffice, window “FutureValue.xlsx — LibreOffice Calc”
+  ✓ Pressed escape in Soffice.
+  ✓ Did 3 steps in Soffice:
+Click button “Merge Cells” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Click Merge Cells? Type yes to go ahead:   ✓ Did 6 steps in Soffice:
+Click button “Merge Cells” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Click Merge Cells? Type yes to go ahead:   ✓ Clicked button “Merge Cells” in Soffice.
+  ✓ Did 3 steps in Soffice:
+The merges are in place. Now I'll save the file in its xlsx format.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ FutureValue.xlsx is a workbook with 2 sheets: "Sheet1" (A1:E5, 5 rows), "Sheet2" (A1:C2, 2 rows). Its content follows, a…
+FutureValue.xlsx now has a new sheet called Sheet2. Cells A1:C1 are merged and say "Investment Summary". Below that, A2:B2 are merged with "High Interest Rate" and C2:D2 with "Low Interest Rate." I saved the file in its Excel format. Reading the saved file back shows all three texts in the right cells.
+  ✓ Checked: The saved FutureValue.xlsx now has a sheet named "Sheet2" with "Investment Summary" in A1, "High Interest Rate"…
+Tokens: 646412 read (93% from the cache), 6061 written.

@@ -1,0 +1,4 @@
+I'll open your Documents folder in File Explorer.
+  ✓ Opened the Documents folder.
+I've opened your Documents folder in File Explorer.
+Tokens: 23259 read (49% from the cache), 87 written.

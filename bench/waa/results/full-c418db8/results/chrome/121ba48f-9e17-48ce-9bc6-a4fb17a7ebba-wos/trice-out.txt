@@ -1,0 +1,17 @@
+I'll look for the Dota 2 soundtrack on Steam in Chrome and add it to your cart.
+  ✓ Chrome, window “Welcome to Steam - Google Chrome for Testing”
+  ✓ Typed into dropdown “Search the store” in Chrome.
+  ✓ Pressed enter in Chrome.
+  ✓ Clicked link “The Dota 2 Official Soundtrack 10 Feb, 2020 9,69€” in Chrome.
+  ✓ Chrome, window “The Dota 2 Official Soundtrack on Steam - Google Chrome for Testing”
+  ✓ Pressed pagedown in Chrome.
+  ✓ Pressed pagedown in Chrome.
+There was a "Buy" group; let me find it.
+  ✓ Chrome, window “The Dota 2 Official Soundtrack on Steam - Google Chrome for Testing”
+  ✓ Pressed pageup in Chrome.
+  ✓ Chrome, window “The Dota 2 Official Soundtrack on Steam - Google Chrome for Testing”
+  ✓ Chrome, window “The Dota 2 Official Soundtrack on Steam - Google Chrome for Testing”
+  ✓ Clicked button “Add to Cart” in Chrome.
+I added The Dota 2 Official Soundtrack (9,69€) to your Steam cart in Chrome, and Steam confirmed "Added to your cart!". Your cart now has 1 item.
+  ✓ Checked: The Dota 2 Official Soundtrack is in your Steam cart. The Steam page in Chrome shows "Added to your cart!" and…
+Tokens: 230934 read (85% from the cache), 1059 written.

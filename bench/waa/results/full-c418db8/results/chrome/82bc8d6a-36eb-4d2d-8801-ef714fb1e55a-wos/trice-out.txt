@@ -1,0 +1,27 @@
+I'll search the Qatar Airways site open in Chrome for a one-way flight from Mumbai to Stockholm on Monday, 14 December 2026.
+  ✓ Chrome, window “Book Flights - Book & Fly from Hong Kong | Qatar Airways - Google Chrome for Testing”
+  ✓ Did 3 steps in Chrome:
+  ✓ Chrome, window “Book Flights - Book & Fly from Hong Kong | Qatar Airways - Google Chrome for Testing”
+  ✓ Clicked dropdown “From” in Chrome.
+  ✓ Chrome, window “Book Flights - Book & Fly from Hong Kong | Qatar Airways - Google Chrome for Testing”
+The dropdown is open; I'll type the airport code.
+  ✓ Typed into dropdown “From” in Chrome.
+  ✓ Did 6 steps in Chrome:
+  ✓ Clicked item “꤀ Mumbai, India Chhatrapati Shivaji International Airport BOM” in Chrome.
+  ✓ Did 5 steps in Chrome:
+  ✓ Clicked item “ꤊ Stockholm, Sweden Stockholm STO” in Chrome.
+  ✓ Chrome, window “Book Flights - Book & Fly from Hong Kong | Qatar Airways - Google Chrome for Testing”
+  ✓ Clicked item “14 December 2026” in Chrome.
+  ✓ Chrome, window “Book Flights - Book & Fly from Hong Kong | Qatar Airways - Google Chrome for Testing”
+  ✓ Chrome, window “Book Flights - Book & Fly from Hong Kong | Qatar Airways - Google Chrome for Testing”
+  ✓ Clicked button “Search flights” in Chrome.
+  ✓ Waited 4.1 s until a control named “Economy” appeared in Chrome.
+Let me read the results to summarize them.
+  ✓ Chrome, window “Qatar Airways - Google Chrome for Testing”
+I searched Qatar Airways for a one-way flight from Mumbai (BOM) to Stockholm on Monday, 14 December 2026, and it found 11 options. I took "next Monday" to mean tomorrow. If you meant 21 December, I can search that date instead.
+
+The cheapest flight leaves Mumbai at 22:20 and reaches Stockholm Arlanda (ARN) at 13:25 the next day. It makes one stop at Hamad International Airport in Doha and takes 19h 35m in total. The first leg is on IndiGo (6E) and the second on Qatar Airways. Economy costs INR 41,255 and Business INR 232,474. The other options make two stops: Doha plus Helsinki, Copenhagen or Oslo.
+
+The results are open in Chrome, and I haven't booked anything.
+  ✓ Checked: Chrome shows a one-way search on Qatar Airways from Mumbai (BOM) to Stockholm (STO) for Monday 14 Dec 2026, wit…
+Tokens: 360973 read (88% from the cache), 2386 written.

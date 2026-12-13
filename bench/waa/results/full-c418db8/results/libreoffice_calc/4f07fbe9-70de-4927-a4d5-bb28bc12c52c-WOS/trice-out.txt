@@ -1,0 +1,52 @@
+I'll look at the spreadsheet open in LibreOffice Calc.
+  ✓ Padding_Decimals_In_Formular.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D1, 1 rows). Its content follows, as the file…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “Padding_Decimals_In_Formular.xlsx — LibreOffice Calc”
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✓ Soffice, window “Padding_Decimals_In_Formular.xlsx — LibreOffice Calc”
+  ✗ Step 1 is wrong, so Trice did nothing: In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click…
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Click “cell D1” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click cell D1? Type yes to go ahead:   ✓ Clicked cell D1 at (376, 197) in Soffice.
+Click “formula input line” in Soffice? Trice clicks a point in a picture of Soffice and cannot tell what that does: it may send, share, buy or delete something.
+Click formula input line? Type yes to go ahead:   ✓ Clicked formula input line at (590, 147) in Soffice.
+  ✓ Soffice, window “Padding_Decimals_In_Formular.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “Padding_Decimals_In_Formular.xlsx — LibreOffice Calc”
+  ✓ Soffice, window “Padding_Decimals_In_Formular.xlsx — LibreOffice Calc”
+  ✗ In Soffice, control 20 is control “Cell D1”, which takes no typed text; click it, or type into a field.
+  ✓ Did 12 steps in Soffice:
+Let me check what those keys actually put in the input line.
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead: Press backspace in Soffice? This may delete or change something in Soffice for good.
+Press backspace? Type yes to go ahead:   ✓ Did 10 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 12 steps in Soffice:
+  ✓ Did 4 steps in Soffice:
+  ✓ A picture of Soffice's window, 946×536 pixels.
+Formula looks right; I'll confirm it and save in xlsx format.
+Press enter in Soffice? Soffice does not say what it does, so Trice cannot tell what will happen.
+Press enter? Type yes to go ahead:   ✓ Pressed enter in Soffice.
+  ✓ Pressed ctrl+s in Soffice.
+Click button “Use Excel 2007–365 Format” in Soffice? This may delete or change something in Soffice for good.
+Click Use Excel 2007–365 Forma…? Type yes to go ahead:   ✓ Clicked button “Use Excel 2007–365 Format” in Soffice.
+  ✓ Padding_Decimals_In_Formular.xlsx is a workbook with 1 sheet: "Sheet1" (B1:D1, 1 rows). Its content follows, as the file…
+I fixed it: cell D1 now reads "The price is 19.50 euros." I saved the file, kept it as .xlsx, and checked the saved file to make sure.
+
+The problem was that joining a number to text with & drops the cell's number format, so Calc used the raw value 19.5. The fix is to wrap the cell reference in the TEXT function, which formats the number before it's added to the sentence. D1's formula is now:
+
+="The price is "&TEXT(C1;"0.00")&" euros."
+
+The "0.00" part always shows two decimals, so 19.5 becomes 19.50 and 7 becomes 7.00. The text keeps following C1 when you change its value. You can use the same TEXT(cell;"0.00") pattern anywhere else you put a number into text.
+  ✓ Checked: The saved file now has the formula ="The price is "&TEXT(C1,"0.00")&" euros." in D1, so the text reads "The pri…
+Tokens: 342836 read (90% from the cache), 4480 written.

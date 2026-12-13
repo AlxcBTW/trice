@@ -1,0 +1,57 @@
+/usr/local/lib/python3.9/site-packages/google/api_core/_python_version_support.py:242: FutureWarning: You are using a non-supported Python version (3.9.25). Google will not post any further updates to google.api_core supporting this Python version. Please upgrade to the latest Python version, or at least Python 3.11, and then update google.api_core.
+  warnings.warn(message, FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/auth/__init__.py:54: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+/usr/local/lib/python3.9/site-packages/google/oauth2/__init__.py:40: FutureWarning: You are using a Python version 3.9 past its end of life. Google will update google-auth with critical bug fixes on a best-effort basis, but not with any other fixes or features. Please upgrade your Python version, and then update google-auth.
+  warnings.warn(eol_message.format("3.9"), FutureWarning)
+2026-12-13 11:12:52,221 INFO desktopenv.env: Initializing...
+2026-12-13 11:12:52,221 INFO desktopenv.env: Using external emulator...
+2026-12-13 11:12:52,223 INFO desktopenv.env: (QEMU) get_status: {
+  "status": "running",
+  "running": true
+}
+2026-12-13 11:12:52,223 INFO desktopenv.trice-run: === file_explorer / 22e529ff-4199-4ffb-95b7-8e5be9b7a860-WOS
+2026-12-13 11:12:52,225 INFO desktopenv.env: Resetting environment...
+2026-12-13 11:12:52,225 INFO desktopenv.env: Switching task...
+2026-12-13 11:12:52,225 INFO desktopenv.env: Setting counters...
+2026-12-13 11:12:52,225 INFO desktopenv.env: Reverting to snapshot to init_state...
+2026-12-13 11:12:52,225 ERROR desktopenv.env: Not implemented! Reverting to snapshot is not supported for remote VMs! Closing all applications instead
+2026-12-13 11:12:52,233 INFO desktopenv.setup: Command executed successfully: All windows closed successfully.
+2026-12-13 11:12:57,236 INFO desktopenv.env: Starting emulator...
+2026-12-13 11:12:57,244 INFO desktopenv.env: VM is up and ready.
+2026-12-13 11:12:57,244 INFO desktopenv.env: Emulator started.
+2026-12-13 11:12:57,244 INFO desktopenv.env: Cleaning up existing task files...
+2026-12-13 11:12:57,251 INFO desktopenv.setup: Command executed successfully: No task files to clear from 'C:\\Users\\Docker\\Downloads'.
+2026-12-13 11:12:57,251 INFO desktopenv.env: Setting task info...
+2026-12-13 11:12:57,252 INFO desktopenv.env: Setting up environment...
+2026-12-13 11:12:57,260 INFO desktopenv.setup: Command executed successfully: {
+  "message": "C:\\Users\\Docker\\Pictures\\Summer Trip created.",
+  "status": "success"
+}
+
+2026-12-13 11:12:57,261 INFO desktopenv.setup: SETUP: _create_folder_setup({'path': 'C:\\Users\\Docker\\Pictures\\Summer Trip'})
+2026-12-13 11:12:57,761 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 0.5})
+2026-12-13 11:12:57,790 INFO desktopenv.setup: launch_setup(), response: {"command": ["explorer", "C:\\Users\\Docker\\Pictures\\Summer Trip"], "shell": false}
+2026-12-13 11:12:57,790 INFO desktopenv.setup: launch_setup(), response: <Response [200]>
+2026-12-13 11:12:57,790 INFO desktopenv.setup: Command executed successfully: ['explorer', 'C:\\Users\\Docker\\Pictures\\Summer Trip'] launched successfully
+2026-12-13 11:12:57,791 INFO desktopenv.setup: SETUP: _launch_setup({'command': ['explorer', 'C:\\Users\\Docker\\Pictures\\Summer Trip']})
+2026-12-13 11:12:58,127 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 11:12:58,545 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 11:12:58,722 INFO desktopenv.setup: File downloaded successfully
+2026-12-13 11:12:59,085 INFO desktopenv.setup: Command executed successfully: File Uploaded
+2026-12-13 11:12:59,086 INFO desktopenv.setup: SETUP: _download_setup({'files': [{'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/file_explorer/22e529ff-4199-4ffb-95b7-8e5be9b7a860-WOS/config/TestImage.jpg', 'path': 'C:\\Users\\Docker\\Pictures\\Summer Trip\\TestImage1.jpg'}, {'url': 'https://raw.githubusercontent.com/rogeriobonatti/winarenafiles/main/task_files/file_explorer/22e529ff-4199-4ffb-95b7-8e5be9b7a860-WOS/config/TestImage.jpg', 'path': 'C:\\Users\\Docker\\Pictures\\Summer Trip\\TestImage2.jpg'}]})
+2026-12-13 11:13:00,086 INFO desktopenv.setup: SETUP: _sleep_setup({'seconds': 1})
+2026-12-13 11:13:05,091 INFO desktopenv.env: Environment setup complete.
+2026-12-13 11:13:18,144 INFO desktopenv.agent.trice: Trice installed in the VM: usage: trice [command]
+
+  (none)       set Trice up the first time, start it afterwards
+  do [--verbose] [--background|-
+2026-12-13 11:14:33,641 INFO desktopenv.agent.trice: Trice finished: FAIL (Trice did not finish the task: trice: not done: Neither photo got the "2023Vacation" tag. For each photo, the script failed to set the tag ("Keywords cannot be found") and then failed to save ("Cannot save an image with no frames"). It may also have replaced TestImage1.jpg and TestImage2.jpg with the empty temporary files, so the)
+2026-12-13 11:14:35,467 ERROR desktopenv.pycontroller: Not all images in C:\Users\Docker\Pictures\Summer Trip are tagged with 2023Vacation. Status text: {
+  "message": "TestImage1.jpg in C:\\Users\\Docker\\Pictures\\Summer Trip is not tagged with 2023Vacation",
+  "status": "error"
+}
+
+2026-12-13 11:14:35,467 INFO desktopenv.trice-run: === file_explorer / 22e529ff-4199-4ffb-95b7-8e5be9b7a860-WOS: score 0.0, 103.2 s
+2026-12-13 11:14:35,467 INFO desktopenv.trice-run: ran 1 tasks
+False True

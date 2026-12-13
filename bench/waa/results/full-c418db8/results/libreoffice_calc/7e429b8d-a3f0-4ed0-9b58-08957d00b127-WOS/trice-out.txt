@@ -1,0 +1,29 @@
+I'll read the spreadsheet to see both tables first.
+  ✓ VLOOKUP_Fill_the_form.xlsx is a workbook with 1 sheet: "Sheet1" (A1:F12, 12 rows). Its content follows, as the file's ow…
+  ✗ LibreOffice Calc has no window open. Open it first, then look again.
+  ✓ Soffice, window “VLOOKUP_Fill_the_form.xlsx — LibreOffice Calc”
+Press enter on field “A1” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 3 steps in Soffice:
+Press enter on field “A1:B7” in Soffice? This may send, share, post or buy something in Soffice in your name.
+Press enter? Type yes to go ahead:   ✓ Did 2 steps in Soffice:
+  ✗ In Soffice, control 19 is table “Sheet Sheet1”, which takes no typed text; click it, or type into a field.
+  ✓ Clicked button “Close” in Soffice.
+  ✓ Changed VLOOKUP_Fill_the_form.xlsx, sheet "Sheet1": set 11 cells.
+  ✓ VLOOKUP_Fill_the_form.xlsx is a workbook with 1 sheet: "Sheet1" (A1:F12, 12 rows). Its content follows, as the file's ow…
+I filled in all 11 officer names in column F of VLOOKUP_Fill_the_form.xlsx, and I read the file back to make sure they're right. Each one is matched from the branch table by its HeadOffice:
+
+Adajan (Surat): A. B. Bose
+Bedi Port (Jamnagar): G. H. Harris
+Katargam (Surat): A. B. Bose
+Vastral (Ahmedabad): C. D. Dey
+Ghogha Circle (Bhavnagar): K. L. Lathiya
+Shashti Nagar (Jamnagar): G. H. Harris
+AlkaPuri (Vadodara): E. F. Frank
+Akota (Vadodara): E. F. Frank
+Ghumli (Porbandar): I. J. Jain
+Kirti Mandir (Porbandar): I. J. Jain
+Sarai Khwaja (Jamnagar): G. H. Harris
+
+The cells hold the names as plain text, not VLOOKUP formulas. That means they won't update if you change the branch table later. I couldn't type a formula into the sheet, so I closed the file in LibreOffice Calc without changing anything, wrote the names straight into the file, and left it closed. Open it from Downloads to see the filled table.
+  ✓ Checked: The saved file now has all 11 officer names filled in F2:F12, and each one matches its head office in the looku…
+Tokens: 140637 read (83% from the cache), 2567 written.

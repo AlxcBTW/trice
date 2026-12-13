@@ -1,0 +1,14 @@
+I'll check that the Projects folder is in Documents, then make the shortcut on your Desktop.
+  ✓ Opened the Documents folder.
+  ✓ Explorer, window “File Explorer”
+  ✓ Explorer, window “Documents - File Explorer”
+The folder exists. Next I'll create the shortcut with a command.
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+I found the Projects folder in Documents and set up a command that makes a shortcut named "Projects - Shortcut" on your Desktop. It hasn't run yet: it's waiting for your yes.
+Trice will do this:
+  Run this in PowerShell?
+    $docs=[Environment]::GetFolderPath('MyDocuments'); $desk=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut("$desk\Projects - Shortcut.lnk"); $s.TargetPath="$docs\Projects"; $s.Save(); Get-Item "$desk\Projects - Shortcut.lnk" | Select-Object FullName
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+I created the "Projects - Shortcut" shortcut on your Desktop (C:\Users\Docker\Desktop), pointing to the Projects folder in Documents.
+Tokens: 63614 read (76% from the cache), 758 written.

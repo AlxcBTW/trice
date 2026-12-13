@@ -1,0 +1,7 @@
+I'll open Chrome's profile settings and rename your profile to Thomas.
+  ✓ Chrome, window “New Tab - Google Chrome for Testing”
+  ✓ Did 2 steps in Chrome:
+  ✓ Did 2 steps in Chrome:
+I renamed your Chrome profile to Thomas. The profile button in the toolbar now shows "Thomas", so the change has been saved.
+  ✓ Checked: Your Chrome profile is now named "Thomas". The Name field on Chrome's "Customize profile" settings page shows "…
+Tokens: 60822 read (69% from the cache), 568 written.

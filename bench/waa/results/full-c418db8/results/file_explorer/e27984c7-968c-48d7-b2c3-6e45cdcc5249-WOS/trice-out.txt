@@ -1,0 +1,11 @@
+I'll check that secret.txt is in Documents, then mark it hidden.
+  ✓ Explorer, window “Documents - File Explorer”
+  ✗ Waiting for the user's approval of the plan; nothing has happened yet. If the user approves, this will happen: Run this…
+secret.txt is in your Documents folder, but it isn't hidden yet. The command that marks it hidden is waiting for your yes. Once you approve it, the file will disappear from view in Explorer unless hidden items are turned on.
+Trice will do this:
+  Run this in PowerShell?
+    $f = Get-Item "$env:USERPROFILE\Documents\secret.txt"; $f.Attributes = $f.Attributes -bor [IO.FileAttributes]::Hidden; Write-Output "Attributes now: $($f.Attributes)"
+It runs with your rights, so it may change or delete files, or reach other people.
+Run command? Type yes to go ahead:   ✓ Ran it in PowerShell.
+secret.txt in your Documents folder is now hidden; its attributes read Hidden, Archive.
+Tokens: 36040 read (65% from the cache), 452 written.
