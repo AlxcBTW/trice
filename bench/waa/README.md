@@ -22,11 +22,20 @@ Trice is built from the commit under test by the `build` job (`trice.zip`: `tric
 ## The protocol every result follows
 
 1. The original WAA, all 154 tasks of `test_all.json` for a headline number, scored by WAA's own evaluators. WAA-V2 is a separate board and is not used.
-2. Every task runs once. There are no retries, no best-of-N and no selection of tasks. WAA resets the desktop for each task (`env.reset`: it closes apps, cleans task files and sets the task up again) in the VM started from the golden image of this run.
-3. At most 50 steps per task. A step is a model turn of Trice's agent loop, including the turns of its own check. Trice caps those at 40 plus 8 (`TURNS` and `CHECK_TURNS` in `crates/app/src/answer.rs`); the `build` job fails if the two sum to more than 50. The harness also counts every action Trice logged for the task and scores the task 0 if there are more than 50 (`step_limit_exceeded`). A batch of UI steps run from one model turn counts as the actions it holds, so the count is the stricter of the two.
+2. Every task runs once. There are no retries, no best-of-N and no selection of tasks. On this PC every task gets a freshly booted VM on a new copy-on-write overlay of the golden image, deleted afterwards (`local/run-local.sh`); the stock harness does not reset the VM between tasks and an earlier task's leftovers (open apps, LibreOffice's Document Recovery, files) would otherwise reach the next. On the GitHub runners the VM is shared by a shard's tasks and only WAA's own `env.reset` (it closes apps, cleans task files and sets the task up again) runs between them.
+3. At most 50 steps per task. A step is a model turn of Trice's agent loop, including the turns of its own check. Trice caps those at 40 plus 8 (`TURNS` and `CHECK_TURNS` in `crates/app/src/answer.rs`); the `build` job fails if the two sum to more than 50. The harness also counts every action Trice logged for the task and scores the task 0 if there are more than 50 (`step_limit_exceeded`). Each verb call is one step and each step inside a do-steps batch counts on its own (the atomic count, the stricter one, is what the limit is enforced on; `verb_calls` and `steps` are both in `summary.json`).
 4. Nothing is tuned on the test tasks: no task-specific prompt or hint, no task text in Trice. Before every task `run-trice.ps1` empties Trice's data folder (log, learned conventions, grown verbs, settings, servers); only `compiled`, the compile cache of the built-in verbs, stays. General fixes to Trice from failure analysis are fine.
 5. Evidence per task, uploaded as an artifact after a secret scan: `trice-log.jsonl` (the episode log, including its actions), `trice-out.txt`, `trice-err.txt`, WAA's `result.txt` and `summary.json` (evaluator score and cause), and `before.png` / `after.png` (screens from before Trice started and after it ended).
 6. `results.json` and `results.md` hold the commit, model, date, step limit, number of tasks, and the success rate per domain and overall. A task that crashed or never started counts as a failure with its reason; the denominator is the selected list, not the tasks that reported.
+
+## Harness choices that are not Trice, and are disclosed
+
+- **The VM setup is patched where its downloads no longer work** (`patches/patch_setup.py`, the same for any agent): LibreOffice's pinned mirrors answer 404 (the Document Foundation's archive is used), Caddy's build API hangs (the official GitHub release, checksum checked), pywin32's `win32ui` needs the Visual C++ runtime (installed), and WAA's server and proxy windows run hidden so nothing can type into them. Found by others running WAA in 2026 and confirmed in this VM's own logs.
+- **Windows runs without Hyper-V enlightenments** (`HV=N`) under Docker Desktop on this AMD PC: with them the guest froze in OOBE.
+- **LibreOffice's first-run work is done once, in the golden image**: the first start's updater check (about 9 minutes, and it can close LibreOffice without opening the app) and the first-run wizard are finished and the updater check is switched off in its settings before the image is saved. It is the same image for every task. Dialogs Trice meets during a task (Document Recovery after a kill, save-format prompts, "Pick an app", firewall prompts) are not closed by the harness; they are Trice's to handle.
+- **Infeasible tasks** (13 of 154) pass only when the agent answers `FAIL`. Trice returns `FAIL` only when its final words say the task cannot be done (see above); it is never the default. `summary.json` records `fail_returned` per task.
+- **Scoring** is this folder's `summarize.py` over each task's `result.txt` from WAA's evaluators, which fails closed: a missing or unparseable result is 0. WAA's `show_result.py` is not used (it scores an unparseable `result.txt` as 1.0). A row whose model call failed (`api_error` in `summary.json`: an API error, rate limit or authentication failure) counts as a failure and is reported in its own line, so it is not read as the agent's mistake.
+- **The step cap** is 50: each verb call is a step and each step inside a batch of UI steps counts on its own; `steps` per task is in `summary.json`.
 
 ## Secret hygiene
 
@@ -42,11 +51,16 @@ Under Actions run **waa** with:
 
 A push to the branch `waa` runs `smoke`; `[dry]` in the commit message makes it a dry run. The `summary` job writes the tables to the job summary and uploads `results.json` and `results.md` in the `waa-results` artifact.
 
+### Running it on one PC
+
+Docker Desktop (WSL2 backend) has no `/dev/kvm` by itself: `local/kvm.sh` loads the kernel's KVM modules into its VM (from WSL's `modules.vhd`; redo after each Docker Desktop restart). `local/Dockerfile` builds the slim client image `winarena-slim` (WAA's container with a CPU-only torch and the setup patch). The golden image is prepared once in the Docker volume `waa-storage` (`entry.sh --prepare-image true`, about 3 hours here) and never written again. `local/run-local.sh <selection> <name> [model] [max_minutes]` then runs the tasks as described in protocol point 2 and reads the key from the Windows user environment by name. It refuses to start a task with less than 22 GB free on C:.
+
 ## Layout
 
 - `agent/agent.py`, `agent/run_trice.py`: the WAA agent and the runner (copied into WAA's `client/` folder)
 - `vm/run-trice.ps1`: what runs in the VM
 - `scripts/shard.sh`: builds the container image from WAA, prepares the golden image, boots the VM, runs the client
+- `local/`: the local run (image, KVM loader, per-task driver); `patches/patch_setup.py`: the VM setup repairs
 - `scripts/select_tasks.py`: task selection and sharding
 - `scripts/summarize.py`: merges shards into `results.json` and `results.md`
 - `scripts/check-secrets.sh`: the secret scan

@@ -24,6 +24,8 @@ def category(s):
         return "over step limit", f"{s.get('steps')} steps"
     if s.get("score", 0) >= 1.0 - 1e-9:
         return "passed", s.get("reason") or ""
+    if s.get("api_error"):
+        return "api error", (s.get("reason") or "") + " (the model service answered with an error; counted as a failure)"
     if s.get("activation_failure"):
         return "failed: window activation refused", (s.get("reason") or "") + " (Windows refused to bring a window to the front)"
     r = (s.get("trice_result") or {})

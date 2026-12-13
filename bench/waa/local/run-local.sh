@@ -1,60 +1,72 @@
 #!/usr/bin/env bash
 # Runs WAA tasks with Trice on this PC (Docker Desktop, WSL2 backend, KVM loaded by kvm.sh).
-# usage: run-local.sh <selection> <vm-name> [model] [max_minutes]
+# usage: run-local.sh <selection> <name> [model] [max_minutes]
 #   selection: as bench/waa/scripts/select_tasks.py (smoke, spread:N, small, a domain, ids)
-# The golden image is the Docker volume waa-storage; each VM gets its own copy, volume waa-vm-<name>.
+#
+# Every task starts from the golden image: a fresh copy-on-write overlay (qcow2, backing file =
+# the golden raw disk, mounted read-only), a freshly booted VM, deleted after the task. The golden
+# disk is never written. Only small files beside data.img are copied, so the disk cost per task is
+# the overlay's writes (a few GB at most) and it is freed right after.
 # Needs: image winarena-slim, trice.zip at $TRICE_ZIP, results go to $OUT/<name>.
 # The API key is read from the user's Windows environment into a variable and handed to
 # `docker exec` by name; it is never printed, written or put on a command line.
-set -euo pipefail
+set -uo pipefail
 export MSYS_NO_PATHCONV=1
 SEL="$1"; NAME="$2"; MODEL="${3:-claude-opus-5-5}"; MAXMIN="${4:-10}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 TRICE_ZIP="${TRICE_ZIP:?path to trice.zip}"
-OUT="${OUT:?results folder}/$NAME"; mkdir -p "$OUT"
-RAM="${RAM:-8G}"; CORES="${CORES:-8}"
-VOL="waa-vm-$NAME"; CT="waa-$NAME"
+OUT="${OUT:?results folder}/$NAME"; mkdir -p "$OUT/results"
+RAM="${RAM:-8G}"; CORES="${CORES:-8}"; MIN_FREE_GB="${MIN_FREE_GB:-22}"
 
 ANTHROPIC_API_KEY="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY','User')" | tr -d '\r\n')"
 [ -n "$ANTHROPIC_API_KEY" ] || { echo "ANTHROPIC_API_KEY is not set for the user"; exit 2; }
 export ANTHROPIC_API_KEY
 
-# Each VM is a copy-on-write overlay (qcow2) over the golden raw disk, mounted read-only at
-# /gold. Only the small files beside data.img are copied. Never copy the whole image: the disk
-# has to stay above 20 GB free.
-FREE_GB=$(df -Pk /c | awk 'NR==2{print int($4/1048576)}')
-echo "free on C: ${FREE_GB:-?} GB"
-[ "${FREE_GB:-99}" -ge 22 ] || { echo "less than 22 GB free, not starting"; exit 3; }
-if ! docker volume inspect "$VOL" >/dev/null 2>&1; then
-  docker volume create "$VOL" >/dev/null
-  docker run --rm -v waa-storage:/gold:ro -v "$VOL":/to --entrypoint /bin/bash winarena-slim -c '
+# the task list: "domain id" per line, from the same selector the CI uses
+docker run --rm --entrypoint /bin/bash -v "$HERE/scripts/select_tasks.py":/tmp/select_tasks.py:ro winarena-slim -c \
+  "python /tmp/select_tasks.py /client '$SEL' 1" > "$OUT/selection.json"
+node -e '
+const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+const t=JSON.parse(m.include[0].tasks);
+for(const [d,ids] of Object.entries(t)) for(const i of ids) console.log(d+" "+i);' "$OUT/selection.json" > "$OUT/tasks.txt"
+echo "$(wc -l < "$OUT/tasks.txt") tasks"
+
+run_one() {  # domain id index
+  local dom="$1" id="$2" n="$3" vol="waa-vm-$NAME" ct="waa-$NAME"
+  local free; free=$(df -Pk /c | awk 'NR==2{print int($4/1048576)}')
+  if [ "$free" -lt "$MIN_FREE_GB" ]; then echo "only $free GB free on C:, stopping"; return 3; fi
+  docker rm -f "$ct" >/dev/null 2>&1; docker volume rm -f "$vol" >/dev/null 2>&1
+  docker volume create "$vol" >/dev/null
+  docker run --rm -v waa-storage:/gold:ro -v "$vol":/to --entrypoint /bin/bash winarena-slim -c '
     set -e
     for f in /gold/*; do case "$f" in */data.img) ;; *) cp -a "$f" /to/ ;; esac; done
-    qemu-img create -f qcow2 -F raw -b /gold/data.img /to/data.qcow2 >/dev/null'
-fi
-docker rm -f "$CT" >/dev/null 2>&1 || true
-docker run -d --name "$CT" --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN --stop-timeout 120 \
-  -e RAM_SIZE="$RAM" -e CPU_CORES="$CORES" -e HV=N -e DISK_FMT=qcow2 -v waa-storage:/gold:ro -v "$VOL":/storage \
-  --entrypoint /bin/bash winarena-slim -c './entry.sh --prepare-image false --start-client false' >/dev/null
-for i in $(seq 1 120); do
-  docker logs "$CT" 2>&1 | grep -q 'VM started, server ready' && break
-  sleep 10
-done
-docker logs "$CT" 2>&1 | grep -q 'VM started, server ready' || { docker logs --tail 40 "$CT"; echo "VM did not come up"; exit 1; }
+    qemu-img create -f qcow2 -F raw -b /gold/data.img /to/data.qcow2 >/dev/null' || return 4
+  docker run -d --name "$ct" --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN --stop-timeout 120 \
+    -e RAM_SIZE="$RAM" -e CPU_CORES="$CORES" -e HV=N -e DISK_FMT=qcow2 -v waa-storage:/gold:ro -v "$vol":/storage \
+    --entrypoint /bin/bash winarena-slim -c './entry.sh --prepare-image false --start-client false' >/dev/null || return 4
+  local up=0
+  for i in $(seq 1 90); do
+    docker logs "$ct" 2>&1 | grep -q 'server ready' && { up=1; break; }
+    sleep 10
+  done
+  if [ "$up" != 1 ]; then docker logs --tail 30 "$ct" > "$OUT/results/boot-failed-$n.log" 2>&1; return 5; fi
+  docker cp "$HERE/agent/agent.py" "$ct":/client/mm_agents/trice/agent.py
+  docker cp "$HERE/vm/run-trice.ps1" "$ct":/client/mm_agents/trice/run-trice.ps1
+  docker cp "$HERE/agent/run_trice.py" "$ct":/client/run_trice.py
+  docker cp "$TRICE_ZIP" "$ct":/client/trice.zip
+  docker exec "$ct" sh -c "echo '{\"$dom\": [\"$id\"]}' > /client/tasks.json; rm -rf /client/results; mkdir -p /client/results"
+  docker exec -e ANTHROPIC_API_KEY -w /client "$ct" python run_trice.py --tasks tasks.json --result_dir results \
+    --trice_zip trice.zip --model "$MODEL" --cap_seconds $((MAXMIN * 60)) > "$OUT/client-$n.log" 2>&1
+  docker cp "$ct":/client/results/. "$OUT/results/" >/dev/null 2>&1
+  docker logs "$ct" > "$OUT/container-$n.log" 2>&1
+}
 
-docker cp "$HERE/agent/agent.py" "$CT":/client/mm_agents/trice/agent.py
-docker cp "$HERE/vm/run-trice.ps1" "$CT":/client/mm_agents/trice/run-trice.ps1
-docker cp "$HERE/agent/run_trice.py" "$CT":/client/run_trice.py
-docker cp "$HERE/scripts/select_tasks.py" "$CT":/tmp/select_tasks.py
-docker cp "$TRICE_ZIP" "$CT":/client/trice.zip
-docker exec "$CT" sh -c "python /tmp/select_tasks.py /client '$SEL' 1 | python -c 'import json,sys; print(json.load(sys.stdin)[\"include\"][0][\"tasks\"])' > /client/tasks.json"
-docker exec "$CT" sh -c 'rm -rf /client/results; mkdir -p /client/results'
-set +e
-docker exec -e ANTHROPIC_API_KEY -w /client "$CT" python run_trice.py --tasks tasks.json --result_dir results \
-  --trice_zip trice.zip --model "$MODEL" --cap_seconds $((MAXMIN * 60)) > "$OUT/client.log" 2>&1
-set -e
-docker cp "$CT":/client/results/. "$OUT/results"
-docker logs "$CT" > "$OUT/container.log" 2>&1 || true
-docker cp "$CT":/client/tasks.json "$OUT/tasks.json"
-docker stop -t 120 "$CT" >/dev/null || true
+n=0
+while read -r dom id; do
+  n=$((n + 1)); echo "[$n] $dom $id"
+  run_one "$dom" "$id" "$n"; rc=$?
+  docker stop -t 60 "waa-$NAME" >/dev/null 2>&1; docker rm -f "waa-$NAME" >/dev/null 2>&1
+  docker volume rm -f "waa-vm-$NAME" >/dev/null 2>&1
+  [ $rc = 3 ] && break
+done < "$OUT/tasks.txt"
 echo "done: $OUT"

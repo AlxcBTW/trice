@@ -16,6 +16,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import sys
 import time
 import traceback
@@ -30,19 +31,33 @@ logger = logging.getLogger("desktopenv.trice-run")
 
 
 STEP_LIMIT = 50
+# An answer from the model service that is an error, not an answer. Such rows are failures,
+# reported on their own so they are not read as the agent's mistakes.
+API_ERROR = re.compile(r"API error|overloaded_error|rate_limit_error|invalid x-api-key|authentication_error|status (?:4\d\d|5\d\d)|HTTP (?:4\d\d|5\d\d)", re.I)
 
 
 def count_steps(trice_log):
-    """Steps as the protocol counts them: every action Trice took, summed over
-    the episodes it logged (one per task). The model-turn limit is compiled
-    into Trice (40 turns plus 8 for its own check) and checked at build time."""
-    total = 0
+    """Steps as the protocol counts them, in both ways: (verb calls, atomic actions).
+    A verb call is one step; a do-steps batch is one verb call that holds up to 12 steps,
+    and each of those counts on its own. The limit is enforced on the atomic count, the
+    stricter one; both are recorded. The model-turn limit is compiled into Trice (40 turns
+    plus 8 for its own check) and checked at build time."""
+    calls = atomic = 0
     for line in (trice_log or "").splitlines():
         try:
-            total += len(json.loads(line).get("actions", []))
+            actions = json.loads(line).get("actions", [])
         except ValueError:
-            pass
-    return total
+            continue
+        for action in actions:
+            calls += 1
+            n = 1
+            if action.get("verb") == "do-steps":
+                try:
+                    n = max(1, len(json.loads(action.get("input") or "{}").get("steps", [])))
+                except (ValueError, AttributeError):
+                    n = 1
+            atomic += n
+    return calls, atomic
 
 
 def wait_for_server(ip: str, minutes: int = 20) -> None:
@@ -99,12 +114,15 @@ def run_task(env, agent, base_dir, domain, example_id, out_dir):
             # Windows refusing to bring a window to the front: the harness case, not a Trice mistake.
             activation_failure="could not be brought to the front" in out_text,
             final_action=final,
+            fail_returned=(final == "FAIL"),
+            api_error=bool(API_ERROR.search(out_text)),
             reason=logs.get("reason"),
             trice_result=logs.get("result"),
             tokens=logs.get("tokens"),
         )
-        steps = count_steps(logs.get("trice_log"))
-        summary["steps"] = steps
+        calls, steps = count_steps(logs.get("trice_log"))
+        summary["verb_calls"] = calls
+        summary["steps"] = steps  # atomic actions: the number the limit is enforced on
         score = env.evaluate()
         summary["evaluator_score"] = float(score)
         if steps > STEP_LIMIT:
