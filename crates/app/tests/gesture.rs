@@ -561,6 +561,110 @@ fn a_picture_of_an_apps_window_reaches_the_model() {
 }
 
 #[test]
+#[ignore = "drags the mouse on the desktop; CI runs it with TRICE_E2E_WAV set"]
+fn a_drag_across_a_line_of_text_selects_it() {
+    if wav().is_none() {
+        return;
+    }
+    // Every line is the same and the window is filled with them, so a drag
+    // along any of them, from beyond its end to beyond its start, selects
+    // exactly this, wherever the window and its lines happen to lie.
+    const LINE: &str = "the quick brown fox";
+    const LINES: usize = 80;
+    let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
+    // The model takes a picture of Notepad, then drags along the line at
+    // the middle of it, from the right of where the line ends to the left
+    // edge, as the picture's size says.
+    let (address, requests) = model_service(|_, turn, request| {
+        let call = |name: &str, input: Value| {
+            vec![
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("call_{turn}"), "type": "function", "function": {"name": name, "arguments": input.to_string()}}]}, "finish_reason": "tool_calls"}]}),
+            ]
+        };
+        match turn {
+            0 => call("see-app", json!({"app": "Notepad"})),
+            1 => {
+                let (width, height) = picture_size(request).unwrap_or((1000, 600));
+                let y = height / 2;
+                call(
+                    "drag",
+                    json!({
+                        "from": {"x": width * 8 / 10, "y": y},
+                        "to": [{"x": width / 2, "y": y}, {"x": 3, "y": y}],
+                        "what": "the line of text at the middle of the window"
+                    }),
+                )
+            }
+            2 => vec![said_piece("Selected the line.")],
+            // Trice checks what only Notepad shows.
+            _ => vec![said_piece("DONE: a line is selected.")],
+        }
+    });
+    let (notepad, field) = notepad();
+    let mut keys = Enigo::new(&Settings::default()).expect("keys can be pressed");
+    keys.text(&format!("{LINE}\n").repeat(LINES)).unwrap();
+    wait(Duration::from_secs(60), || {
+        field
+            .text()
+            .filter(|text| text.matches(LINE).count() == LINES)
+    })
+    .unwrap_or_else(|| panic!("the lines never reached Notepad: {:?}", field.text()));
+    assert_eq!(trice_desktop::selected(), None, "nothing is selected yet");
+
+    let mut trice = Command::new(env!("CARGO_BIN_EXE_trice"))
+        .args(["do", "Select the line in the middle of Notepad"])
+        .env("OPENAI_BASE_URL", &address)
+        .env("TRICE_MODEL", "stand-in")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("trice do starts");
+    // The one yes that a drag asks for.
+    trice.stdin.take().unwrap().write_all(b"yes\n").unwrap();
+    let done = trice.wait_with_output().expect("trice do ends");
+    let out = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        done.status.success(),
+        "trice do failed: {out}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(
+        out.lines().any(|shown| shown
+            .contains("Drag “the line of text at the middle of the window” in Notepad?")),
+        "the question was not asked: {out}"
+    );
+    assert_eq!(requests.try_iter().count(), 4, "{out}");
+
+    // What the app itself reports as selected is the dragged-over line.
+    let selected = wait(Duration::from_secs(5), || {
+        (trice_desktop::selected() == Some(Selected::Text(LINE.into()))).then_some(())
+    });
+    assert!(
+        selected.is_some(),
+        "the drag selected {:?}, not {LINE:?}; {out}",
+        trice_desktop::selected()
+    );
+    let episode = last(|e| e.text == "Select the line in the middle of Notepad")
+        .expect("the request was logged");
+    let verbs: Vec<&str> = episode.actions.iter().map(|a| a.verb.as_str()).collect();
+    assert_eq!(verbs, ["see-app", "drag"]);
+    assert!(
+        episode.actions.iter().all(|a| a.done),
+        "{:?}",
+        episode.actions
+    );
+    assert!(
+        episode.actions[1]
+            .report
+            .starts_with("Dragged the line of text at the middle of the window from ("),
+        "{}",
+        episode.actions[1].report
+    );
+    drop(notepad);
+}
+
+#[test]
 #[ignore = "writes to the user's log; CI runs it with TRICE_E2E_WAV set"]
 fn a_command_runs_once_the_user_has_seen_it_and_said_yes() {
     if wav().is_none() {
@@ -1300,6 +1404,14 @@ fn serve(
             "HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n"
         );
     }
+}
+
+/// The size in pixels of the picture `see-app` reported in `request`.
+fn picture_size(request: &str) -> Option<(u32, u32)> {
+    let said = &request[request.find("window, ")? + "window, ".len()..];
+    let (width, rest) = said.split_once('×')?;
+    let height = rest.split_whitespace().next()?;
+    Some((width.parse().ok()?, height.parse().ok()?))
 }
 
 /// The number a look quoted in `request` gives the first control of
