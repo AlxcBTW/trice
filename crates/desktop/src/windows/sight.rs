@@ -259,6 +259,7 @@ pub(crate) fn frame(target: &WindowTarget) -> Result<Frame, String> {
             width: columns as u32,
             height: rows as u32,
         },
+        size: (columns as u32, rows as u32),
         rgb,
     })
 }
