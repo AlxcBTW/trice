@@ -53,7 +53,7 @@ Under Actions run **waa** with:
 - **shards**: how many runners share the tasks. Each shard prepares its own Windows image (a Windows 11 Enterprise evaluation ISO from Microsoft and WAA's own setup, 20 to 40 minutes) before it runs tasks;
 - **model**, **max_minutes** (per task, default 10) and **dry**, which does not start Trice and only runs WAA's setup and evaluators, giving the score of doing nothing.
 
-A push to the branch `waa` runs `smoke`; `[dry]` in the commit message makes it a dry run. The `summary` job writes the tables to the job summary and uploads `results.json` and `results.md` in the `waa-results` artifact.
+The workflow runs only when started by hand; a push to `waa` does not start it. Tick **dry** for a dry run. The `summary` job writes the tables to the job summary and uploads `results.json` and `results.md` in the `waa-results` artifact.
 
 ### Running it on one PC
 

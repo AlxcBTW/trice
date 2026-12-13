@@ -3,9 +3,8 @@ name: waa
 # Trice on Microsoft's WindowsAgentArena (docs/benchmark.md, bench/waa/README.md):
 # a Windows 11 VM in QEMU in a container on a Linux runner with KVM, Trice
 # running inside the VM, every task scored by WAA's own evaluator. It asks a
-# paid model, so it runs by hand, or on a push to the branch `waa` (the task
-# list is then `smoke` unless the commit message says otherwise; put [dry] in
-# the message to run without the model).
+# paid model, so it runs only by hand (workflow_dispatch). A push to the branch
+# `waa` no longer starts it: the local harness (bench/waa/local) is the real path.
 on:
   workflow_dispatch:
     inputs:
@@ -29,8 +28,6 @@ on:
         description: Do not start Trice, only run WAA's setup and evaluators (the score of doing nothing)
         type: boolean
         default: false
-  push:
-    branches: [waa]
 
 permissions:
   contents: read
@@ -40,7 +37,7 @@ env:
   TASKS: ${{ inputs.tasks || 'smoke' }}
   MODEL: ${{ inputs.model || 'claude-opus-5-5' }}
   MAX_MINUTES: ${{ inputs.max_minutes || '10' }}
-  DRY: ${{ inputs.dry || contains(github.event.head_commit.message, '[dry]') }}
+  DRY: ${{ inputs.dry }}
   STEP_LIMIT: "50"
 
 jobs:
