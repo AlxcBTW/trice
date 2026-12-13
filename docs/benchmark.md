@@ -138,6 +138,23 @@ Results are listed by subset and date, never as one number without them.
 
 Cost on this subset: 21 model runs, about $4.1 to $4.6 at claude-opus-5-5 prices ($4 / $20 per million tokens, cache reads $0.20), about $0.19 to $0.22 per task, about 117 s per task including the VM boot. The same mix over 154 tasks would be about $30 to $34 and about 5 hours on one VM; long LibreOffice tasks cost more than the mean.
 
+**The 20-task subset is a development set, and the re-run below is a check, not a score.** The failures of the first subset drove general fixes in Trice (the drag verb, the done sentences, the save rule, the guard on settings files). After those fixes the 8 failed tasks were run once more on main `d3710ec`, each on a fresh overlay, results in `bench/waa/results/dev-rerun-d3710ec/`. This is a check that the fixes work, and it is not reported as a success rate. The reported score will come only from one fresh full run, which will be reported on all 154 tasks and, separately, on the 134 tasks outside the development set.
+
+Development-set re-run, Trice `d3710ec`, 3 of 8 now pass (all 8 failed before):
+
+| Task | Before | Now | Steps (atomic) | Final | What decided it |
+|---|---|---|---|---|---|
+| paint `15f8de6e` | 0 | 1 | 24 | DONE | The new drag verb drew the red circle (before, Trice drew it by script and said it was not done). |
+| notepad `a7d4b6c5` | 0 | 1 | 17 | DONE | The file now holds exactly `22`, no trailing newline. |
+| vlc `215dfd39` | 0 | 1 | 30 | DONE | Trice no longer declared the task impossible and found the setting under Advanced Preferences. |
+| vs_code `276cc624` | 0 | 0 | 27 | DONE | The guard refused the settings file, so Trice used the Settings UI (no BOM). It set `editor.rulers: [100]`; the evaluator wants `editor.wordWrapColumn: 100`. |
+| libreoffice_writer `0810415c` | 0 | 0 | 21 | DONE | Saved in Word format this time (the save rule fired), but the evaluator's `compare_line_spacing` still scores 0; cause not yet found. |
+| libreoffice_writer `0a0faba3` | 0 | 0 | 61 | FAIL | Over the 50-step cap and stopped after 40 model turns; also "Soffice could not be brought to the front" (activation refusal). |
+| file_explorer `016c9a9d` | 0 | 0 | 1 | DONE | Trice wrote full paths into `png_files.txt`; the evaluator compares bare file names. |
+| clock `02F10F89` | 0 | 0 | 22 | DONE | A 30-minute timer named "Wrap up" was running (Trice checked it); the evaluator did not recognise it. |
+
+Cost of the re-run: about $2.0 to $2.3 for 8 tasks (3.1M input tokens, 2.9M of them cache reads, 23k output tokens).
+
 ## Public benchmarks
 
 The in-house tasks show whether a change helps. Public benchmarks place Trice next to other agents.
