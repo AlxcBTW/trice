@@ -516,8 +516,8 @@ pub(crate) fn keep_old(
                 class: ActionClass::Irreversible,
                 exact: None,
                 outside: false,
-                editable: None,
-                edited: Default::default(),
+                changeable: None,
+                changed: Default::default(),
             };
             match ask(&consent) {
                 true => Ok(None),

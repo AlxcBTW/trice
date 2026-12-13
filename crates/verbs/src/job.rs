@@ -134,8 +134,8 @@ impl Plan {
             class: ActionClass::Reversible,
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         }
     }
 }

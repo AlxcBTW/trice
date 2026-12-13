@@ -336,7 +336,7 @@ fn a_request_to_open_a_page_is_carried_out_by_a_verb() {
             input,
             report,
             done: true,
-            edited: false,
+            changed: false,
         }]
     );
     // The browser may fetch the page again; the model must not be asked again.
@@ -760,7 +760,7 @@ fn an_ask_the_model_always_answered_alike_runs_without_it() {
                 input: input.clone(),
                 report: "Opened the page.".into(),
                 done: true,
-                edited: false,
+                changed: false,
             }],
             by_convention: false,
             by_routine: false,

@@ -264,7 +264,7 @@ fn replay_ask(asked: &[&Episode]) -> Option<ActionConvention> {
 fn done(episode: &Episode) -> Option<Vec<(&str, Value)>> {
     let all = episode.outcome == Outcome::Acted
         && !episode.actions.is_empty()
-        && episode.actions.iter().all(|a| a.done && !a.edited)
+        && episode.actions.iter().all(|a| a.done && !a.changed)
         && episode.reaction != Some(Reaction::Undone);
     all.then(|| {
         episode
@@ -416,7 +416,7 @@ mod tests {
                 input: (*input).into(),
                 report: "Done.".into(),
                 done: true,
-                edited: false,
+                changed: false,
             })
             .collect();
         Episode {

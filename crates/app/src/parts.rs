@@ -189,7 +189,7 @@ impl Parts {
             input: input.into(),
             report,
             done,
-            edited: false,
+            changed: false,
         }
     }
 
@@ -287,7 +287,7 @@ impl Parts {
             input: input.into(),
             report,
             done: false,
-            edited: false,
+            changed: false,
         })
     }
 
@@ -414,7 +414,7 @@ mod tests {
             input: "{}".into(),
             report: report.into(),
             done: true,
-            edited: false,
+            changed: false,
         }
     }
 
@@ -610,8 +610,8 @@ mod tests {
             act: String::new(),
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         };
         assert!(ask(&consent));
         assert!(!declined.said());
