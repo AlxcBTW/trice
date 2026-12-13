@@ -18,6 +18,9 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $repo = 'AlxcBTW/trice'
+# With `| iex` this runs in the user's own session, where an earlier failed
+# run may have left the flag set.
+$installFailed = $false
 $asset = 'trice-windows-x64.zip'
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\Trice'
 $temp = Join-Path ([IO.Path]::GetTempPath()) ("trice-" + [guid]::NewGuid())
