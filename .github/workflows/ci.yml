@@ -130,4 +130,13 @@ jobs:
           launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true
           sleep 2
       - name: Read, type into and operate TextEdit
-        run: ${{ steps.build.outputs.exe }} --ignored --test-threads=1 --nocapture
+        env:
+          EXE: ${{ steps.build.outputs.exe }}
+        run: |
+          # One process per test: the list of running apps is not refreshed
+          # in a process without a run loop.
+          failed=0
+          for name in $("$EXE" --ignored --list | sed -n "s/: test$//p"); do
+            "$EXE" --ignored --exact "$name" --nocapture || failed=1
+          done
+          exit $failed

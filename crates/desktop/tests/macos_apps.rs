@@ -4,6 +4,9 @@
 //! They need the Accessibility permission for the test binary and a
 //! session where apps open, so they run only in CI's `gesture-macos` job,
 //! never on a desktop someone is working at. They open and end TextEdit.
+//! Each test needs a process of its own: the list of running apps does not
+//! change in a process without a run loop, so a TextEdit ended by an
+//! earlier test would still be listed.
 //! Keys are never sent: text goes in as the field's value and a button is
 //! pressed through its own action, so no input reaches other apps.
 #![cfg(target_os = "macos")]
@@ -49,17 +52,15 @@ impl TextEdit {
             _desktop: desktop,
             file,
         };
-        // The app is listed before its window can be read, and the list may
-        // still hold the instance that was just ended: ask until the window
-        // of the new one answers with its text view.
+        // The app is listed before its window can be read: ask until the
+        // window answers with its text view.
         let until = Instant::now() + Duration::from_secs(90);
-        let mut last = String::new();
         loop {
-            match Window::of_app("TextEdit", Duration::from_secs(1)) {
+            let last = match Window::of_app("TextEdit", Duration::from_secs(1)) {
                 Ok(window) if field(&window).is_some() => return (open, window),
-                Ok(window) => last = window.look().text(),
-                Err(said) => last = said,
-            }
+                Ok(window) => window.look().text(),
+                Err(said) => said,
+            };
             assert!(
                 Instant::now() < until,
                 "TextEdit never showed a field:\n{last}"
@@ -133,9 +134,7 @@ fn textedit_window_is_read_through_accessibility() {
     assert!(look.title.contains("trice-read"), "{text}");
     assert!(field(&window).is_some(), "{text}");
     assert!(
-        look.controls
-            .iter()
-            .any(|c| c.kind == Kind::Button && c.name.to_lowercase().contains("close")),
+        look.controls.iter().any(|c| c.kind == Kind::Button),
         "{text}"
     );
 }
@@ -174,10 +173,9 @@ fn a_button_is_clicked_through_accessibility() {
         value_of(w).as_deref() == Some(TYPED)
     })
     .expect("the text did not arrive");
-    let close = number(&window, |c| {
-        c.kind == Kind::Button && c.name.to_lowercase().contains("close")
-    })
-    .unwrap_or_else(|| panic!("no close button:\n{}", window.look().text()));
+    // The window's buttons carry no name; the first is its close button.
+    let close = number(&window, |c| c.kind == Kind::Button)
+        .unwrap_or_else(|| panic!("no close button:\n{}", window.look().text()));
     window.click(close, Input::Withheld).unwrap();
     let is_cancel = |c: &Control| c.kind == Kind::Button && c.name == "Cancel";
     let window = until(Duration::from_secs(15), &window, |w| {
