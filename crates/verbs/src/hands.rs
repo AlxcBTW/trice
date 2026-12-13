@@ -8,7 +8,7 @@
 //! yes, the verb answers with what the model needs to find another way.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use trice_core::{Look, Place, Reach, Stroke, says_needs_screen};
 
@@ -31,6 +31,9 @@ pub enum Lasts {
 pub struct Screen {
     place: Mutex<Place>,
     lent: AtomicBool,
+    /// Counts the jobs and switches begun, so a yes to a question asked
+    /// before one of them is not taken for a yes to the one after.
+    epoch: AtomicU64,
     lasts: Lasts,
 }
 
@@ -40,6 +43,7 @@ impl Screen {
         Self {
             place: Mutex::new(place),
             lent: AtomicBool::new(false),
+            epoch: AtomicU64::new(0),
             lasts,
         }
     }
@@ -53,8 +57,22 @@ impl Screen {
     /// the user lent is taken back: a new job needs a new yes, and a user
     /// who switches has changed their mind about it.
     pub fn begin(&self, place: Place) {
-        *self.place.lock().unwrap_or_else(|e| e.into_inner()) = place;
+        let mut now = self.place.lock().unwrap_or_else(|e| e.into_inner());
+        *now = place;
+        self.epoch.fetch_add(1, Ordering::SeqCst);
         self.lent.store(false, Ordering::SeqCst);
+    }
+
+    /// Lends the screen on a yes to a question asked when the epoch was
+    /// `asked_in`; false, lending nothing, if a job or a switch began since.
+    /// It holds the lock `begin` takes, so the two cannot interleave.
+    fn lend(&self, asked_in: u64) -> bool {
+        let _now = self.place.lock().unwrap_or_else(|e| e.into_inner());
+        let same = self.epoch.load(Ordering::SeqCst) == asked_in;
+        if same {
+            self.lent.store(true, Ordering::SeqCst);
+        }
+        same
     }
 
     /// Whether the user has lent the screen and it is not yet taken back.
@@ -103,6 +121,18 @@ impl<'a> Hands<'a> {
         Self { desktop, ask }
     }
 
+    /// Opens an app, a folder, a link or a draft, `doing` in words. Each
+    /// brings a window to the front, which Trice does not do in the
+    /// background without the user's yes: opening is the one step whose
+    /// whole point is to be seen, so it asks rather than goes ahead.
+    pub(crate) fn open<T>(
+        &self,
+        doing: &str,
+        call: impl Fn() -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.through(doing, Need::Always, call)
+    }
+
     /// Types `text` where the user was working, key by key.
     pub(crate) fn write(&self, text: &str) -> Result<String, String> {
         self.through(
@@ -131,10 +161,24 @@ impl<'a> Hands<'a> {
         })
     }
 
-    /// Brings the window forward, for keys to reach, and reads it; `doing`
-    /// says what it is for.
-    pub(crate) fn bring_forward(&self, doing: &str) -> Result<Look, String> {
-        self.through(doing, Need::Always, || self.desktop.bring_forward())
+    /// Brings the window forward, then runs `then` with what it reads: the
+    /// question for consent and the keys that follow. The whole is one step,
+    /// so it takes one yes to the screen, and a loan for one step is spent
+    /// when `then` is over, whether the keys were pressed or not.
+    pub(crate) fn in_front<T>(
+        &self,
+        doing: &str,
+        then: impl FnOnce(Look) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let Some(screen) = self.desktop.screen() else {
+            return then(self.desktop.bring_forward()?);
+        };
+        if !screen.allows_input() {
+            self.borrow(screen, doing)?;
+        }
+        let done = self.desktop.bring_forward().and_then(then);
+        screen.spent();
+        done
     }
 
     /// Presses `keys` in the window brought forward.
@@ -198,6 +242,7 @@ impl<'a> Hands<'a> {
             Lasts::Job => "until this job is done",
             Lasts::Step => "for this one step",
         };
+        let asked_in = screen.epoch.load(Ordering::SeqCst);
         let consent = Consent {
             question: format!("Take the screen to {doing}?"),
             consequence: format!(
@@ -211,14 +256,13 @@ impl<'a> Hands<'a> {
             class: Reach::Unknown.class(),
             exact: None,
             outside: false,
-            editable: None,
-            edited: Default::default(),
+            changeable: None,
+            changed: Default::default(),
         };
-        match (self.ask)(&consent) {
-            true => {
-                screen.lent.store(true, Ordering::SeqCst);
-                Ok(())
-            }
+        // A yes belongs to the job it was asked in: if the user switched
+        // place or a new job began meanwhile, it lends nothing.
+        match (self.ask)(&consent) && screen.lend(asked_in) {
+            true => Ok(()),
             false => Err(refusal(doing)),
         }
     }
@@ -247,14 +291,14 @@ mod tests {
     /// with no action of its own answers that it needs the mouse, as the
     /// real one does while the screen is not lent.
     struct Desk {
-        screen: Option<Screen>,
+        screen: Option<Arc<Screen>>,
         sent: Mutex<Vec<String>>,
     }
 
     impl Desk {
         fn new(place: Place, lasts: Lasts) -> Self {
             Self {
-                screen: Some(Screen::new(place, lasts)),
+                screen: Some(Arc::new(Screen::new(place, lasts))),
                 sent: Mutex::default(),
             }
         }
@@ -340,7 +384,7 @@ mod tests {
         }
 
         fn screen(&self) -> Option<&Screen> {
-            self.screen.as_ref()
+            self.screen.as_deref()
         }
 
         fn write(&self, text: &str) -> Result<String, String> {
@@ -362,6 +406,16 @@ mod tests {
         fn press(&self, keys: &str) -> Result<Option<Look>, String> {
             self.sent.lock().unwrap().push(format!("press {keys}"));
             Ok(None)
+        }
+
+        fn bring_forward(&self) -> Result<Look, String> {
+            self.sent.lock().unwrap().push("forward".into());
+            Ok(Look {
+                app: "Notepad".into(),
+                title: String::new(),
+                controls: Vec::new(),
+                more: 0,
+            })
         }
 
         fn click_at(&self, x: u32, y: u32) -> Result<(), String> {
@@ -410,7 +464,7 @@ mod tests {
         let said = hands.press("ctrl+n").unwrap_err();
         assert!(hands.click_at(3, 4, "Play").is_err());
         assert!(hands.write("hello").is_err());
-        assert!(hands.bring_forward("press enter").is_err());
+        assert!(hands.in_front("press enter", |_| Ok(())).is_err());
         // Nothing was sent, and the model hears what to do instead.
         assert!(desk.sent().is_empty());
         assert!(said.contains("did not press ctrl+n"), "{said}");
@@ -453,6 +507,78 @@ mod tests {
         hands.press("ctrl+n").unwrap();
         hands.press("enter").unwrap();
         assert_eq!(questions.lock().unwrap().len(), 2);
+        assert!(!desk.screen().unwrap().lent());
+    }
+
+    #[test]
+    fn opening_something_asks_in_the_background() {
+        let desk = Desk::new(Place::Background, Lasts::Job);
+        let (no, questions) = asker(false);
+        let said = Hands::new(&desk, &no)
+            .open("open Spotify", || desk.open_app("Spotify"))
+            .unwrap_err();
+        assert!(said.contains("did not open Spotify"), "{said}");
+        assert_eq!(
+            questions.lock().unwrap()[0],
+            "Take the screen to open Spotify?"
+        );
+        let (yes, _) = asker(true);
+        let opened = Hands::new(&desk, &yes).open("open Spotify", || desk.open_app("Spotify"));
+        assert_eq!(opened.unwrap(), "Spotify");
+        // In view it goes straight through.
+        let view = Desk::new(Place::InView, Lasts::Job);
+        Hands::new(&view, &no)
+            .open("open Spotify", || view.open_app("Spotify"))
+            .unwrap();
+    }
+
+    #[test]
+    fn bringing_forward_and_pressing_take_one_yes() {
+        let desk = Desk::new(Place::Background, Lasts::Step);
+        let (ask, questions) = asker(true);
+        let hands = Hands::new(&desk, &ask);
+        hands
+            .in_front("press enter", |_| hands.press("enter"))
+            .unwrap();
+        assert_eq!(desk.sent(), ["forward", "press enter"]);
+        assert_eq!(questions.lock().unwrap().len(), 1);
+        // The loan is spent with the step.
+        assert!(!desk.screen().unwrap().lent());
+    }
+
+    #[test]
+    fn a_no_to_the_screen_brings_nothing_forward() {
+        let desk = Desk::new(Place::Background, Lasts::Step);
+        let (ask, _) = asker(false);
+        let hands = Hands::new(&desk, &ask);
+        assert!(hands.in_front("press enter", |_| Ok(())).is_err());
+        assert!(desk.sent().is_empty());
+    }
+
+    #[test]
+    fn a_loan_for_one_step_is_spent_when_the_step_ends_without_keys() {
+        let desk = Desk::new(Place::Background, Lasts::Step);
+        let (ask, _) = asker(true);
+        let hands = Hands::new(&desk, &ask);
+        // The user's other question for consent said no after the window
+        // came forward: the yes to the screen does not outlive the step.
+        let refused = hands.in_front("press enter", |_| Err::<(), _>("no".to_owned()));
+        assert!(refused.is_err());
+        assert!(!desk.screen().unwrap().lent());
+    }
+
+    #[test]
+    fn a_yes_that_arrives_after_a_switch_lends_nothing() {
+        let desk = Desk::new(Place::Background, Lasts::Job);
+        let screen = Arc::clone(desk.screen.as_ref().unwrap());
+        let ask: Ask = Arc::new(move |_: &Consent| {
+            // The user switched place while the question was open.
+            screen.begin(Place::Background);
+            true
+        });
+        let hands = Hands::new(&desk, &ask);
+        assert!(hands.press("enter").is_err());
+        assert!(desk.sent().is_empty());
         assert!(!desk.screen().unwrap().lent());
     }
 

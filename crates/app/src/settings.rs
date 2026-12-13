@@ -74,6 +74,26 @@ pub fn place(paths: &Paths) -> Result<Place, String> {
     }
 }
 
+/// Where Trice works for a job of the panel or the Island, where a wrong
+/// setting must not give it the mouse and the keyboard: a value Trice does
+/// not understand is read as the background, and `Some` says so, in words
+/// for the user.
+pub fn place_safely(paths: &Paths) -> (Place, Option<String>) {
+    safe(place(paths))
+}
+
+fn safe(read: Result<Place, String>) -> (Place, Option<String>) {
+    match read {
+        Ok(place) => (place, None),
+        Err(why) => (
+            Place::Background,
+            Some(format!(
+                "{why}. Until it is fixed, Trice works in the background."
+            )),
+        ),
+    }
+}
+
 /// The keychain service Trice's keys are stored under.
 const KEYCHAIN: &str = "Trice";
 
@@ -226,6 +246,18 @@ mod tests {
         set(&paths, "TRICE_PLACE", "").unwrap();
         assert_eq!(place(&paths), Ok(Place::InView));
         let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_place_that_is_not_understood_is_the_background() {
+        let (place, note) = safe(Err("TRICE_PLACE \"backgroud\" must be background".into()));
+        assert_eq!(place, Place::Background);
+        let note = note.unwrap();
+        assert!(
+            note.contains("backgroud") && note.contains("in the background"),
+            "{note}"
+        );
+        assert_eq!(safe(Ok(Place::InView)), (Place::InView, None));
     }
 
     #[test]

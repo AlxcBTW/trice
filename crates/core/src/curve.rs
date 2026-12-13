@@ -198,7 +198,7 @@ mod tests {
                 input: "{}".into(),
                 report: String::new(),
                 done,
-                edited: false,
+                changed: false,
             }],
             by_convention: path,
             by_routine: false,
