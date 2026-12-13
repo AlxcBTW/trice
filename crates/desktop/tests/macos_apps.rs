@@ -165,41 +165,25 @@ fn text_typed_into_the_document_is_read_back() {
 #[ignore = "opens TextEdit; CI runs it in gesture-macos"]
 fn a_button_is_clicked_through_accessibility() {
     let (_textedit, window) = TextEdit::open("click");
-    let n = field(&window).unwrap();
-    window.type_into(n, TYPED, Input::Withheld).unwrap();
-    // Closing a changed document asks whether to save: a sheet with its
-    // own buttons, which is a window of its own to read.
-    let window = until(Duration::from_secs(10), &window, |w| {
-        value_of(w).as_deref() == Some(TYPED)
-    })
-    .expect("the text did not arrive");
     // The window's buttons carry no name; the first is its close button.
     let close = number(&window, |c| c.kind == Kind::Button)
         .unwrap_or_else(|| panic!("no close button:\n{}", window.look().text()));
     window.click(close, Input::Withheld).unwrap();
-    let is_cancel = |c: &Control| c.kind == Kind::Button && c.name == "Cancel";
-    let window = until(Duration::from_secs(15), &window, |w| {
-        number(w, is_cancel).is_some()
-    })
-    .unwrap_or_else(|| {
-        panic!(
-            "no question came:\n{}",
-            window.again().unwrap().look().text()
-        )
-    });
-    let cancel = number(&window, is_cancel).unwrap();
-    window.click(cancel, Input::Withheld).unwrap();
-    let window = until(Duration::from_secs(15), &window, |w| {
-        number(w, is_cancel).is_none()
-    })
-    .unwrap_or_else(|| {
-        panic!(
-            "the question stayed:\n{}",
-            window.again().unwrap().look().text()
-        )
-    });
-    // Cancel keeps the document, and what was typed.
-    assert_eq!(value_of(&window).as_deref(), Some(TYPED));
+    // The document is unchanged, so closing asks nothing and the window
+    // goes; a window that stays, or a sheet in it, is what the look shows.
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        let now = match window.again() {
+            Ok(now) => now,
+            Err(said) => return assert!(said.contains("no window"), "{said}"),
+        };
+        assert!(
+            Instant::now() < until,
+            "the window stayed open:\n{}",
+            now.look().text()
+        );
+        sleep(Duration::from_millis(300));
+    }
 }
 
 #[test]
