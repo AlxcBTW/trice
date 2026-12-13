@@ -18,6 +18,10 @@ pub(crate) fn open_terminal() -> bool {
     false
 }
 
+pub(crate) fn terminal_columns() -> Option<usize> {
+    None
+}
+
 pub(crate) struct Field;
 
 impl Field {

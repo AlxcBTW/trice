@@ -40,7 +40,10 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
-use windows_sys::Win32::System::Console::{AllocConsole, GetConsoleProcessList, GetConsoleWindow};
+use windows_sys::Win32::System::Console::{
+    AllocConsole, CONSOLE_SCREEN_BUFFER_INFO, GetConsoleProcessList, GetConsoleScreenBufferInfo,
+    GetConsoleWindow, GetStdHandle, STD_ERROR_HANDLE,
+};
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
 };
@@ -89,6 +92,19 @@ pub(crate) fn open_terminal() -> bool {
         // A console no other process is attached to was made for this one.
         let mut processes = [0u32; 2];
         GetConsoleProcessList(processes.as_mut_ptr(), 2) == 1
+    }
+}
+
+pub(crate) fn terminal_columns() -> Option<usize> {
+    // SAFETY: the buffer is plain data of the size the call wants; a handle
+    // that is no console makes the call return 0, which is checked.
+    unsafe {
+        let mut info: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
+        if GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &mut info) == 0 {
+            return None;
+        }
+        let columns = i32::from(info.srWindow.Right) - i32::from(info.srWindow.Left) + 1;
+        usize::try_from(columns).ok().filter(|&c| c > 0)
     }
 }
 
