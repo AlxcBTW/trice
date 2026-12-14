@@ -1,6 +1,9 @@
 //! Reminders the user asked for. They wait on disk, so a restart keeps
 //! them, and a thread of their own hands each one over when its time comes;
 //! one that came due while Trice was not running is handed over at start.
+//! The file is what waits: `trice do` keeps and forgets reminders in it
+//! while the running Trice hands them over, and each reads it again before
+//! it changes anything.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -69,6 +72,20 @@ impl Reminders {
             .spawn(move || watch(&watched, &due))
             .expect("the reminders thread could not start");
         Self { shared }
+    }
+
+    /// The reminders waiting in `path`, to keep and forget from a process
+    /// that hands none over, such as `trice do`: the running Trice reads
+    /// the file again and hands them over.
+    pub fn open(path: PathBuf) -> Self {
+        let waiting = read(&path);
+        Self {
+            shared: Arc::new(Shared {
+                path,
+                waiting: Mutex::new(waiting),
+                changed: Condvar::new(),
+            }),
+        }
     }
 
     /// Keeps `reminder` until it is due.
@@ -149,16 +166,37 @@ impl Reminders {
     }
 }
 
-impl Shared {
-    fn lock(&self) -> MutexGuard<'_, Vec<Reminder>> {
-        self.waiting.lock().unwrap_or_else(|e| e.into_inner())
+#[cfg(test)]
+impl Reminders {
+    /// Has the thread look at the file and the clock now.
+    fn glance(&self) {
+        self.shared.changed.notify_all();
     }
 }
 
+impl Shared {
+    /// What waits, as the file says now: another process may have changed
+    /// it. What is held stays when the file cannot be read.
+    fn lock(&self) -> MutexGuard<'_, Vec<Reminder>> {
+        let mut waiting = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(now) = reread(&self.path) {
+            *waiting = now;
+        }
+        waiting
+    }
+}
+
+/// What `path` holds, sorted by when each is due; none when it cannot be
+/// read now, which leaves the file as it is.
+fn reread(path: &Path) -> Option<Vec<Reminder>> {
+    let json = std::fs::read_to_string(path).ok()?;
+    let mut waiting: Vec<Reminder> = serde_json::from_str(&json).ok()?;
+    waiting.sort_by_key(|r| r.at_ms);
+    Some(waiting)
+}
+
 /// Sleeps until the next reminder is due, or something changed, and hands
-/// over every reminder whose time has come. It writes the list only after
-/// handing them over: a crash in between brings one back twice rather than
-/// never.
+/// over every reminder whose time has come.
 fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
     let mut waiting = shared.lock();
     loop {
@@ -185,6 +223,9 @@ fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
             .wait_timeout(waiting, sleep)
             .unwrap_or_else(|e| e.into_inner())
             .0;
+        if let Some(now) = reread(&shared.path) {
+            *waiting = now;
+        }
     }
 }
 
@@ -253,11 +294,15 @@ mod tests {
 
     use super::*;
 
+    /// A file of its own for each test: tests run at once, and the clock
+    /// may show two of them the same time.
     fn folder() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "trice-reminders-{}-{}",
+            "trice-reminders-{}-{}-{}",
             std::process::id(),
-            Timestamp::now().as_nanosecond()
+            Timestamp::now().as_nanosecond(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("reminders.json")
@@ -268,6 +313,29 @@ mod tests {
             at_ms: Timestamp::now().as_millisecond() + in_ms,
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn a_reminder_kept_or_forgotten_by_another_process_counts_for_the_one_that_hands_over() {
+        let path = folder();
+        let (send, due) = mpsc::channel();
+        let running = Reminders::start(path.clone(), move |r| send.send(r).unwrap());
+        running.add(reminder(3_600_000, "Call Anna")).unwrap();
+        // `trice do` keeps one and forgets another in the same file.
+        let asked = Reminders::open(path.clone());
+        asked.add(reminder(300, "Stretch")).unwrap();
+        asked.forget("Anna").unwrap();
+        running.glance();
+        assert_eq!(
+            due.recv_timeout(Duration::from_secs(5)).unwrap().text,
+            "Stretch"
+        );
+        // What the running one keeps next does not bring Anna back.
+        running
+            .add(reminder(3_600_000, "Water the plants"))
+            .unwrap();
+        let texts: Vec<String> = read(&path).into_iter().map(|r| r.text).collect();
+        assert_eq!(texts, ["Water the plants"]);
     }
 
     #[test]

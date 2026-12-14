@@ -19,6 +19,8 @@ use crate::gesture::{Chore, Desktop, Hands, Keys};
 use crate::insert::Inserter;
 use crate::parts::PartState;
 use crate::plan::{self, Plan};
+use crate::reminders::Reminders;
+use crate::routines::{Clock, Routines};
 use crate::term::{self, Tone};
 use crate::{learned, servers, settings};
 
@@ -28,6 +30,22 @@ const LIMIT: Duration = Duration::from_secs(10 * 60);
 
 /// What the request comes from, as the model hears it.
 const FROM: &str = "Trice's command line";
+
+/// The desktop a request works on. While Trice runs in the background, the
+/// request keeps reminders and routines in the files that instance watches,
+/// and it hands them over when their time comes; without it there is no one
+/// to, and the verbs say so.
+fn desktop(paths: &Paths, hands: Hands) -> Desktop {
+    if !matches!(
+        crate::background::state(paths),
+        crate::background::State::Running(_)
+    ) {
+        return Desktop::new(None, Some(hands));
+    }
+    let reminders = Reminders::open(paths.reminders.clone());
+    let routines = Routines::open(paths.routines.clone(), Clock::system());
+    Desktop::new(Some(Arc::new(reminders)), Some(hands)).with_routines(Arc::new(routines))
+}
 
 /// What the main thread, which types, is sent while the request runs.
 enum Message {
@@ -86,7 +104,7 @@ pub fn run(paths: &Paths, text: &str, options: Options) -> Result<(), String> {
     };
     let screen = Arc::new(Screen::new(place, Lasts::Job));
     let verbs = Verbs::builtin_cached(
-        Arc::new(Desktop::new(None, Some(hands)).with_screen(screen)),
+        Arc::new(desktop(paths, hands).with_screen(screen)),
         &paths.root.join("compiled"),
     )
     .map_err(|e| format!("the verbs could not load: {e}"))?;
@@ -126,7 +144,7 @@ pub fn run(paths: &Paths, text: &str, options: Options) -> Result<(), String> {
             let mut reply = provider.answer(&question, Some(&verbs), &ask, |run| {
                 let mut live = Live::lock();
                 live.clear();
-                shown = show(run, shown, false, color, &mut out);
+                shown = show(&run.lines, shown, false, color, &mut out);
                 live.text = status_text(run);
                 live.draw();
                 drop(live);
@@ -166,7 +184,7 @@ pub fn run(paths: &Paths, text: &str, options: Options) -> Result<(), String> {
                     }
                 }
             }
-            show_now(&reply.run, shown, color, &mut out);
+            show_end(&reply.run, shown, color, &mut out);
             // As for a gesture: what a verb did stands even if the words
             // after it failed.
             let acted = !reply.undo.is_empty()
@@ -442,32 +460,52 @@ fn open_windows() -> String {
 fn show_now(run: &Run, from: usize, color: bool, out: &mut impl Write) -> usize {
     let mut live = Live::lock();
     live.clear();
-    show(run, from, true, color, out)
+    show(&run.lines, from, true, color, out)
 }
 
-/// Writes the lines of `run` from number `from` on that will not change
-/// any more, or all of them once it is `over`; returns how many are out.
-/// `color` marks the steps in green and amber.
-fn show(run: &Run, from: usize, over: bool, color: bool, out: &mut impl Write) -> usize {
+/// Writes what is left of `run` once it is over, and how each part of a
+/// split request came out, before the closing words. A part changes while
+/// the run goes on, so the parts wait for its end.
+fn show_end(run: &Run, from: usize, color: bool, out: &mut impl Write) {
+    let mut live = Live::lock();
+    live.clear();
+    end(run, from, color, out);
+}
+
+fn end(run: &Run, from: usize, color: bool, out: &mut impl Write) {
+    let lines = &run.lines;
+    let closing = from < lines.len() && matches!(lines.last(), Some(Line::Said { .. }));
+    let body = lines.len() - usize::from(closing);
+    show(&lines[..body], from, true, color, out);
+    for line in lines {
+        if let Line::Part { text, state } = line {
+            let state = match state {
+                PartState::Waiting => "waiting",
+                PartState::Running => "running",
+                PartState::Done => "done",
+                PartState::NeedsYou => "needs you",
+                PartState::Failed => "failed",
+            };
+            let _ = writeln!(out, "{text} ({state})");
+        }
+    }
+    show(lines, body, true, color, out);
+}
+
+/// Writes the lines from number `from` on that will not change any more,
+/// or all of them once it is `over`; returns how many are out. `color`
+/// marks the steps in green and amber. Parts are left to [`show_end`].
+fn show(lines: &[Line], from: usize, over: bool, color: bool, out: &mut impl Write) -> usize {
     let mut shown = from;
-    for (at, line) in run.lines.iter().enumerate().skip(from) {
-        let last = at + 1 == run.lines.len();
+    for (at, line) in lines.iter().enumerate().skip(from) {
+        let last = at + 1 == lines.len();
         let text = match line {
             Line::Said { .. } if last && !over => break,
             Line::Step {
                 state: Step::Running,
                 ..
             } if !over => break,
-            Line::Part { text, state } => {
-                let state = match state {
-                    PartState::Waiting => "waiting",
-                    PartState::Running => "running",
-                    PartState::Done => "done",
-                    PartState::NeedsYou => "needs you",
-                    PartState::Failed => "failed",
-                };
-                format!("{text} ({state})")
-            }
+            Line::Part { .. } => String::new(),
             Line::Said { text } => text.trim().to_owned(),
             Line::Step { text, state } => {
                 let mark = match state {
@@ -596,17 +634,56 @@ mod tests {
             lines: vec![said("Opening it."), step("Opening the page", Step::Running)],
         };
         let mut out = Vec::new();
-        let shown = show(&run, 0, false, false, &mut out);
+        let shown = show(&run.lines, 0, false, false, &mut out);
         assert_eq!(shown, 1, "the running step may still change");
         run.lines[1] = step("Opened the page", Step::Done);
         run.lines.push(said("It is open"));
-        let shown = show(&run, shown, false, false, &mut out);
+        let shown = show(&run.lines, shown, false, false, &mut out);
         assert_eq!(shown, 2, "the words may still grow");
         run.lines[2] = said("It is open.");
-        show(&run, shown, true, false, &mut out);
+        show(&run.lines, shown, true, false, &mut out);
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "Opening it.\n  ✓ Opened the page\nIt is open.\n"
+        );
+    }
+
+    #[test]
+    fn the_parts_are_shown_at_the_end_as_they_came_out() {
+        let part = |text: &str, state| Line::Part {
+            text: text.into(),
+            state,
+        };
+        let step = |text: &str| Line::Step {
+            text: text.into(),
+            state: Step::Done,
+        };
+        let mut run = Run {
+            parts: Default::default(),
+            lines: vec![
+                step("It is 18:59 in Tokyo."),
+                part("The time in Tokyo", PartState::Done),
+                part("250 euros in yen", PartState::Running),
+                step("250 EUR is 43,602.50 JPY."),
+            ],
+        };
+        let mut out = Vec::new();
+        let shown = show(&run.lines, 0, false, false, &mut out);
+        run.lines[2] = part("250 euros in yen", PartState::Done);
+        run.lines.push(Line::Said {
+            text: "It is 18:59 there, and 250 euros are 43,602.50 yen.".into(),
+        });
+        end(&run, shown, false, &mut out);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "  ✓ It is 18:59 in Tokyo.
+  ✓ 250 EUR is 43,602.50 JPY.
+\
+             The time in Tokyo (done)
+250 euros in yen (done)
+\
+             It is 18:59 there, and 250 euros are 43,602.50 yen.
+"
         );
     }
 
@@ -626,13 +703,13 @@ mod tests {
             ],
         };
         let mut plain = Vec::new();
-        show(&run, 0, true, false, &mut plain);
+        show(&run.lines, 0, true, false, &mut plain);
         assert_eq!(
             String::from_utf8(plain).unwrap(),
             "  ✓ Opened the page\n  ✗ Clicked Save\n"
         );
         let mut colored = Vec::new();
-        show(&run, 0, true, true, &mut colored);
+        show(&run.lines, 0, true, true, &mut colored);
         assert_eq!(
             String::from_utf8(colored).unwrap(),
             "  \x1b[32m✓\x1b[0m Opened the page\n  \x1b[33m✗\x1b[0m Clicked Save\n"
