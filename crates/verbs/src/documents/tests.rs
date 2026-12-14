@@ -652,6 +652,68 @@ fn what_would_be_lost_is_never_overwritten_without_a_yes() {
 }
 
 #[test]
+fn a_pdf_is_set_on_pages_read_back_and_undone() {
+    let p = Profile::new("pdf");
+    let run = |json: &str| write::run(&p.folders(), json, &no(), files::MOST_BYTES);
+    let long = "Die Grüße gehen an Jörg, der für 12,50 € „Äpfel“ kauft – und nicht mehr. "
+        .repeat(6)
+        + "Draußen sind es −1\u{202F}°C, Preise ≤ 3 € → gut.";
+    let text = format!(
+        "# Einkauf\n{long}\n## Liste\n- Milch\n- Brot\n\n1. Erst\n2. Dann\n\n| Was | Preis |\n|---|---|\n| Eier | 2,40 € |\n| Ein_sehr_langes_Wort_ohne_jede_Lücke_das_nicht_in_eine_Spalte_passt_und_umbrechen_muss | 1 € |"
+    );
+    let json = serde_json::json!({"path": "Documents/Notiz.pdf", "text": text}).to_string();
+    let (said, kept) = run(&json).unwrap();
+    assert_eq!(
+        said,
+        "Created Notiz.pdf: 2 headings, 1 paragraph, 4 list items, 1 table."
+    );
+    let bytes = std::fs::read(p.root.join("Documents/Notiz.pdf")).unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+    let shown = read(&p.folders(), "Notiz.pdf", &select(), BUDGET).unwrap();
+    for part in [
+        "Einkauf",
+        "Grüße",
+        "Jörg",
+        "12,50 €",
+        "„Äpfel“",
+        "-1 °C",
+        "Preise <=",
+        "€ -> gut",
+        "• Milch",
+        "1. Erst",
+        "2. Dann",
+        "Eier",
+    ] {
+        assert!(shown.contains(part), "{part} in {shown}");
+    }
+    kept.unwrap().put_back().unwrap();
+    assert!(!p.root.join("Documents/Notiz.pdf").exists());
+
+    // A long text goes on as many pages as it needs.
+    let many = (1..=120)
+        .map(|n| format!("Zeile {n} mit etwas Text."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let json = serde_json::json!({"path": "Documents/Lang.pdf", "text": many}).to_string();
+    run(&json).unwrap();
+    let shown = read(&p.folders(), "Lang.pdf", &select(), BUDGET).unwrap();
+    assert!(
+        shown.contains("page 3") && shown.contains("Zeile 120"),
+        "{shown}"
+    );
+
+    // What the fonts cannot show is refused, not left out.
+    let json =
+        serde_json::json!({"path": "Documents/Zeichen.pdf", "text": "# 你好 world 🙂"}).to_string();
+    let said = run(&json).unwrap_err();
+    assert!(
+        said.contains("“你”, “好”, “🙂”") && said.contains("Write a .docx"),
+        "{said}"
+    );
+    assert!(!p.root.join("Documents/Zeichen.pdf").exists());
+}
+
+#[test]
 fn text_markdown_and_word_documents_are_written_read_back_and_undone() {
     let p = Profile::new("write");
     let run = |json: &str| write::run(&p.folders(), json, &no(), files::MOST_BYTES);
