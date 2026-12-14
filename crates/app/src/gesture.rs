@@ -3101,8 +3101,11 @@ impl trice_verbs::Desktop for Desktop {
     }
 
     fn waiting(&self) -> Vec<String> {
-        let reminders = self.reminders.as_deref().and_then(Reminders::listing);
-        let routines = self.routines.as_deref().and_then(Routines::listing);
+        // Nothing waiting is said in words, so the model knows the list is
+        // whole rather than guessing that it cannot see it.
+        let none = |list: Option<String>| list.unwrap_or_else(|| "none".into());
+        let reminders = self.reminders.as_deref().map(|r| none(r.listing()));
+        let routines = self.routines.as_deref().map(|r| none(r.listing()));
         [
             reminders.map(|list| format!("Reminders waiting: {list}")),
             routines.map(|list| format!("Routines kept: {list}")),
@@ -3283,6 +3286,19 @@ mod tests {
         for said in refused {
             assert!(trice_core::says_needs_screen(&said), "{said}");
         }
+    }
+
+    #[test]
+    fn the_model_is_told_when_nothing_waits() {
+        use trice_verbs::Desktop as _;
+        assert!(Desktop::new(None, None).waiting().is_empty());
+        let path =
+            std::env::temp_dir().join(format!("trice-nothing-waits-{}.json", std::process::id()));
+        let reminders = Arc::new(Reminders::open(path));
+        assert_eq!(
+            Desktop::new(Some(reminders), None).waiting(),
+            vec!["Reminders waiting: none".to_owned()]
+        );
     }
 
     #[test]
