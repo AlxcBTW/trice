@@ -1423,6 +1423,11 @@ impl Verbs {
         }
     }
 
+    /// The user's home folder, where Trice reaches files.
+    pub fn home(&self) -> Option<std::path::PathBuf> {
+        self.desktop.folder_path(Folder::Home)
+    }
+
     /// What waits for its time on the desktop: see `Desktop::waiting`.
     pub fn waiting(&self) -> Vec<String> {
         self.desktop.waiting()
