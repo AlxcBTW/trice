@@ -1,6 +1,6 @@
 {
   "name": "open-link",
-  "does": "Opens a web page in the user's default browser. Use it when the user asks to open, show or go to a website or a link.",
+  "does": "Opens a web page in the user's default browser. Use it when the user asks to open, show or go to a website or a link. When the user names another browser, open that one with open-app and type the address into its address bar instead.",
   "input": {
     "type": "object",
     "properties": {

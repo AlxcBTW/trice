@@ -1,7 +1,10 @@
 //! Routines the user asked for: a request and when it repeats. They wait
 //! on disk, so a restart keeps them, and a thread of their own hands each
 //! one over when its time comes. What runs them is the gesture loop; here
-//! is only what is kept, when each is due, and the line they wait in.
+//! is only what is kept, when each is due, and the line they wait in. The
+//! file is what is kept: `trice do` keeps and stops routines in it while
+//! the running Trice hands them over, and each reads it again before it
+//! changes anything.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -108,6 +111,21 @@ impl Routines {
         Self { shared }
     }
 
+    /// The routines kept in `path`, to keep and stop from a process that
+    /// hands none over, such as `trice do`: the running Trice reads the
+    /// file again and hands them over.
+    pub fn open(path: PathBuf, clock: Clock) -> Self {
+        let kept = read(&path);
+        Self {
+            shared: Arc::new(Shared {
+                path,
+                clock,
+                kept: Mutex::new(kept),
+                changed: Condvar::new(),
+            }),
+        }
+    }
+
     /// Keeps the routine and says when it runs first.
     pub fn add(&self, request: &str, schedule: &Schedule) -> Result<Timestamp, String> {
         schedule.check()?;
@@ -207,9 +225,22 @@ impl Routines {
 }
 
 impl Shared {
+    /// What is kept, as the file says now: another process may have
+    /// changed it. What is held stays when the file cannot be read.
     fn lock(&self) -> MutexGuard<'_, Vec<Routine>> {
-        self.kept.lock().unwrap_or_else(|e| e.into_inner())
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(now) = reread(&self.path) {
+            *kept = now;
+        }
+        kept
     }
+}
+
+/// What `path` holds; none when it cannot be read now, which leaves the
+/// file as it is.
+fn reread(path: &Path) -> Option<Vec<Routine>> {
+    std::fs::metadata(path).ok()?;
+    load(path).ok()
 }
 
 /// Counts every routine in `kept` forward to `now`: each whose time has
@@ -243,9 +274,9 @@ fn advance(kept: &mut [Routine], now: Timestamp, zone: &TimeZone) -> (Vec<Due>, 
 }
 
 /// Sleeps until the next routine is due, or something changed, and hands
-/// over every routine whose time has come. It writes the list only after
-/// handing them over: a crash in between brings one back twice rather than
-/// never.
+/// over every routine whose time has come. It writes the list before it
+/// hands them over, so the file, which another process reads, already
+/// counts each run.
 fn watch(shared: &Shared, due: &impl Fn(Due)) {
     let mut kept = shared.lock();
     loop {
@@ -253,12 +284,12 @@ fn watch(shared: &Shared, due: &impl Fn(Due)) {
         let zone = (shared.clock.zone)();
         let (ready, moved) = advance(&mut kept, now, &zone);
         if moved {
-            drop(kept);
-            ready.into_iter().for_each(due);
-            kept = shared.lock();
             if let Err(e) = write(&shared.path, &kept) {
                 eprintln!("trice: the routines could not be written: {e}");
             }
+            drop(kept);
+            ready.into_iter().for_each(due);
+            kept = shared.lock();
             continue;
         }
         let next = kept.iter().filter_map(|routine| routine.next(&zone)).min();
@@ -271,6 +302,9 @@ fn watch(shared: &Shared, due: &impl Fn(Due)) {
             .wait_timeout(kept, sleep)
             .unwrap_or_else(|e| e.into_inner())
             .0;
+        if let Some(now) = reread(&shared.path) {
+            *kept = now;
+        }
     }
 }
 
@@ -375,11 +409,15 @@ mod tests {
 
     use super::*;
 
+    /// A file of its own for each test: tests run at once, and the clock
+    /// may show two of them the same time.
     fn folder() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "trice-routines-{}-{}",
+            "trice-routines-{}-{}-{}",
             std::process::id(),
-            Timestamp::now().as_nanosecond()
+            Timestamp::now().as_nanosecond(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("routines.json")
@@ -610,6 +648,29 @@ mod tests {
         )
         .unwrap();
         assert!(load(&path).unwrap_err().contains("is not a time of day"));
+    }
+
+    #[test]
+    fn a_routine_kept_or_stopped_by_another_process_counts_for_the_one_that_hands_over() {
+        let now = Arc::new(AtomicI64::new(berlin_ms("2024-03-08T10:00")));
+        let (send, due) = mpsc::channel();
+        let path = folder();
+        let running = Routines::start(path.clone(), clock(&now), move |d| send.send(d).unwrap());
+        running.add("Calendar", &weekdays_at("08:00")).unwrap();
+        // `trice do` keeps one and stops another in the same file.
+        let asked = Routines::open(path.clone(), clock(&now));
+        asked.add("Stretch", &Schedule::every(60).unwrap()).unwrap();
+        asked.forget("Calendar").unwrap();
+        now.store(berlin_ms("2024-03-08T11:00:10"), Ordering::SeqCst);
+        running.glance();
+        let handed = due.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(handed.routine.request, "Stretch");
+        assert!(due.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(!running.keeps(&routine(
+            "Calendar",
+            weekdays_at("08:00"),
+            "2024-03-08T10:00"
+        )));
     }
 
     #[test]

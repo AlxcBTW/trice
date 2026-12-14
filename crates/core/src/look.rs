@@ -834,17 +834,28 @@ const FOR_GOOD: &[&str] = &[
 ];
 
 /// Words that name a field whose Enter only searches or goes to an address.
+/// German joins its words, so the bars are named whole: Chrome's is the
+/// "Adress- und Suchleiste".
 const SEARCHES: &[&str] = &[
     "search",
     "find",
     "filter",
     "address",
     "url",
+    "searchbox",
+    "omnibox",
     "suche",
     "suchen",
     "durchsuchen",
     "finden",
     "adresse",
+    "adress",
+    "adressleiste",
+    "adresszeile",
+    "adressfeld",
+    "suchleiste",
+    "suchfeld",
+    "suchbegriff",
     "recherche",
     "rechercher",
     "buscar",
@@ -1165,6 +1176,13 @@ mod tests {
             Reach::Own
         );
         assert_eq!(press("enter", Some(&field("Suchen"))), Reach::Own);
+        assert_eq!(
+            press("enter", Some(&field("Adress- und Suchleiste"))),
+            Reach::Own
+        );
+        assert_eq!(press("enter", Some(&field("Suchfeld"))), Reach::Own);
+        // A recipient is no address bar.
+        assert_eq!(press("enter", Some(&field("Adressat"))), Reach::Others);
         let mut choice = field("Font");
         choice.kind = Kind::Choice;
         assert_eq!(press("enter", Some(&choice)), Reach::Own);
