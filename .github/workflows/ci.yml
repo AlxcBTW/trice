@@ -94,6 +94,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
         with:
           key: libreoffice
@@ -101,6 +103,8 @@ jobs:
         run: choco install libreoffice-fresh -y --no-progress
       - name: A LibreOffice field gets keys, not a value
         run: cargo test -p trice-desktop a_libreoffice_field_gets_keys_and_not_a_value -- --ignored --nocapture
+      - name: LibreOffice shows what formulas come to after a change
+        run: cargo test -p trice-verbs libreoffice_shows_what_formulas_come_to_after_a_change -- --ignored --nocapture
 
   # The macOS desktop path on a real macOS desktop: TextEdit's window is read
   # through the Accessibility API, typed into and operated. A hosted runner

@@ -662,6 +662,160 @@ fn a_csv_file_gets_what_a_formula_comes_to() {
     assert!(refused.contains("cannot read as one number"), "{refused}");
 }
 
+/// A workbook whose part `xl/workbook.xml` ends in `calc`, with the sheets
+/// Orders and Summary holding `orders` and `summary` as their data.
+fn book_of(calc: &str, orders: &str, summary: &str) -> Vec<u8> {
+    let workbook = format!(
+        r#"<workbook xmlns="x" xmlns:r="r"><sheets><sheet name="Orders" sheetId="1" r:id="rId1"/><sheet name="Summary" sheetId="2" r:id="rId2"/></sheets>{calc}</workbook>"#
+    );
+    let sheet =
+        |data: &str| format!(r#"<worksheet xmlns="x"><sheetData>{data}</sheetData></worksheet>"#);
+    zip_of(&[
+        ("[Content_Types].xml", "<Types/>"),
+        ("_rels/.rels", ROOT_RELS),
+        ("xl/workbook.xml", &workbook),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="r"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>"#,
+        ),
+        ("xl/worksheets/sheet1.xml", &sheet(orders)),
+        ("xl/worksheets/sheet2.xml", &sheet(summary)),
+    ])
+}
+
+#[test]
+fn a_change_works_out_again_every_formula_that_reads_it() {
+    let p = Profile::new("settle");
+    let orders = concat!(
+        r#"<row r="2"><c r="B2"><v>2</v></c><c r="C2"><v>3</v></c><c r="D2"><f t="shared" ref="D2:D3" si="0">B2*C2</f><v>6</v></c><c r="E2"><f>B9*2</f><v>0</v></c></row>"#,
+        r#"<row r="3"><c r="B3"><v>4</v></c><c r="C3"><v>3</v></c><c r="D3"><f t="shared" si="0"/><v>12</v></c><c r="E3" t="str"><f>IF(B3&gt;5,"big","small")</f><v>small</v></c></row>"#,
+        r#"<row r="4"><c r="D4"><f>SUM(D2:D3)</f><v>18</v></c></row>"#,
+    );
+    let summary = concat!(
+        r#"<row r="1"><c r="A1"><f>Orders!D4*2</f><v>36</v></c></row>"#,
+        r#"<row r="2"><c r="A2"><f>'Orders'!B9+1</f><v>1</v></c></row>"#,
+        r#"<row r="3"><c r="A3"><f>A1+1</f><v>37</v></c></row>"#,
+    );
+    let path = p.root.join("Documents/orders.xlsx");
+    std::fs::write(
+        &path,
+        book_of(r#"<calcPr calcId="191029"/>"#, orders, summary),
+    )
+    .unwrap();
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"orders.xlsx","edits":[{"op":"set","cell":"B3","value":10}]}"#,
+    )
+    .unwrap();
+    assert!(
+        said.contains(
+            "worked out again the formulas that read the changed cells: D3 = 30, D4 = 36"
+        ),
+        "{said}"
+    );
+    for name in ["E3", "Summary!A1", "Summary!A3"] {
+        assert!(said.contains(name), "{name} in {said}");
+    }
+    assert!(
+        said.contains("the app works them out again when it opens the file"),
+        "{said}"
+    );
+    let parts = parts_of(&std::fs::read(&path).unwrap());
+    let text = |part: &str| String::from_utf8(parts[part].clone()).unwrap();
+    let (first, second) = (
+        text("xl/worksheets/sheet1.xml"),
+        text("xl/worksheets/sheet2.xml"),
+    );
+    for kept in [
+        r#"<c r="D2"><f t="shared" ref="D2:D3" si="0">B2*C2</f><v>6</v></c>"#,
+        r#"<c r="D3"><f t="shared" si="0"/><v>30</v></c>"#,
+        r#"<c r="E2"><f>B9*2</f><v>0</v></c>"#,
+        r#"<c r="E3"><f>IF(B3&gt;5,"big","small")</f></c>"#,
+        r#"<c r="D4"><f>SUM(D2:D3)</f><v>36</v></c>"#,
+    ] {
+        assert!(first.contains(kept), "{kept} in {first}");
+    }
+    for kept in [
+        r#"<c r="A1"><f>Orders!D4*2</f></c>"#,
+        r#"<c r="A2"><f>'Orders'!B9+1</f><v>1</v></c>"#,
+        r#"<c r="A3"><f>A1+1</f></c>"#,
+    ] {
+        assert!(second.contains(kept), "{kept} in {second}");
+    }
+    let shown = read(&p.folders(), "orders.xlsx", &select(), BUDGET).unwrap();
+    for cell in [
+        "D3=30 (=",
+        r#"E3=(=IF(B3>5,"big","small")) not worked out yet"#,
+    ] {
+        assert!(shown.contains(cell), "{cell} in {shown}");
+    }
+    assert!(
+        text("xl/workbook.xml").contains(r#"<calcPr calcId="191029" fullCalcOnLoad="1"/>"#),
+        "{}",
+        text("xl/workbook.xml")
+    );
+
+    // A formula Trice writes is worked out again when a later edit changes
+    // what it reads.
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"orders.xlsx","edits":[{"op":"formula","cell":"F2","formula":"=B2+B3"},{"op":"set","cell":"B2","value":7}]}"#,
+    )
+    .unwrap();
+    for worked in ["F2 = 17", "D2 = 21", "D4 = 51"] {
+        assert!(said.contains(worked), "{worked} in {said}");
+    }
+    let first = String::from_utf8(
+        parts_of(&std::fs::read(&path).unwrap())["xl/worksheets/sheet1.xml"].clone(),
+    )
+    .unwrap();
+    assert!(
+        first.contains(r#"<c r="F2"><f>B2+B3</f><v>17</v></c>"#),
+        "{first}"
+    );
+
+    // Without a formula Trice cannot work out, the workbook part stays as
+    // it was; with one, the mark goes where a workbook keeps it.
+    let plain = book_of(
+        "",
+        r#"<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>A1*2</f><v>2</v></c></row>"#,
+        "",
+    );
+    std::fs::write(&path, &plain).unwrap();
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"orders.xlsx","edits":[{"op":"set","cell":"A1","value":4}]}"#,
+    )
+    .unwrap();
+    assert!(
+        said.contains("B1 = 8") && !said.contains("cleared"),
+        "{said}"
+    );
+    let parts = parts_of(&std::fs::read(&path).unwrap());
+    assert_eq!(
+        parts["xl/workbook.xml"],
+        parts_of(&plain)["xl/workbook.xml"]
+    );
+    let named = book_of(
+        "<definedNames/>",
+        r#"<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>A1*Rate</f><v>2</v></c></row>"#,
+        "",
+    );
+    std::fs::write(&path, named).unwrap();
+    edit_json(
+        &p,
+        r#"{"path":"orders.xlsx","edits":[{"op":"set","cell":"A1","value":4}]}"#,
+    )
+    .unwrap();
+    let workbook =
+        String::from_utf8(parts_of(&std::fs::read(&path).unwrap())["xl/workbook.xml"].clone())
+            .unwrap();
+    assert!(
+        workbook.ends_with(r#"<definedNames/><calcPr fullCalcOnLoad="1"/></workbook>"#),
+        "{workbook}"
+    );
+}
+
 fn book_with_formula() -> Vec<u8> {
     zip_of(&[
         ("[Content_Types].xml", "<Types/>"),
@@ -1052,4 +1206,87 @@ fn a_long_folder_is_read_a_page_at_a_time() {
     let rest = read(&p.folders(), "Downloads", &rest, BUDGET).unwrap();
     assert!(rest.contains("\nf200.txt") && rest.contains("\nf204.txt"));
     assert!(rest.ends_with("That was 201 to 205 of 205."), "{rest}");
+}
+
+/// LibreOffice shows what each formula comes to after Trice changed a cell
+/// it reads, also in a workbook Excel saved, whose values LibreOffice
+/// trusts: a formula Trice works out has its new value, and one it cleared
+/// is worked out by LibreOffice. Run where LibreOffice is installed, with
+/// `SOFFICE` naming its program when it is not in the usual place.
+#[test]
+#[ignore = "needs LibreOffice"]
+fn libreoffice_shows_what_formulas_come_to_after_a_change() {
+    let soffice = std::env::var("SOFFICE")
+        .unwrap_or_else(|_| r"C:\Program Files\LibreOffice\program\soffice.exe".into());
+    let p = Profile::new("calc");
+    edit_json(
+        &p,
+        r#"{"path":"Documents/calc.xlsx","new":true,"edits":[
+            {"op":"append-rows","rows":[[4]]},
+            {"op":"formula","cell":"B1","formula":"=A1*2"}]}"#,
+    )
+    .unwrap();
+    // Make it a workbook Excel saved, with a formula Trice cannot work out.
+    let path = p.root.join("Documents/calc.xlsx");
+    let mut parts = parts_of(&std::fs::read(&path).unwrap());
+    let sheet = String::from_utf8(parts["xl/worksheets/sheet1.xml"].clone()).unwrap();
+    let sheet = sheet.replace(
+        "</v></c></row>",
+        r#"</v></c><c r="C1" t="str"><f>IF(A1&gt;4,"big","small")</f><v>small</v></c></row>"#,
+    );
+    assert!(sheet.contains("small"), "{sheet}");
+    parts.insert("xl/worksheets/sheet1.xml".into(), sheet.into_bytes());
+    let types = String::from_utf8(parts["[Content_Types].xml"].clone()).unwrap();
+    let types = types.replace(
+        "</Types>",
+        r#"<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>"#,
+    );
+    assert!(types.contains("docProps/app.xml"), "{types}");
+    parts.insert("[Content_Types].xml".into(), types.into_bytes());
+    parts.insert(
+        "docProps/app.xml".into(),
+        br#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application><AppVersion>16.0300</AppVersion></Properties>"#.to_vec(),
+    );
+    let rels = String::from_utf8(parts["_rels/.rels"].clone()).unwrap();
+    let rels = rels.replace(
+        "</Relationships>",
+        r#"<Relationship Id="rIdApp" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>"#,
+    );
+    assert!(rels.contains("rIdApp"), "{rels}");
+    parts.insert("_rels/.rels".into(), rels.into_bytes());
+    let named: Vec<(&str, String)> = parts
+        .iter()
+        .map(|(name, data)| (name.as_str(), String::from_utf8(data.clone()).unwrap()))
+        .collect();
+    let borrowed: Vec<(&str, &str)> = named.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    std::fs::write(&path, zip_of(&borrowed)).unwrap();
+
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"calc.xlsx","edits":[{"op":"set","cell":"A1","value":5}]}"#,
+    )
+    .unwrap();
+    assert!(said.contains("B1 = 10") && said.contains("C1"), "{said}");
+
+    let out = p.root.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let profile = format!(
+        "-env:UserInstallation=file:///{}",
+        p.root.join("lo").display().to_string().replace('\\', "/")
+    );
+    let status = std::process::Command::new(&soffice)
+        .args([
+            profile.as_str(),
+            "--headless",
+            "--convert-to",
+            "csv",
+            "--outdir",
+        ])
+        .arg(&out)
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let csv = std::fs::read_to_string(out.join("calc.csv")).unwrap();
+    assert_eq!(csv.trim(), "5,10,big");
 }

@@ -673,6 +673,203 @@ fn round(x: f64, digits: i32) -> f64 {
     }
 }
 
+/// A rectangle of cells a formula reads, on the sheet named or, without a
+/// name, on the formula's own.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Area {
+    pub sheet: Option<String>,
+    pub first: Cell,
+    pub last: Cell,
+}
+
+impl Area {
+    /// Whether the area holds `cell`, on whatever sheet it is.
+    pub(crate) fn holds(&self, cell: Cell) -> bool {
+        (self.first.row..=self.last.row).contains(&cell.row)
+            && (self.first.column..=self.last.column).contains(&cell.column)
+    }
+}
+
+/// What a word in a formula names where it stands for cells.
+enum Part {
+    Cell(Cell),
+    Column(u32),
+    Row(u32),
+}
+
+/// The cells any formula a spreadsheet keeps may read, as far as Trice can
+/// tell without working it out: every reference and range in it, on its
+/// own sheet or another. `None` when nothing bounds what it reads: a
+/// defined name, INDIRECT or OFFSET, a table, another file, several sheets
+/// at once or a spilled range.
+pub(crate) fn reach(text: &str) -> Option<Vec<Area>> {
+    #[derive(PartialEq)]
+    enum T {
+        Word(String),
+        Quoted(String),
+        Bang,
+        Colon,
+        Open,
+        Hash,
+        Other,
+    }
+    let chars: Vec<char> = text.trim().trim_start_matches('=').chars().collect();
+    let mut toks = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '\\');
+        match c {
+            '"' | '\'' => {
+                let mut quoted = String::new();
+                i += 1;
+                loop {
+                    match chars.get(i) {
+                        None => return None,
+                        Some(&q) if q == c && chars.get(i + 1) == Some(&c) => {
+                            quoted.push(c);
+                            i += 2;
+                        }
+                        Some(&q) if q == c => break,
+                        Some(&q) => {
+                            quoted.push(q);
+                            i += 1;
+                        }
+                    }
+                }
+                i += 1;
+                if c == '\'' {
+                    toks.push(T::Quoted(quoted));
+                }
+            }
+            '[' | ']' => return None,
+            '!' => (toks.push(T::Bang), i += 1).1,
+            ':' => (toks.push(T::Colon), i += 1).1,
+            '(' => (toks.push(T::Open), i += 1).1,
+            // An error such as #REF! or #N/A is a value; # right after a
+            // cell spills it.
+            '#' => {
+                let spills = i > 0 && (word(chars[i - 1]) || chars[i - 1] == ')');
+                i += 1;
+                match spills || !chars.get(i).is_some_and(|c| c.is_alphabetic()) {
+                    true => toks.push(T::Hash),
+                    false => {
+                        while chars
+                            .get(i)
+                            .is_some_and(|&c| c.is_alphanumeric() || matches!(c, '/' | '_'))
+                        {
+                            i += 1;
+                        }
+                        if matches!(chars.get(i), Some('!' | '?')) {
+                            i += 1;
+                        }
+                    }
+                }
+            }
+            c if word(c) => {
+                let start = i;
+                while i < chars.len() && word(chars[i]) {
+                    i += 1;
+                }
+                toks.push(T::Word(chars[start..i].iter().collect()));
+            }
+            _ => (toks.push(T::Other), i += 1).1,
+        }
+    }
+    let part = |word: &str| -> Option<Part> {
+        if let Some(r) = reference(word) {
+            return Some(Part::Cell(r.cell));
+        }
+        let bare = word.strip_prefix('$').unwrap_or(word);
+        if let Some(column) = column_number(bare) {
+            return Some(Part::Column(column));
+        }
+        bare.parse::<u32>()
+            .ok()
+            .filter(|row| (1..=MOST_ROWS).contains(row))
+            .map(Part::Row)
+    };
+    let mut areas = Vec::new();
+    let mut at = 0;
+    while at < toks.len() {
+        let next = toks.get(at + 1);
+        let sheet = match (&toks[at], next) {
+            (T::Quoted(name), Some(T::Bang)) => Some(name.clone()),
+            (T::Word(name), Some(T::Bang)) => Some(name.clone()),
+            (T::Quoted(_) | T::Bang | T::Hash, _) => return None,
+            (T::Word(name), Some(T::Open)) => {
+                let name = name.to_ascii_uppercase();
+                let name = name.rsplit('.').next().unwrap_or(&name);
+                if matches!(name, "INDIRECT" | "OFFSET") {
+                    return None;
+                }
+                at += 1;
+                continue;
+            }
+            (T::Word(_), _) => None,
+            _ => {
+                at += 1;
+                continue;
+            }
+        };
+        if sheet.is_some() {
+            at += 2;
+        }
+        let Some(T::Word(word)) = toks.get(at) else {
+            return None;
+        };
+        let to = match (toks.get(at + 1), toks.get(at + 2)) {
+            (Some(T::Colon), Some(T::Word(to))) => Some(to),
+            _ => None,
+        };
+        at += if to.is_some() { 3 } else { 1 };
+        if matches!(toks.get(at), Some(T::Bang | T::Hash)) {
+            return None;
+        }
+        let (first, last) = match (part(word), to.map(|to| part(to))) {
+            (Some(Part::Cell(a)), None) => (a, a),
+            (Some(Part::Cell(a)), Some(Some(Part::Cell(b)))) => (a, b),
+            (Some(Part::Column(a)), Some(Some(Part::Column(b)))) => (
+                Cell { row: 1, column: a },
+                Cell {
+                    row: MOST_ROWS,
+                    column: b,
+                },
+            ),
+            (Some(Part::Row(a)), Some(Some(Part::Row(b)))) => (
+                Cell { row: a, column: 0 },
+                Cell {
+                    row: b,
+                    column: MOST_COLUMNS - 1,
+                },
+            ),
+            // A number, or TRUE or FALSE, on its own.
+            (_, None) if sheet.is_none() && !word.starts_with(|c: char| c.is_alphabetic()) => {
+                continue;
+            }
+            (_, None)
+                if sheet.is_none()
+                    && ["TRUE", "FALSE"].contains(&word.to_ascii_uppercase().as_str()) =>
+            {
+                continue;
+            }
+            _ => return None,
+        };
+        areas.push(Area {
+            sheet,
+            first: Cell {
+                row: first.row.min(last.row),
+                column: first.column.min(last.column),
+            },
+            last: Cell {
+                row: first.row.max(last.row),
+                column: first.column.max(last.column),
+            },
+        });
+    }
+    Some(areas)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -774,5 +971,68 @@ mod tests {
         let refused = huge.value(&full, Some((MOST_ROWS, MOST_COLUMNS - 1)));
         assert!(refused.unwrap_err().contains("too many cells"));
         assert_eq!(huge.value(&full, Some((3, 1))), Ok(6.0));
+    }
+
+    #[test]
+    fn what_any_formula_reads_is_bounded_or_said_to_be_unbounded() {
+        let area = |sheet: Option<&str>, first: &str, last: &str| Area {
+            sheet: sheet.map(str::to_owned),
+            first: cell(first),
+            last: cell(last),
+        };
+        let whole = |first: &str, last: &str| Area {
+            sheet: None,
+            first: cell(first),
+            last: Cell {
+                row: MOST_ROWS,
+                column: cell(last).column,
+            },
+        };
+        let cases = [
+            ("=SUM(D2:D11)", vec![area(None, "D2", "D11")]),
+            (
+                "VLOOKUP($A2,Prices!$A:$B,2,FALSE)",
+                vec![
+                    area(None, "A2", "A2"),
+                    Area {
+                        sheet: Some("Prices".into()),
+                        ..whole("A1", "B1")
+                    },
+                ],
+            ),
+            (
+                "'Bob''s list'!B3*2+B4",
+                vec![area(Some("Bob's list"), "B3", "B3"), area(None, "B4", "B4")],
+            ),
+            (
+                "IF(A1>0,\"Total!B9 (x)\",#N/A)+IFERROR(C9,#DIV/0!)",
+                vec![area(None, "A1", "A1"), area(None, "C9", "C9")],
+            ),
+            ("SUM(B2:A1)*1.5E+3", vec![area(None, "A1", "B2")]),
+            (
+                "_xlfn.XLOOKUP(E1,A:A,C:C)",
+                vec![area(None, "E1", "E1"), whole("A1", "A1"), whole("C1", "C1")],
+            ),
+            ("TRUE", vec![]),
+        ];
+        for (text, areas) in cases {
+            assert_eq!(reach(text), Some(areas), "{text}");
+        }
+        let rows = reach("SUM(2:3)").unwrap();
+        assert_eq!((rows[0].first, rows[0].last.row), (cell("A2"), 3));
+        assert!(rows[0].holds(cell("XFD3")) && !rows[0].holds(cell("A4")));
+        for text in [
+            "Total*2",
+            "INDIRECT(\"A\"&B1)",
+            "OFFSET(A1,1,1)",
+            "SUM(Table1[Amount])",
+            "[1]Sheet1!A1",
+            "SUM(Jan:Dec!B2)",
+            "SUM(A1#)",
+            "LET(x,A1,x*2)",
+            "\"open",
+        ] {
+            assert_eq!(reach(text), None, "{text}");
+        }
     }
 }

@@ -225,6 +225,11 @@ pub(crate) struct Done {
     pub set: usize,
     /// Each formula written, in words.
     pub formulas: Vec<String>,
+    /// Each formula worked out again because it reads a changed cell, with
+    /// what it comes to now, such as "D12 = 428.18".
+    pub worked: Vec<String>,
+    /// Each formula Trice could not work out again, whose value it cleared.
+    pub cleared: Vec<String>,
 }
 
 fn parse(request: Request) -> Result<(Request, Vec<Op>), String> {
@@ -571,6 +576,16 @@ fn change_csv(bytes: &[u8], ops: &[Op]) -> Result<(Vec<u8>, Done), String> {
 }
 
 /// What a finished edit says, in words.
+/// `items` joined for a sentence, the first ten of them.
+fn listed(items: &[String]) -> String {
+    const MOST: usize = 10;
+    let shown = items[..items.len().min(MOST)].join(", ");
+    match items.len() > MOST {
+        true => format!("{shown} and {} more", items.len() - MOST),
+        false => shown,
+    }
+}
+
 fn said(name: &str, sheet: Option<&str>, created: bool, replaced: bool, done: &Done) -> String {
     let mut parts = Vec::new();
     if let Some((first, last)) = done.appended {
@@ -594,6 +609,29 @@ fn said(name: &str, sheet: Option<&str>, created: bool, replaced: bool, done: &D
     parts.extend(done.formulas.iter().cloned());
     if sheet.is_none() && !done.formulas.is_empty() {
         parts.push("a CSV file keeps no formulas, so the cells hold what they come to".into());
+    }
+    if !done.worked.is_empty() {
+        parts.push(format!(
+            "worked out again the formulas that read the changed cells: {}",
+            listed(&done.worked)
+        ));
+    }
+    if !done.cleared.is_empty() {
+        parts.push(format!(
+            "cleared what {} came to, as Trice cannot work out {}; the app works {} out \
+             again when it opens the file",
+            listed(&done.cleared),
+            if done.cleared.len() == 1 {
+                "its formula"
+            } else {
+                "their formulas"
+            },
+            if done.cleared.len() == 1 {
+                "it"
+            } else {
+                "them"
+            },
+        ));
     }
     if !done.marked.is_empty() {
         let mut colors: Vec<&str> = done.marked.iter().map(|(_, c)| c.name()).collect();
