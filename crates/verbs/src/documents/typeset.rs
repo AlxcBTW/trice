@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use super::write::Block;
+use super::write::{Block, figures};
 
 /// An A4 page, in points.
 const PAGE: (f32, f32) = (595.28, 841.89);
@@ -211,6 +211,7 @@ impl Pages {
             .collect();
         let total: f32 = natural.iter().sum();
         let widths: Vec<f32> = natural.iter().map(|w| w * width() / total).collect();
+        let right = figures(rows);
         for (r, row) in rows.iter().enumerate() {
             let style = style(r);
             let cells: Vec<Vec<Vec<u8>>> = row
@@ -235,14 +236,13 @@ impl Pages {
                 );
             }
             let mut x = MARGIN;
-            for (cell, w) in cells.iter().zip(&widths) {
+            for ((cell, w), &right) in cells.iter().zip(&widths).zip(&right) {
                 for (i, line) in cell.iter().enumerate() {
-                    self.text(
-                        x + PAD.0,
-                        top - PAD.1 - i as f32 * style.leading,
-                        style,
-                        line,
-                    );
+                    let at = match right {
+                        true => x + w - PAD.0 - measure(line, style),
+                        false => x + PAD.0,
+                    };
+                    self.text(at, top - PAD.1 - i as f32 * style.leading, style, line);
                 }
                 x += w;
             }
