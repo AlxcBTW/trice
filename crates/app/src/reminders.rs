@@ -6,6 +6,7 @@
 //! it changes anything.
 
 use std::io::Write;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
@@ -175,15 +176,72 @@ impl Reminders {
 }
 
 impl Shared {
-    /// What waits, as the file says now: another process may have changed
-    /// it. What is held stays when the file cannot be read.
-    fn lock(&self) -> MutexGuard<'_, Vec<Reminder>> {
-        let mut waiting = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(now) = reread(&self.path) {
-            *waiting = now;
-        }
-        waiting
+    /// What waits, as the file says now, held until it is written back.
+    fn lock(&self) -> Held<'_, Reminder> {
+        Held::new(&self.path, &self.waiting, reread)
     }
+}
+
+/// A list kept in a file, held for one read, change and write: by the lock
+/// every process takes on the file beside it, so no process writes back a
+/// list another one changed meanwhile, and by this process's own.
+pub(crate) struct Held<'a, T> {
+    list: MutexGuard<'a, Vec<T>>,
+    file: Option<std::fs::File>,
+}
+
+impl<'a, T> Held<'a, T> {
+    /// Holds `list`, kept in `path`, as the file says now. What is held
+    /// stays when the file cannot be read.
+    pub(crate) fn new(
+        path: &Path,
+        list: &'a Mutex<Vec<T>>,
+        reread: impl FnOnce(&Path) -> Option<Vec<T>>,
+    ) -> Self {
+        let file = lock_beside(path);
+        let mut list = list.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(now) = reread(path) {
+            *list = now;
+        }
+        Self { list, file }
+    }
+
+    /// Lets other processes at the file while this one waits, still
+    /// holding the list against its own threads.
+    pub(crate) fn waiting(self) -> MutexGuard<'a, Vec<T>> {
+        let Self { list, file } = self;
+        drop(file);
+        list
+    }
+}
+
+impl<T> Deref for Held<'_, T> {
+    type Target = Vec<T>;
+
+    fn deref(&self) -> &Vec<T> {
+        &self.list
+    }
+}
+
+impl<T> DerefMut for Held<'_, T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        &mut self.list
+    }
+}
+
+/// The lock on the file beside `path`, which every process takes while it
+/// reads `path`, changes it and writes it back; none where it cannot be
+/// taken, as before the folder exists.
+fn lock_beside(path: &Path) -> Option<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("json.lock"))
+        .ok()?;
+    file.lock().ok()?;
+    Some(file)
 }
 
 /// What `path` holds, sorted by when each is due; none when it cannot be
@@ -198,8 +256,8 @@ fn reread(path: &Path) -> Option<Vec<Reminder>> {
 /// Sleeps until the next reminder is due, or something changed, and hands
 /// over every reminder whose time has come.
 fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
-    let mut waiting = shared.lock();
     loop {
+        let mut waiting = shared.lock();
         let now = Timestamp::now().as_millisecond();
         let ready = waiting.partition_point(|r| r.at_ms <= now);
         if ready > 0 {
@@ -212,20 +270,13 @@ fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
             }
             drop(waiting);
             ready.into_iter().for_each(due);
-            waiting = shared.lock();
             continue;
         }
         let sleep = waiting.first().map_or(GLANCE, |next| {
             Duration::from_millis(u64::try_from(next.at_ms - now).unwrap_or(0)).min(GLANCE)
         });
-        waiting = shared
-            .changed
-            .wait_timeout(waiting, sleep)
-            .unwrap_or_else(|e| e.into_inner())
-            .0;
-        if let Some(now) = reread(&shared.path) {
-            *waiting = now;
-        }
+        // The file is read again at the top, after the wait.
+        let _ = shared.changed.wait_timeout(waiting.waiting(), sleep);
     }
 }
 

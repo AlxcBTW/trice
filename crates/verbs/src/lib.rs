@@ -1900,10 +1900,11 @@ impl bindings::trice::verb::desktop::Host for Run {
         self.may(Permission::Look)?;
         let app = app.as_deref().map(str::trim).filter(|app| !app.is_empty());
         let look = self.desktop.look(app)?;
-        Ok(match find.as_deref().map(str::trim) {
+        let read = match find.as_deref().map(str::trim) {
             Some(query) if !query.is_empty() => look.find(query),
             _ => look.text(),
-        })
+        };
+        Ok(format!("{read}{}", self.remarked()))
     }
 
     fn click(&mut self, control: u32) -> Result<String, String> {

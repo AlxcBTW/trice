@@ -2551,6 +2551,10 @@ const REFOUND: &str =
 const MOVED_ON: &str =
     "The window looked at last could not be brought forward; the app's front window got the keys.";
 
+/// What Trice says when a window showed an empty page until it came to the
+/// front.
+const UNHIDDEN: &str = "The page was empty while another window covered it, so Trice brought the window to the front and read it again.";
+
 /// What Trice says when it selected a field's old text before typing.
 const REPLACED: &str = "The field kept its old text, so Trice selected it first and typed over it.";
 
@@ -2686,6 +2690,29 @@ impl Desktop {
     /// `window`, read again until it stops changing while what Trice just
     /// did may still be changing it, so the model does not look at a page
     /// that is still loading.
+    /// `window`, read again in front of the others where it showed an
+    /// empty page and Trice may bring it forward: a browser does not paint
+    /// a page another window covers, nor build what a look reads of it.
+    fn unhidden(&self, window: Window) -> Window {
+        if !window.look().hollow() || self.input() != Input::Allowed || forward(&window).is_err() {
+            return window;
+        }
+        let mut window = window;
+        let until = Instant::now() + STEADY;
+        while let Ok(again) = window.again() {
+            window = again;
+            if !window.look().hollow() {
+                self.remark(UNHIDDEN);
+                break;
+            }
+            if Instant::now() >= until {
+                break;
+            }
+            thread::sleep(REREAD);
+        }
+        window
+    }
+
     fn steady(&self, mut window: Window) -> Window {
         if self.since_acted().is_none_or(|since| since > RECENT) {
             return window;
@@ -2867,7 +2894,7 @@ impl trice_verbs::Desktop for Desktop {
             Some(app) => Window::of_app(app, OPENING)?,
             None => self.theirs()?,
         };
-        let window = self.steady(window);
+        let window = self.unhidden(self.steady(window));
         let look = window.look().clone();
         *self.seen() = Some(window);
         self.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2992,6 +3019,11 @@ impl trice_verbs::Desktop for Desktop {
                 None => self.theirs()?,
             },
         };
+        // A covered window may not paint: in view, the picture is taken
+        // with it in front, where the user would see it.
+        if self.input() == Input::Allowed {
+            let _ = forward(&window);
+        }
         let shot = window.see()?;
         let sight = Sight { window, shot };
         let picture = sight.picture();
