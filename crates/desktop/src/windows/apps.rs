@@ -6,13 +6,14 @@ use windows::Win32::UI::Accessibility::{
     ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
     ExpandCollapseState_PartiallyExpanded, IUIAutomation, IUIAutomationCacheRequest,
     IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
-    IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTogglePattern, IUIAutomationValuePattern, ToggleState_On, TreeScope,
-    TreeScope_Children, TreeScope_Element, TreeScope_Subtree, UIA_BoundingRectanglePropertyId,
-    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId,
-    UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
-    UIA_LegacyIAccessiblePatternId, UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
+    IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollItemPattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
+    ToggleState_On, TreeScope, TreeScope_Children, TreeScope_Element, TreeScope_Subtree,
+    UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_ExpandCollapsePatternId,
+    UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
+    UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId, UIA_ScrollItemPatternId,
     UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
     UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
     UIA_ValueValuePropertyId,
@@ -298,7 +299,8 @@ unsafe fn describe(element: &IUIAutomationElement, depth: usize) -> Option<Found
                 .is_ok_and(|area| area.right <= area.left || area.bottom <= area.top);
         Some(Found {
             depth,
-            offscreen: yes(element.CachedIsOffscreen()) || folded,
+            offscreen: yes(element.CachedIsOffscreen()),
+            folded,
             control: Control {
                 depth: 0,
                 kind,
@@ -314,6 +316,7 @@ unsafe fn describe(element: &IUIAutomationElement, depth: usize) -> Option<Found
                     editable: editable
                         && matches!(kind, Kind::Field | Kind::Document | Kind::Choice),
                     secret,
+                    offscreen: false,
                 },
             },
         })
@@ -473,6 +476,26 @@ unsafe fn click(element: &IUIAutomationElement, window: HWND, input: Input) -> R
             return Err(needs_screen(
                 "the control has no action of its own, so it can only be clicked with the mouse.",
             ));
+        }
+        // A control scrolled out of view has no place on the screen that a
+        // click would reach: it is scrolled into view first, or not clicked.
+        let away = || {
+            element
+                .CurrentIsOffscreen()
+                .is_ok_and(|offscreen| offscreen.as_bool())
+        };
+        if away() {
+            if let Ok(pattern) = element
+                .GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+            {
+                let _ = pattern.ScrollIntoView();
+            }
+            if away() {
+                return Err(
+                    "The control is out of view and could not be scrolled into it, so it was not clicked; scroll to it and look again."
+                        .into(),
+                );
+            }
         }
         let mut point = POINT::default();
         if !element

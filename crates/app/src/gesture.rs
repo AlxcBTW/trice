@@ -2555,6 +2555,9 @@ const MOVED_ON: &str =
 /// front.
 const UNHIDDEN: &str = "The page did not show while another window covered it, so Trice brought the window to the front and read it again.";
 
+/// What Trice says when a covered browser shows no page in the background.
+const COVERED: &str = "The page is missing from the look: a browser describes no page while another window covers it, and a picture shows at most what it last drew. In the background Trice does not bring windows forward; ask the user to bring the window to the front, or to let Trice work in view.";
+
 /// What Trice says when it selected a field's old text before typing.
 const REPLACED: &str = "The field kept its old text, so Trice selected it first and typed over it.";
 
@@ -2691,7 +2694,16 @@ impl Desktop {
     /// was covered and Trice may bring it forward: a browser does not paint
     /// a page another window covers, nor describe it.
     fn unhidden(&self, window: Window) -> Window {
-        if !window.unpainted() || self.input() != Input::Allowed || forward(&window).is_err() {
+        if !window.unpainted() {
+            return window;
+        }
+        // In the background no window comes forward (ADR 0039): the model
+        // hears why the page is missing, so it does not guess.
+        if self.input() != Input::Allowed {
+            self.remark(COVERED);
+            return window;
+        }
+        if forward(&window).is_err() {
             return window;
         }
         let mut window = window;
@@ -2717,8 +2729,10 @@ impl Desktop {
         if self.since_acted().is_none_or(|since| since > RECENT) {
             return window;
         }
+        // What is out of view, such as a page loading further below, does
+        // not keep the look from being steady.
         let outline = |look: &Look| {
-            let controls = look.controls.iter();
+            let controls = look.controls.iter().filter(|c| !c.state.offscreen);
             let names: Vec<(trice_core::Kind, String)> =
                 controls.map(|c| (c.kind, c.name.clone())).collect();
             (look.title.clone(), names)
