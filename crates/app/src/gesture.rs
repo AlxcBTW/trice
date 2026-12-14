@@ -3100,6 +3100,18 @@ impl trice_verbs::Desktop for Desktop {
         Ok((at, forgotten.text))
     }
 
+    fn waiting(&self) -> Vec<String> {
+        let reminders = self.reminders.as_deref().and_then(Reminders::listing);
+        let routines = self.routines.as_deref().and_then(Routines::listing);
+        [
+            reminders.map(|list| format!("Reminders waiting: {list}")),
+            routines.map(|list| format!("Routines kept: {list}")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     fn take_back_reminder(
         &self,
         at: jiff::Timestamp,

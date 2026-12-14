@@ -16,7 +16,7 @@ use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use trice_verbs::Schedule;
 
-use crate::reminders::{Held, words, write};
+use crate::reminders::{Held, LISTED, listing, words, write};
 
 /// The longest the thread sleeps before it looks at the clock again, so a
 /// computer that slept past a routine still hands it over soon after.
@@ -192,6 +192,13 @@ impl Routines {
         }
         self.shared.changed.notify_all();
         Ok(stopped)
+    }
+
+    /// What is kept, in the order it was kept: at most `LISTED`, then how
+    /// many more; none when no routine is kept.
+    pub fn listing(&self) -> Option<String> {
+        let kept = self.shared.lock();
+        listing(kept.len(), listed(kept.iter().take(LISTED)))
     }
 
     /// Takes back exactly the routine of `request` and `schedule`, as when

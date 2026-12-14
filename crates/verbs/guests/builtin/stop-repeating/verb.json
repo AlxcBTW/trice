@@ -4,7 +4,7 @@
   "input": {
     "type": "object",
     "properties": {
-      "about": { "type": "string", "description": "Words from the routine's request, such as \"calendar\". If they fit no routine, or several, nothing is stopped and the answer lists what is kept, so you can name the one meant" }
+      "about": { "type": "string", "description": "Words from the routine's request, such as \"calendar\"; the context lists what is kept. If they fit no routine, or several, nothing is stopped and the answer lists what is kept, so you can name the one meant" }
     },
     "required": ["about"],
     "additionalProperties": false

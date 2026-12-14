@@ -145,7 +145,9 @@ pub fn tools(claude: bool) -> Vec<Value> {
             "Call this first, and only when the request holds several separate things to do, \
              such as \"move my 3 pm, tell the team and mute Slack until 4\". List each in the \
              user's own words, in the order to do them, and name in after the parts whose result \
-             one needs. It runs nothing. Never call it for a request of one thing.",
+             one needs. List only what needs a verb: a part where none runs is not done, so a \
+             question the context already answers is no part. It runs nothing. Never call it for \
+             a request of one thing.",
             list,
         ),
         (

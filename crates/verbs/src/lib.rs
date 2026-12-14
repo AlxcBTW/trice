@@ -163,6 +163,12 @@ pub trait Desktop: Send + Sync {
     /// returns when it was due and its text.
     fn forget_reminder(&self, about: &str) -> Result<(Timestamp, String), String>;
 
+    /// What waits for its time, the reminders and the routines, a line
+    /// each for the model to know; none when nothing waits.
+    fn waiting(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Takes back the reminder of `text` for `at` that Trice kept, that
     /// one only; false if it no longer waits.
     fn take_back_reminder(&self, at: Timestamp, text: &str) -> Result<bool, String>;
@@ -1415,6 +1421,11 @@ impl Verbs {
                 .cloned()
                 .collect(),
         }
+    }
+
+    /// What waits for its time on the desktop: see `Desktop::waiting`.
+    pub fn waiting(&self) -> Vec<String> {
+        self.desktop.waiting()
     }
 
     /// The contracts of all verbs, for the model to choose from.
