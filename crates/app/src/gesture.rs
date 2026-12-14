@@ -2912,7 +2912,16 @@ impl trice_verbs::Desktop for Desktop {
     fn look(&self, app: Option<&str>) -> std::result::Result<Look, String> {
         let window = match app {
             Some(app) => Window::of_app(app, OPENING)?,
-            None => self.theirs()?,
+            None => match self.theirs() {
+                Ok(window) => window,
+                // Asked from a terminal, the user was in no app: the one
+                // Trice worked in last stands in, at its front window, such
+                // as the dialog a key just opened.
+                Err(why) => match self.latest() {
+                    Some(last) => Window::of_app(&last.app, OPENING)?,
+                    None => return Err(why),
+                },
+            },
         };
         let window = self.unhidden(self.steady(window));
         let look = window.look().clone();
