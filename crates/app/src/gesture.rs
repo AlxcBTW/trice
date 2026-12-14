@@ -237,8 +237,6 @@ pub fn run(paths: &Paths) -> Result {
     if let Some(file) = &gesture.replay {
         println!("Replaying {} instead of the microphone.", file.display());
     }
-    // The chip says where Trice works from the start, not from the first job.
-    gesture.island.set_place(place);
     println!("Microphone: {microphone}");
     println!(
         "Conventions: {} for dictation, {} for asks",
@@ -467,19 +465,19 @@ struct Job {
 
 /// The open panel.
 struct Panel {
-    /// Where an answer goes when the user inserts it.
+    /// The app the panel was opened from, where its jobs act.
     focus: Option<Focus>,
     /// What the user had selected there, which goes along with every
     /// question of the panel.
     selection: Selection,
     started_unix_ms: u64,
-    opened: Instant,
     /// The number of the panel's latest question, so a late answer to an
     /// earlier one is ignored; 0 before the first.
     generation: u64,
     /// The latest question, and the answer to it once one came.
     question: String,
-    /// When the latest question was asked.
+    /// When the latest question was asked: sent, or for speech, when the
+    /// key was let go. What the user waits through is measured from here.
     asked: Instant,
     answer: Option<String>,
     /// What verbs looked up for the answer.
@@ -875,7 +873,9 @@ impl Gesture {
             self.open_panel(job.focus, job.selection, job.timing.started_unix_ms);
         }
         self.island.show(&View::AskText { text: &text });
-        self.submit(text);
+        // Asked when the key was let go: what the user waits through
+        // starts there, not when the speech became text.
+        self.submit(text, job.timing.released);
     }
 
     /// Ends a gesture that produced no text: logs it, and shows it in the
@@ -908,11 +908,9 @@ impl Gesture {
 
     fn message(&mut self, message: Message) {
         match message {
-            Message::Submit { text } => self.submit(text),
-            Message::Insert => self.insert(),
+            Message::Submit { text } => self.submit(text, Instant::now()),
             Message::Dismiss => self.close_panel(),
             Message::Undo => self.undo(),
-            Message::Place { place } => self.switch_place(&place),
             Message::SaveKey { key } => self.save_key(&key),
             Message::Faded
                 if self.panel.is_none() && self.press.is_none() && !self.island.idle() =>
@@ -948,7 +946,7 @@ impl Gesture {
         self.island.key_saved(saved);
         let question = self.panel.as_ref().map(|panel| panel.question.clone());
         if saved && let Some(question) = question.filter(|question| !question.is_empty()) {
-            self.submit(question);
+            self.submit(question, Instant::now());
         }
     }
 
@@ -965,7 +963,6 @@ impl Gesture {
             focus,
             selection,
             started_unix_ms,
-            opened: Instant::now(),
             asked: Instant::now(),
             generation: 0,
             question: String::new(),
@@ -1205,7 +1202,7 @@ impl Gesture {
             Some(panel) if !panel.run.lines.is_empty() => self.island.show(&View::Answer {
                 lines: &panel.run.lines,
                 done: false,
-                insert: false,
+                took: None,
                 credit: None,
             }),
             _ => self.island.show(&View::Thinking),
@@ -1478,7 +1475,7 @@ impl Gesture {
                 self.island.show_idle(&View::Answer {
                     lines: &lines,
                     done: false,
-                    insert: false,
+                    took: None,
                     credit: None,
                 });
             }
@@ -1589,7 +1586,7 @@ impl Gesture {
 
     /// Asks the model on a thread of its own; the answer streams back as
     /// events.
-    fn submit(&mut self, text: String) {
+    fn submit(&mut self, text: String, asked: Instant) {
         if self.watched(&text) {
             return;
         }
@@ -1612,7 +1609,7 @@ impl Gesture {
         self.questions += 1;
         panel.generation = self.questions;
         panel.question.clone_from(&text);
-        panel.asked = Instant::now();
+        panel.asked = asked;
         let selected = panel.selection.get().cloned();
         let generation = panel.generation;
         let (app, title) = panel
@@ -1627,7 +1624,7 @@ impl Gesture {
             started_unix_ms: panel.started_unix_ms,
             app: panel.focus.as_ref().map(|f| f.app().to_owned()),
             held: Duration::ZERO,
-            released: panel.opened,
+            released: asked,
         };
         let autonomy = self.autonomy();
         self.begin_job();
@@ -1879,14 +1876,14 @@ impl Gesture {
     }
 
     /// The episode of the panel's answer in words, which the user read and
-    /// is done with, not having inserted it; none if there is no answer.
+    /// is done with; none if there is no answer.
     fn read(&self, panel: &Panel) -> Option<Episode> {
         let answer = panel.answer.clone()?;
         let timing = Timing {
             started_unix_ms: panel.started_unix_ms,
             app: panel.focus.as_ref().map(|f| f.app().to_owned()),
             held: Duration::ZERO,
-            released: panel.opened,
+            released: panel.asked,
         };
         let mut episode = self.episode(
             &timing,
@@ -1916,7 +1913,7 @@ impl Gesture {
             self.island.show(&View::Answer {
                 lines: &panel.run.lines,
                 done: false,
-                insert: false,
+                took: None,
                 credit: None,
             });
         }
@@ -1946,10 +1943,11 @@ impl Gesture {
         (panel.tokens, panel.pace) = used;
         panel.run = run;
         panel.show_notice();
+        let took = worked(panel);
         self.island.show(&View::Answer {
             lines: &panel.run.lines,
             done: true,
-            insert: true,
+            took: took.as_deref(),
             credit,
         });
     }
@@ -2043,10 +2041,11 @@ impl Gesture {
                 run.lines.push(Line::Said { text });
             }
             panel.run = run;
+            let took = worked(panel);
             self.island.show(&View::Answer {
                 lines: &panel.run.lines,
                 done: true,
-                insert: false,
+                took: took.as_deref(),
                 credit: None,
             });
         } else if current && let Some(panel) = self.panel.take() {
@@ -2107,39 +2106,6 @@ impl Gesture {
         self.undoable = undoable;
     }
 
-    /// Sends the answer to the app the user came from.
-    fn insert(&mut self) {
-        let Some(panel) = self.panel.take() else {
-            return;
-        };
-        let Some(answer) = panel.answer else {
-            self.panel = Some(panel);
-            return;
-        };
-        self.rest();
-        let returned = panel.focus.as_ref().is_some_and(Focus::restore);
-        let timing = Timing {
-            started_unix_ms: panel.started_unix_ms,
-            app: panel.focus.as_ref().map(|f| f.app().to_owned()),
-            held: Duration::ZERO,
-            released: panel.opened,
-        };
-        let outcome = if returned {
-            thread::sleep(REFOCUS);
-            match self.inserter.insert(&answer, &[]) {
-                Ok(()) => Outcome::Inserted(answer),
-                Err(e) => Outcome::Failed(e),
-            }
-        } else {
-            Outcome::Failed("the app the panel was opened from is gone".into())
-        };
-        let mut episode = self.episode(&timing, panel.question, outcome, true);
-        episode.actions = panel.actions;
-        episode.tokens = panel.tokens;
-        episode.pace = panel.pace;
-        self.log_episode(episode);
-    }
-
     /// How much Trice does on its own, as the user set it now; asking
     /// first where the setting is not one Trice knows.
     fn autonomy(&self) -> Autonomy {
@@ -2163,26 +2129,11 @@ impl Gesture {
         place
     }
 
-    /// The user switched where Trice works, on the Island: it is kept for
-    /// the jobs to come and holds for the one under way, and what was lent
-    /// for it is taken back.
-    fn switch_place(&mut self, name: &str) {
-        let Some(place) = Place::named(name) else {
-            return;
-        };
-        if let Err(why) = settings::set(&self.paths, "TRICE_PLACE", place.name()) {
-            eprintln!("trice: the place could not be saved: {why}");
-        }
-        self.screen.begin(place);
-        self.island.set_place(place);
-    }
-
     /// A job of the panel begins: it works where the setting says, and what
     /// the user lent for an earlier job is taken back (ADR 0039).
     fn begin_job(&mut self) {
         let place = self.place();
         self.screen.begin(place);
-        self.island.set_place(place);
     }
 
     /// Does what a verb needs of the event loop.
@@ -2474,6 +2425,18 @@ fn capitalise(text: &str) -> String {
 /// `text` cut to at most `limit` characters, with an ellipsis where it was cut.
 /// How long a run took and how many steps it made, as the pill shows it
 /// beside what was done: "4.2 s · 2 steps".
+/// How long the panel's latest question took and in how many steps, for
+/// a run that took any: the panel sums its steps up in this line.
+fn worked(panel: &Panel) -> Option<String> {
+    let steps = panel
+        .run
+        .lines
+        .iter()
+        .filter(|line| matches!(line, Line::Step { .. }))
+        .count();
+    (steps > 0).then(|| took(panel.asked.elapsed(), steps))
+}
+
 fn took(time: Duration, steps: usize) -> String {
     let seconds = time.as_secs_f64();
     let time = match seconds < 10.0 {

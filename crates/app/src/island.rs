@@ -13,7 +13,7 @@ use std::fmt;
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::window::{Window, WindowBuilder};
-use trice_core::{ActionClass, Place};
+use trice_core::ActionClass;
 use trice_verbs::{Changeable, Consent, Value};
 use wry::{WebView, WebViewBuilder};
 
@@ -24,11 +24,12 @@ const PAGE: &str = include_str!("island.html");
 /// The panel's width plus room for its shadow, in logical pixels.
 const WIDTH: f64 = 640.0;
 
-/// Distance from the top edge of the screen; on macOS from below the menu bar.
+/// Distance from the top edge of the screen. On Windows the Island hangs
+/// from the edge itself, like a notch; on macOS it floats below the menu bar.
 #[cfg(target_os = "macos")]
 const TOP: f64 = 40.0;
 #[cfg(not(target_os = "macos"))]
-const TOP: f64 = 10.0;
+const TOP: f64 = 0.0;
 
 /// What the Island shows.
 #[derive(Debug, Serialize)]
@@ -54,7 +55,7 @@ pub enum View<'a> {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         learned: bool,
     },
-    /// The panel, open for typing; `app` is where results will go. `undo`
+    /// The panel, open for typing; `app` is where it was opened from. `undo`
     /// is what the latest action did, while it can still be undone.
     /// `hotkey` names the gesture key; `teach` asks for examples to be
     /// shown, while the user is new to Trice; `learned` is how many asks
@@ -76,13 +77,14 @@ pub enum View<'a> {
     /// Waiting for the model's first words.
     Thinking,
     /// What Trice says and does for the panel's question, in order, so
-    /// far; `done` once it is over. `insert` says whether its words can
-    /// be sent to the app the user came from. `credit` names where data
-    /// in it came from, as its licence asks.
+    /// far; `done` once it is over. `took` says how long a run that took
+    /// steps took, and in how many. `credit` names where data in it came
+    /// from, as its licence asks.
     Answer {
         lines: &'a [Line],
         done: bool,
-        insert: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        took: Option<&'a str>,
         #[serde(skip_serializing_if = "Option::is_none")]
         credit: Option<&'a str>,
     },
@@ -269,14 +271,10 @@ pub struct Teaching<'a> {
 pub enum Message {
     /// The user sent what is in the field.
     Submit { text: String },
-    /// The user wants the answer where they were working.
-    Insert,
     /// The user closed the panel.
     Dismiss,
     /// The user wants the latest action undone.
     Undo,
-    /// The user chose where Trice works, by the name `TRICE_PLACE` takes.
-    Place { place: String },
     /// The user pasted an API key to connect a model.
     SaveKey { key: Secret },
     /// An outcome finished fading out.
@@ -310,8 +308,6 @@ pub struct Island {
     /// Whether it shows nothing a gesture is waiting on: it is hidden, or
     /// shows reminders.
     idle: bool,
-    /// Where Trice works, which the page shows.
-    works: Place,
 }
 
 impl Island {
@@ -371,7 +367,6 @@ impl Island {
             loaded: false,
             waiting: None,
             idle: true,
-            works: Place::default(),
         })
     }
 
@@ -475,15 +470,6 @@ impl Island {
         }
     }
 
-    /// Tells the page where Trice works, which it shows beside the footer of
-    /// the panel and lets the user switch.
-    pub fn set_place(&mut self, place: Place) {
-        self.works = place;
-        if self.loaded {
-            self.eval(&format!("island.place({:?})", place.name()));
-        }
-    }
-
     /// Fits the window to what the page shows.
     pub fn fit(&self, height: f64) {
         self.window
@@ -510,7 +496,6 @@ impl Island {
     /// The page has loaded: it shows what it was asked to meanwhile.
     pub fn loaded(&mut self) {
         self.loaded = true;
-        self.eval(&format!("island.place({:?})", self.works.name()));
         if let Some(script) = self.waiting.take() {
             self.eval(&script);
         }
@@ -613,12 +598,12 @@ mod tests {
         let view = View::Answer {
             lines: &lines,
             done: false,
-            insert: false,
+            took: None,
             credit: None,
         };
         assert_eq!(
             serde_json::to_string(&view).unwrap(),
-            r#"{"kind":"answer","lines":[{"kind":"said","text":"Okay."},{"kind":"step","text":"Opened Spotify.","state":"done"}],"done":false,"insert":false}"#
+            r#"{"kind":"answer","lines":[{"kind":"said","text":"Okay."},{"kind":"step","text":"Opened Spotify.","state":"done"}],"done":false}"#
         );
         let view = View::AskText { text: "hi" };
         assert_eq!(

@@ -33,14 +33,6 @@ impl Place {
             .find(|(_, place)| *place == self)
             .map_or("view", |(name, _)| name)
     }
-
-    /// The other place, for the switch on the Island.
-    pub fn other(self) -> Self {
-        match self {
-            Self::InView => Self::Background,
-            Self::Background => Self::InView,
-        }
-    }
 }
 
 /// What an error begins with when a step cannot go on without the mouse or
@@ -72,7 +64,6 @@ mod tests {
         assert_eq!(Place::default(), Place::InView);
         for (name, place) in Place::ALL {
             assert_eq!(place.name(), name);
-            assert_ne!(place.other(), place);
         }
     }
 

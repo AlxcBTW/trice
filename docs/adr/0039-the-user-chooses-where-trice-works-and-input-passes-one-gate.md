@@ -14,7 +14,7 @@ Two kinds of step reach it. Keys and points are input by nature, so they are sto
 
 **Routines never take the screen unasked.** A routine runs in the background whatever the setting says (ADR 0022), and its yes lasts for one step, since the person who answered is the one who may be away for the next. The question waits on the Island, counted under "needs you", and no answer in 30 minutes is no.
 
-**The Island shows the place and switches it.** The panel's footer carries a quiet chip, "In view" or "In the background"; pressing it switches. The switch is saved, applies to the job under way, and takes back anything lent.
+**The Island shows the place and switches it.** The panel's footer carries a quiet chip, "In view" or "In the background"; pressing it switches. The switch is saved, applies to the job under way, and takes back anything lent. (Amended by ADR 0044: the chip is gone, and the place is set with `trice config set TRICE_PLACE`.)
 
 **`trice do`** takes `--background` or `--in-view`. Without either it reads the setting, which is `view` unless the user changed it, so benchmark runs are unchanged.
 
