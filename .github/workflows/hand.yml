@@ -48,23 +48,29 @@ jobs:
           key: speech-model-parakeet-tdt-0.6b-v3-int8
       - name: Build Trice
         run: cargo build --release --locked -p trice
-      - name: Start Trice in the background
-        shell: pwsh
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          TRICE_MODEL: ${{ inputs.model }}
+      # Trice runs in the background, so reminders and routines work. The
+      # runner has no microphone: a spoken file stands in for it, as in the
+      # gesture job, though nobody holds the key here.
+      - name: Speak a word into a WAV file
+        shell: powershell
         run: |
-          "$env:GITHUB_WORKSPACE\target\release" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-          & "$env:GITHUB_WORKSPACE\target\release\trice.exe" start
-          Start-Sleep -Seconds 5
-          & "$env:GITHUB_WORKSPACE\target\release\trice.exe" status
-      - name: Run the script
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$env:RUNNER_TEMP\speech.wav")
+          $voice.Speak("Hello.")
+          $voice.Dispose()
+      - name: Start Trice and run the script
         shell: pwsh
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TRICE_MODEL: ${{ inputs.model }}
           HAND_SCRIPT: ${{ inputs.script }}
         run: |
+          $env:TRICE_REPLAY_WAV = "$env:RUNNER_TEMP\speech.wav"
+          $env:PATH = "$env:GITHUB_WORKSPACE\target\release;$env:PATH"
+          trice start
+          if ($LASTEXITCODE) { exit 1 }
+          trice status
           $env:HAND_OUT = "$env:GITHUB_WORKSPACE\hand-out"
           New-Item -ItemType Directory -Force $env:HAND_OUT | Out-Null
           $work = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\hand"
