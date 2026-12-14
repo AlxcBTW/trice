@@ -79,6 +79,10 @@ pub(crate) fn describes_late(_: &WindowTarget) -> bool {
     false
 }
 
+pub(crate) fn in_front(_: &WindowTarget) -> bool {
+    true
+}
+
 pub(crate) fn holders(_: &std::path::Path) -> Vec<String> {
     Vec::new()
 }

@@ -65,8 +65,8 @@ mod front;
 mod sight;
 mod watch;
 pub(crate) use apps::{
-    WindowTarget, bring_forward, describes_late, find_window, open_windows, operate, read,
-    window_at,
+    WindowTarget, bring_forward, describes_late, find_window, in_front, open_windows, operate,
+    read, window_at,
 };
 pub(crate) use sight::{click_point, drag, frame, window_rect};
 pub(crate) use watch::{Watch, watch};

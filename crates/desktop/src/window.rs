@@ -243,6 +243,15 @@ impl Window {
         platform::operate(&self.target, path, control, Operation::Focus, input)
     }
 
+    /// Whether the window is a browser's, or an app's built on one, that
+    /// shows no page because another window covers it: such a window
+    /// neither paints its page nor describes it until it comes to the front.
+    pub fn unpainted(&self) -> bool {
+        platform::describes_late(&self.target)
+            && !self.look.shows_page()
+            && !platform::in_front(&self.target)
+    }
+
     /// Brings the window in front of the others and gives it the keyboard,
     /// as keys need. Returns false when the system refused.
     pub fn bring_forward(&self) -> bool {
