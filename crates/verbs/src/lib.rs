@@ -2027,8 +2027,11 @@ impl bindings::trice::verb::desktop::Host for Run {
         let app = app.as_deref().map(str::trim).filter(|app| !app.is_empty());
         let picture = self.desktop.see(app)?;
         let said = format!(
-            "A picture of {}'s window, {}×{} pixels.",
-            picture.app, picture.width, picture.height
+            "A picture of {}'s window, {}×{} pixels.{}",
+            picture.app,
+            picture.width,
+            picture.height,
+            self.remarked()
         );
         self.pictures.push(picture);
         Ok(said)

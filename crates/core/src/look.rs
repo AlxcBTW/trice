@@ -5,6 +5,9 @@ use crate::ActionClass;
 
 /// The most controls a look shows; past this the rest are counted.
 const SHOWN: usize = 600;
+/// The most controls scrolled out of view a look keeps for `find`, apart
+/// from those it shows, so that they never crowd out what is in view.
+const AWAY: usize = 1_200;
 /// The most a look tells the model, in tokens as a model counts them, about
 /// four characters each. The controls past it stay numbered; `find` reaches
 /// them.
@@ -142,6 +145,9 @@ pub struct State {
     pub editable: bool,
     /// It is a password field.
     pub secret: bool,
+    /// It is scrolled out of the window's view: a look leaves it out of
+    /// what it shows, and `find` reaches it.
+    pub offscreen: bool,
 }
 
 /// What Trice reads of one app window for the model: the app, the window's
@@ -170,6 +176,9 @@ impl Look {
         let mut used = text.chars().count();
         let mut shown = 0;
         for (i, control) in self.controls.iter().enumerate() {
+            if control.state.offscreen {
+                continue;
+            }
             let line = format!("\n{}", self.numbered(i, control));
             used += line.chars().count();
             if used > BUDGET * 4 {
@@ -452,6 +461,9 @@ impl Control {
         if !state.enabled {
             notes.push("disabled");
         }
+        if state.offscreen {
+            notes.push("out of view");
+        }
         if !notes.is_empty() {
             line.push_str(&format!(" ({})", notes.join(", ")));
         }
@@ -531,8 +543,11 @@ fn cut(text: &str, most: usize) -> String {
 pub struct Found {
     /// How deep it sits in the window, the window being 0.
     pub depth: usize,
-    /// Whether it is scrolled or tucked out of view.
+    /// Whether it is scrolled out of view.
     pub offscreen: bool,
+    /// Whether it sits in a closed menu, which some apps keep with no room
+    /// on the screen: a look neither shows nor finds it.
+    pub folded: bool,
     /// The control, its own depth not yet set.
     pub control: Control,
 }
@@ -541,28 +556,34 @@ pub struct Found {
 /// order with the window itself first, each with the index in `found` it
 /// came from, and how many were left out past the most a look shows.
 ///
-/// A control out of view is left out while its window is in view, as are
-/// unnamed groups, text and images, and text that only repeats the name
-/// of the control it sits in. What sits inside a control left out moves
-/// up to the shown control around it.
+/// A control scrolled out of view, while its window is in view, is kept
+/// marked so, for `find`; one in a closed menu is left out, as are unnamed
+/// groups, text and images, and text that only repeats the name of the
+/// control it sits in. What sits inside a control left out moves up to the
+/// control around it; what is in view sits only in controls in view, as it
+/// shows.
 pub fn shown(found: &[Found]) -> (Vec<(usize, Control)>, usize) {
     let Some(window) = found.first() else {
         return (Vec::new(), 0);
     };
     let window_hidden = window.offscreen;
-    // Ancestors so far: depth in the window, and the name where shown.
-    let mut around: Vec<(usize, Option<&str>)> = Vec::new();
+    // Ancestors so far: depth in the window, the name where kept, and
+    // whether that one is out of view.
+    let mut around: Vec<(usize, Option<&str>, bool)> = Vec::new();
     let mut shown = Vec::new();
-    let mut more = 0;
+    let (mut in_view, mut away, mut more) = (0, 0, 0);
     for (i, item) in found.iter().enumerate().skip(1) {
-        while around.last().is_some_and(|(depth, _)| *depth >= item.depth) {
+        while around
+            .last()
+            .is_some_and(|(depth, ..)| *depth >= item.depth)
+        {
             around.pop();
         }
         let control = &item.control;
         let name = control.name.trim();
-        let parent = around.iter().rev().find_map(|(_, name)| *name);
+        let parent = around.iter().rev().find_map(|(_, name, _)| *name);
         let unnamed = name.is_empty();
-        let left_out = (item.offscreen && !window_hidden)
+        let left_out = (item.folded && !window_hidden)
             || (unnamed
                 && matches!(
                     control.kind,
@@ -570,23 +591,31 @@ pub fn shown(found: &[Found]) -> (Vec<(usize, Control)>, usize) {
                 ))
             || (control.kind == Kind::Text && parent == Some(name));
         if left_out {
-            around.push((item.depth, None));
+            around.push((item.depth, None, false));
             continue;
         }
-        if shown.len() == SHOWN {
+        let offscreen = item.offscreen && !window_hidden;
+        let room = match offscreen {
+            true => &mut away,
+            false => &mut in_view,
+        };
+        if *room == if offscreen { AWAY } else { SHOWN } {
             more += 1;
-            around.push((item.depth, None));
+            around.push((item.depth, None, false));
             continue;
         }
-        let depth = around.iter().filter(|(_, name)| name.is_some()).count();
-        shown.push((
-            i,
-            Control {
-                depth,
-                ..control.clone()
-            },
-        ));
-        around.push((item.depth, Some(name)));
+        *room += 1;
+        let depth = around
+            .iter()
+            .filter(|(_, name, out)| name.is_some() && (offscreen || !out))
+            .count();
+        let mut control = Control {
+            depth,
+            ..control.clone()
+        };
+        control.state.offscreen = offscreen;
+        shown.push((i, control));
+        around.push((item.depth, Some(name), offscreen));
     }
     (first(shown), more)
 }
@@ -987,6 +1016,7 @@ mod tests {
         Found {
             depth,
             offscreen: false,
+            folded: false,
             control,
         }
     }
@@ -1119,18 +1149,20 @@ mod tests {
             found(1, control(Kind::Button, "")),
         ];
         let (shown, more) = shown(&all);
-        let lines: Vec<(usize, usize, &str)> = shown
+        let lines: Vec<(usize, usize, &str, bool)> = shown
             .iter()
-            .map(|(i, c)| (*i, c.depth, c.name.as_str()))
+            .map(|(i, c)| (*i, c.depth, c.name.as_str(), c.state.offscreen))
             .collect();
         assert_eq!(
             lines,
             [
-                (2, 0, "Play"),
-                (4, 0, "Queue"),
-                (6, 1, "Song 1"),
-                (8, 2, "Artist"),
-                (11, 0, ""),
+                (2, 0, "Play", false),
+                (4, 0, "Queue", false),
+                (6, 1, "Song 1", false),
+                (8, 2, "Artist", false),
+                // Kept for find, out of view.
+                (10, 0, "Song 99", true),
+                (11, 0, "", false),
             ]
         );
         assert_eq!(more, 0);
@@ -1141,6 +1173,73 @@ mod tests {
             item.offscreen = true;
         }
         assert_eq!(super::shown(&hidden).0.len(), 6);
+    }
+
+    #[test]
+    fn what_is_scrolled_out_of_view_is_found_but_not_shown() {
+        let away = |depth: usize, control: Control| Found {
+            offscreen: true,
+            ..found(depth, control)
+        };
+        let mut closed_menu = found(2, control(Kind::MenuItem, "Quit"));
+        closed_menu.folded = true;
+        let all = [
+            found(0, control(Kind::Window, "Hamburg – Wikipedia")),
+            found(1, control(Kind::Document, "Hamburg – Wikipedia")),
+            found(
+                2,
+                control(Kind::Text, "Hamburg ist mit rund 1,87 Millionen"),
+            ),
+            away(2, control(Kind::Table, "Basisdaten")),
+            away(3, control(Kind::Text, "Einwohner:")),
+            away(3, control(Kind::Text, "1.862.565 (31. Dez. 2024)")),
+            found(2, control(Kind::Link, "Einwohnern")),
+            found(1, control(Kind::Menu, "Chrome")),
+            closed_menu,
+        ];
+        let (controls, more) = shown(&all);
+        let look = Look {
+            app: "Chrome".into(),
+            title: "Hamburg – Wikipedia".into(),
+            controls: controls.into_iter().map(|(_, c)| c).collect(),
+            more,
+        };
+        // The look shows what is in view as before, numbered among all.
+        assert_eq!(
+            look.text(),
+            "Chrome, window “Hamburg – Wikipedia”\n\
+             [1] document “Hamburg – Wikipedia”\n  \
+             [2] text “Hamburg ist mit rund 1,87 Millionen”\n  \
+             [6] link “Einwohnern”\n\
+             [7] menu “Chrome”\n\
+             … and 3 more controls, left out to keep this short. Search for one with find."
+        );
+        // Find reaches what is out of view, and says so, with what holds it.
+        assert_eq!(
+            look.find("1.862.565"),
+            "Chrome, window “Hamburg – Wikipedia”\n\
+             [5] text “1.862.565 (31. Dez. 2024)” (out of view) — in table “Basisdaten”"
+        );
+        // A closed menu's items are neither shown nor found.
+        assert!(
+            look.find("Quit")
+                .starts_with("Chrome, window “Hamburg – Wikipedia”\nNo control")
+        );
+        // Being out of view does not make a page show or not.
+        assert!(look.shows_page());
+    }
+
+    #[test]
+    fn what_is_out_of_view_never_crowds_out_what_is_in_view() {
+        let mut all = vec![found(0, control(Kind::Window, "Log"))];
+        all.extend((0..AWAY + 5).map(|i| Found {
+            offscreen: true,
+            ..found(1, control(Kind::Item, &format!("earlier {i}")))
+        }));
+        all.extend((0..5).map(|i| found(1, control(Kind::Item, &format!("now {i}")))));
+        let (shown, more) = shown(&all);
+        let in_view = shown.iter().filter(|(_, c)| !c.state.offscreen).count();
+        assert_eq!((in_view, shown.len() - in_view, more), (5, AWAY, 5));
     }
 
     #[test]

@@ -457,6 +457,7 @@ mod tests {
             .map(|(kind, name)| trice_core::Found {
                 depth: 0,
                 offscreen: false,
+                folded: false,
                 control: control(*kind, name),
             })
             .collect()

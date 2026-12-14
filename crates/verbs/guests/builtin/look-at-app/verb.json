@@ -1,6 +1,6 @@
 {
   "name": "look-at-app",
-  "does": "Reads the window of an app: its title and the controls in it, such as buttons, fields, links, lists, tabs and menus, each numbered, with what fields hold. Leave out app to read the app the user was working in when they asked. Use it before clicking or typing in an app; click, type-into and press-keys report what they changed themselves, so do not look again after them. Long windows are cut to the most useful part, with the number of controls left out: ask with find to reach the rest. Controls of an open dialog and of the part the user is working in come first. Open the app with open-app first if it is not running.",
+  "does": "Reads the window of an app: its title and the controls in it, such as buttons, fields, links, lists, tabs and menus, each numbered, with what fields hold. Leave out app to read the app the user was working in when they asked. Use it before clicking or typing in an app; click, type-into and press-keys report what they changed themselves, so do not look again after them. Long windows are cut to the most useful part, with the number of controls left out, and controls scrolled out of view are left out too: ask with find to reach the rest, which it marks out of view where they are; read them so instead of scrolling. Controls of an open dialog and of the part the user is working in come first. Open the app with open-app first if it is not running.",
   "input": {
     "type": "object",
     "properties": {

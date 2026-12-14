@@ -227,6 +227,7 @@ fn describe(element: &AXUIElement, depth: usize) -> Option<Found> {
     Some(Found {
         depth,
         offscreen: false,
+        folded: false,
         control: Control {
             depth: 0,
             kind,
@@ -242,6 +243,7 @@ fn describe(element: &AXUIElement, depth: usize) -> Option<Found> {
                     || (kind == Kind::Tab && number.is_some_and(|n| n != 0.0)),
                 editable,
                 secret,
+                offscreen: false,
             },
         },
     })
