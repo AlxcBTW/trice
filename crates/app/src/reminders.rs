@@ -150,6 +150,13 @@ impl Reminders {
 }
 
 impl Reminders {
+    /// What waits, the soonest first, as forgetting names it: at most
+    /// `LISTED`, then how many more; none when nothing waits.
+    pub fn listing(&self) -> Option<String> {
+        let waiting = self.shared.lock();
+        listing(waiting.len(), listed(waiting.iter().take(LISTED)))
+    }
+
     /// Takes back exactly `reminder`, as when keeping it is undone; false
     /// if it no longer waits.
     pub fn take_back(&self, reminder: &Reminder) -> Result<bool, String> {
@@ -291,6 +298,19 @@ pub(crate) fn words(text: &str) -> Vec<String> {
 }
 
 /// "Call Anna at 15:30; Call Bo at 17:00".
+/// How many reminders, or routines, a listing names.
+pub(crate) const LISTED: usize = 10;
+
+/// `list`, the first `LISTED` of `count`, with how many more there are;
+/// none when there are none.
+pub(crate) fn listing(count: usize, list: String) -> Option<String> {
+    match count.saturating_sub(LISTED) {
+        _ if count == 0 => None,
+        0 => Some(list),
+        more => Some(format!("{list}; and {more} more")),
+    }
+}
+
 fn listed<'a>(reminders: impl Iterator<Item = &'a Reminder>) -> String {
     reminders
         .map(|r| format!("{} at {}", r.text, r.time()))
@@ -437,6 +457,30 @@ mod tests {
         assert_eq!(reminders.take_back(&later), Ok(true));
         assert_eq!(read(&path), vec![sooner]);
         assert_eq!(reminders.take_back(&later), Ok(false));
+    }
+
+    #[test]
+    fn what_waits_is_listed_soonest_first_and_cut_at_ten() {
+        let path = folder();
+        let reminders = Reminders::start(path.clone(), |_| {});
+        assert_eq!(reminders.listing(), None);
+        reminders.add(reminder(7_200_000, "Call Bo")).unwrap();
+        reminders.add(reminder(3_600_000, "Call Anna")).unwrap();
+        let two = reminders.listing().unwrap();
+        assert!(
+            two.starts_with("Call Anna at ") && two.contains("; Call Bo at "),
+            "{two}"
+        );
+        for i in 0..10 {
+            let at = 10_800_000 + i * 60_000;
+            reminders.add(reminder(at, &format!("Step {i}"))).unwrap();
+        }
+        let cut = reminders.listing().unwrap();
+        assert!(
+            cut.contains("; Step 7 at ") && !cut.contains("Step 8"),
+            "{cut}"
+        );
+        assert!(cut.ends_with("; and 2 more"), "{cut}");
     }
 
     #[test]
