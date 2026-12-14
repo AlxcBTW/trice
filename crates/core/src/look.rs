@@ -909,6 +909,35 @@ const SEARCHES: &[&str] = &[
     "zoeken",
 ];
 
+/// What a file dialog calls the field of the file's name, whose Enter
+/// saves or opens the file: "File name:" on English Windows, "Dateiname:"
+/// on German.
+const FILE_NAMES: &[&str] = &[
+    "file name",
+    "filename",
+    "save as",
+    "dateiname",
+    "speichern unter",
+    "nom du fichier",
+    "nom de fichier",
+    "nombre de archivo",
+    "nombre del archivo",
+    "nome file",
+    "nome do arquivo",
+    "bestandsnaam",
+];
+
+/// Whether `field` holds the name of a file to save or open.
+fn names_a_file(field: &Control) -> bool {
+    let name = field
+        .name
+        .trim()
+        .trim_end_matches(':')
+        .trim()
+        .to_lowercase();
+    FILE_NAMES.contains(&name.as_str())
+}
+
 /// How far `operation` may reach beyond the user.
 pub fn reach(operation: Operation<'_>) -> Reach {
     match operation {
@@ -925,7 +954,10 @@ pub fn reach(operation: Operation<'_>) -> Reach {
             if has(&["enter", "return"]) {
                 match focused {
                     Some(field) if field.state.editable => {
-                        if says(field, SEARCHES) || field.kind == Kind::Choice {
+                        if says(field, SEARCHES)
+                            || field.kind == Kind::Choice
+                            || names_a_file(field)
+                        {
                             Reach::Own
                         } else {
                             Reach::Others
@@ -1297,6 +1329,11 @@ mod tests {
         assert_eq!(press("enter", Some(&field("Suchfeld"))), Reach::Own);
         // A recipient is no address bar.
         assert_eq!(press("enter", Some(&field("Adressat"))), Reach::Others);
+        // In a file dialog, Enter saves or opens the file.
+        for name in ["File name:", "Dateiname:", "Nom du fichier :", "Save As"] {
+            assert_eq!(press("enter", Some(&field(name))), Reach::Own, "{name}");
+        }
+        assert_eq!(press("enter", Some(&field("Name"))), Reach::Others);
         let mut choice = field("Font");
         choice.kind = Kind::Choice;
         assert_eq!(press("enter", Some(&choice)), Reach::Own);
