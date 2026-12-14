@@ -1,0 +1,102 @@
+name: hand
+
+# Hand tests on a desktop of their own: a clean Windows runner, never the
+# machine of the person who develops Trice, whose windows, focus and files
+# a test would otherwise take over. Started by hand with a PowerShell
+# script, which sets up what the test needs and runs `trice do` on it. It
+# asks a paid model, with the key stored as a repository secret.
+#
+#   gh workflow run hand.yml -f ref=my-branch -f script="$(cat test.ps1)"
+#
+# The script runs in an empty folder; what it writes to $env:HAND_OUT comes
+# back as the artifact, with Trice's log and a picture of the screen.
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: PowerShell to run; `trice` is on the path and the background instance is running
+        required: true
+      ref:
+        description: The branch, tag or commit to build
+        required: true
+        default: main
+      model:
+        description: The model to ask
+        required: true
+        default: claude-opus-5-5
+
+permissions:
+  contents: read
+
+jobs:
+  hand:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: hand
+      - uses: actions/cache@v6
+        with:
+          path: ~\AppData\Roaming\Trice\models
+          key: speech-model-parakeet-tdt-0.6b-v3-int8
+      - name: Build Trice
+        run: cargo build --release --locked -p trice
+      - name: Start Trice in the background
+        shell: pwsh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TRICE_MODEL: ${{ inputs.model }}
+        run: |
+          "$env:GITHUB_WORKSPACE\target\release" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          & "$env:GITHUB_WORKSPACE\target\release\trice.exe" start
+          Start-Sleep -Seconds 5
+          & "$env:GITHUB_WORKSPACE\target\release\trice.exe" status
+      - name: Run the script
+        shell: pwsh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TRICE_MODEL: ${{ inputs.model }}
+          HAND_SCRIPT: ${{ inputs.script }}
+        run: |
+          $env:HAND_OUT = "$env:GITHUB_WORKSPACE\hand-out"
+          New-Item -ItemType Directory -Force $env:HAND_OUT | Out-Null
+          $work = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\hand"
+          Set-Location $work
+          Set-Content -Encoding utf8 "$env:RUNNER_TEMP\hand.ps1" $env:HAND_SCRIPT
+          & "$env:RUNNER_TEMP\hand.ps1"
+      - name: Gather the log and a picture of the screen
+        if: always()
+        shell: pwsh
+        run: |
+          $out = "$env:GITHUB_WORKSPACE\hand-out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item "$env:APPDATA\Trice\log.jsonl" $out -ErrorAction SilentlyContinue
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$out\screen.png")
+      # A key in what comes back would be a leak: the step fails and
+      # nothing is uploaded.
+      - name: Scrub what comes back
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p hand-out
+          if grep -rIl "sk-ant" hand-out; then
+            echo "an API key is in the output" >&2
+            rm -rf hand-out
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hand
+          path: hand-out
