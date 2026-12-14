@@ -1200,3 +1200,86 @@ fn a_long_folder_is_read_a_page_at_a_time() {
     assert!(rest.contains("\nf200.txt") && rest.contains("\nf204.txt"));
     assert!(rest.ends_with("That was 201 to 205 of 205."), "{rest}");
 }
+
+/// LibreOffice shows what each formula comes to after Trice changed a cell
+/// it reads, also in a workbook Excel saved, whose values LibreOffice
+/// trusts: a formula Trice works out has its new value, and one it cleared
+/// is worked out by LibreOffice. Run where LibreOffice is installed, with
+/// `SOFFICE` naming its program when it is not in the usual place.
+#[test]
+#[ignore = "needs LibreOffice"]
+fn libreoffice_shows_what_formulas_come_to_after_a_change() {
+    let soffice = std::env::var("SOFFICE")
+        .unwrap_or_else(|_| r"C:\Program Files\LibreOffice\program\soffice.exe".into());
+    let p = Profile::new("calc");
+    edit_json(
+        &p,
+        r#"{"path":"Documents/calc.xlsx","new":true,"edits":[
+            {"op":"append-rows","rows":[[4]]},
+            {"op":"formula","cell":"B1","formula":"=A1*2"}]}"#,
+    )
+    .unwrap();
+    // Make it a workbook Excel saved, with a formula Trice cannot work out.
+    let path = p.root.join("Documents/calc.xlsx");
+    let mut parts = parts_of(&std::fs::read(&path).unwrap());
+    let sheet = String::from_utf8(parts["xl/worksheets/sheet1.xml"].clone()).unwrap();
+    let sheet = sheet.replace(
+        "</v></c></row>",
+        r#"</v></c><c r="C1" t="str"><f>IF(A1&gt;4,"big","small")</f><v>small</v></c></row>"#,
+    );
+    assert!(sheet.contains("small"), "{sheet}");
+    parts.insert("xl/worksheets/sheet1.xml".into(), sheet.into_bytes());
+    let types = String::from_utf8(parts["[Content_Types].xml"].clone()).unwrap();
+    let types = types.replace(
+        "</Types>",
+        r#"<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>"#,
+    );
+    assert!(types.contains("docProps/app.xml"), "{types}");
+    parts.insert("[Content_Types].xml".into(), types.into_bytes());
+    parts.insert(
+        "docProps/app.xml".into(),
+        br#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application><AppVersion>16.0300</AppVersion></Properties>"#.to_vec(),
+    );
+    let rels = String::from_utf8(parts["_rels/.rels"].clone()).unwrap();
+    let rels = rels.replace(
+        "</Relationships>",
+        r#"<Relationship Id="rIdApp" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>"#,
+    );
+    assert!(rels.contains("rIdApp"), "{rels}");
+    parts.insert("_rels/.rels".into(), rels.into_bytes());
+    let named: Vec<(&str, String)> = parts
+        .iter()
+        .map(|(name, data)| (name.as_str(), String::from_utf8(data.clone()).unwrap()))
+        .collect();
+    let borrowed: Vec<(&str, &str)> = named.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    std::fs::write(&path, zip_of(&borrowed)).unwrap();
+
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"calc.xlsx","edits":[{"op":"set","cell":"A1","value":5}]}"#,
+    )
+    .unwrap();
+    assert!(said.contains("B1 = 10") && said.contains("C1"), "{said}");
+
+    let out = p.root.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let profile = format!(
+        "-env:UserInstallation=file:///{}",
+        p.root.join("lo").display().to_string().replace('\\', "/")
+    );
+    let status = std::process::Command::new(&soffice)
+        .args([
+            profile.as_str(),
+            "--headless",
+            "--convert-to",
+            "csv",
+            "--outdir",
+        ])
+        .arg(&out)
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let csv = std::fs::read_to_string(out.join("calc.csv")).unwrap();
+    assert_eq!(csv.trim(), "5,10,big");
+}
