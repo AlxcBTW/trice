@@ -301,12 +301,14 @@ pub(crate) fn sheets_of(bytes: &[u8]) -> Result<Vec<Sheet>, String> {
                 .next_cell_with_formula()
                 .map_err(|e| format!("sheet {name} cannot be read: {e}"))?
             {
-                let Some(mut text) = shown(&cell.value) else {
-                    continue;
+                let formula = cell.formula.filter(|f| !f.is_empty());
+                let text = match (shown(&cell.value), formula) {
+                    (Some(text), Some(formula)) => format!("{text} (={formula})"),
+                    (Some(text), None) => text,
+                    // A formula whose value the file does not keep yet.
+                    (None, Some(formula)) => format!("(={formula}) not worked out yet"),
+                    (None, None) => continue,
                 };
-                if let Some(formula) = cell.formula.filter(|f| !f.is_empty()) {
-                    text.push_str(&format!(" (={formula})"));
-                }
                 found.push((cell.pos.0 + 1, cell.pos.1, text));
             }
         }

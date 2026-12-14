@@ -742,6 +742,13 @@ fn a_change_works_out_again_every_formula_that_reads_it() {
     ] {
         assert!(second.contains(kept), "{kept} in {second}");
     }
+    let shown = read(&p.folders(), "orders.xlsx", &select(), BUDGET).unwrap();
+    for cell in [
+        "D3=30 (=",
+        r#"E3=(=IF(B3>5,"big","small")) not worked out yet"#,
+    ] {
+        assert!(shown.contains(cell), "{cell} in {shown}");
+    }
     assert!(
         text("xl/workbook.xml").contains(r#"<calcPr calcId="191029" fullCalcOnLoad="1"/>"#),
         "{}",
