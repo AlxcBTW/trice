@@ -585,8 +585,6 @@ pub(crate) fn run(
         }
     };
     let kept = folders.save(&path, &bytes, before)?;
-    Ok((
-        said(&name, sheet.as_deref(), request.new, replaced, &done),
-        Some(kept),
-    ))
+    let said = said(&name, sheet.as_deref(), request.new, replaced, &done);
+    Ok((format!("{said}{}", kept.made()), Some(kept)))
 }

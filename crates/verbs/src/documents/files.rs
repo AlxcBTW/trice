@@ -77,7 +77,8 @@ impl Folders {
     /// The file the user means by `given`: `~` or a known folder's name
     /// at the start, an absolute path, or a bare name looked for in
     /// Downloads, Documents and Desktop. `existing` says the file must be
-    /// there; otherwise only its folder must be.
+    /// there; otherwise a folder of it that is not there yet is made when
+    /// it is saved, up to [`NEW_FOLDERS`] deep.
     pub(crate) fn resolve(&self, given: &str, existing: bool) -> Result<PathBuf, String> {
         let given = given.trim().trim_matches(['"', '\'']).trim();
         if given.is_empty() || given.contains('\0') {
@@ -97,12 +98,14 @@ impl Folders {
                     .file_name()
                     .ok_or_else(|| format!("{given} does not name a file."))?;
                 let parent = wanted.parent().unwrap_or(Path::new(""));
-                let parent = fs::canonicalize(parent).map_err(|_| {
-                    format!(
-                        "The folder for {given} does not exist; create it first, or name another."
-                    )
-                })?;
-                parent.join(name)
+                reached(parent)
+                    .ok_or_else(|| {
+                        format!(
+                            "The folder for {given} cannot be made: more than {NEW_FOLDERS} of \
+                             its folders are not there, or its drive is not. Name another."
+                        )
+                    })?
+                    .join(name)
             }
         };
         let path = clean(path);
@@ -499,6 +502,8 @@ pub(crate) struct Kept {
     before: Option<Vec<u8>>,
     /// The length and fingerprint of what the write left.
     after: (usize, u64),
+    /// The folders made for it, the outermost first.
+    made: Vec<PathBuf>,
 }
 
 /// A length and a fingerprint, to tell whether a file is still as it was
@@ -549,15 +554,86 @@ fn held(shown: &str, holders: &[String]) -> Option<String> {
     ))
 }
 
+/// The most folders a new file may need made for it, so that a mistyped
+/// path ends in an error rather than a tree of new folders.
+pub(crate) const NEW_FOLDERS: usize = 3;
+
+/// `folder` with the part that is there in full, as the system names it,
+/// and the rest, plain names only, joined to it; none when more than
+/// [`NEW_FOLDERS`] are missing or nothing of it is there.
+fn reached(folder: &Path) -> Option<PathBuf> {
+    let mut missing = Vec::new();
+    let mut there = folder;
+    loop {
+        if let Ok(found) = fs::canonicalize(there) {
+            let mut path = found;
+            path.extend(missing.iter().rev());
+            return Some(path);
+        }
+        match there.components().next_back() {
+            Some(Component::Normal(part)) if missing.len() < NEW_FOLDERS => missing.push(part),
+            _ => return None,
+        }
+        there = there.parent()?;
+    }
+}
+
 /// Writes `bytes` as the whole of `path`, which held `before` or did not
-/// exist, in one step, and returns what is needed to put it back.
+/// exist, in one step, and returns what is needed to put it back. Folders
+/// of it that are not there are made first, and kept to take back.
 pub(crate) fn save(path: &Path, bytes: &[u8], before: Option<Vec<u8>>) -> Result<Kept, String> {
-    replace(path, bytes)?;
+    let made = make_folders(path)?;
+    if let Err(why) = replace(path, bytes) {
+        remove_folders(&made);
+        return Err(why);
+    }
     Ok(Kept {
         path: path.to_path_buf(),
         before,
         after: fingerprint(bytes),
+        made,
     })
+}
+
+/// Makes the folders of `path` that are not there, and returns them, the
+/// outermost first.
+fn make_folders(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut made: Vec<PathBuf> = path
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| !folder.exists())
+        .map(Path::to_path_buf)
+        .collect();
+    made.reverse();
+    for folder in &made {
+        if let Err(e) = fs::create_dir(folder) {
+            let done: Vec<PathBuf> = made.iter().take_while(|f| *f != folder).cloned().collect();
+            remove_folders(&done);
+            return Err(format!(
+                "The folder {} could not be made: {e}",
+                name(folder)
+            ));
+        }
+    }
+    Ok(made)
+}
+
+/// "the folder Trice-Test", or "the folders 2026 and Reports"; none for no
+/// folders.
+fn folders_named(folders: &[PathBuf]) -> Option<String> {
+    let names: Vec<String> = folders.iter().map(|folder| name(folder)).collect();
+    match names.as_slice() {
+        [] => None,
+        [one] => Some(format!("the folder {one}")),
+        [outer @ .., inner] => Some(format!("the folders {} and {inner}", outer.join(", "))),
+    }
+}
+
+/// Removes the folders `made`, the innermost first, while they are empty.
+fn remove_folders(made: &[PathBuf]) -> bool {
+    made.iter()
+        .rev()
+        .all(|folder| fs::remove_dir(folder).is_ok())
 }
 
 /// Replaces the file at `path` with `bytes` by way of a temporary file
@@ -582,6 +658,14 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 impl Kept {
+    /// What a report adds about the folders made for the file: nothing,
+    /// or " Trice made the folder Trice-Test for it."
+    pub(crate) fn made(&self) -> String {
+        folders_named(&self.made).map_or(String::new(), |folders| {
+            format!(" Trice made {folders} for it.")
+        })
+    }
+
     /// What the file held before the write, if it existed.
     #[cfg(test)]
     pub(crate) fn before(&self) -> Option<&[u8]> {
@@ -607,7 +691,12 @@ impl Kept {
             None => {
                 fs::remove_file(&self.path)
                     .map_err(|e| format!("{shown} could not be removed: {e}"))?;
-                Ok(format!("Removed {shown}, which Trice had made."))
+                let folders = match folders_named(&self.made) {
+                    None => String::new(),
+                    Some(folders) if remove_folders(&self.made) => format!(" and {folders}"),
+                    Some(folders) => format!("; {folders} hold other files now, so they stay"),
+                };
+                Ok(format!("Removed {shown}{folders}, which Trice had made."))
             }
         }
     }
@@ -730,22 +819,36 @@ pub(crate) mod tests {
                 .unwrap_err()
                 .contains("There is no file")
         );
-        // A new file needs its folder said, and the folder must exist.
+        // A new file needs its folder said; folders of it that are not
+        // there yet are made when it is saved, a few deep at most.
         assert_eq!(
             folders.resolve("Documents/new.xlsx", false).unwrap(),
             root.join("Documents/new.xlsx")
+        );
+        assert_eq!(
+            folders
+                .resolve("Documents/Nope/2026/new.xlsx", false)
+                .unwrap(),
+            root.join("Documents/Nope/2026/new.xlsx")
+        );
+        assert!(
+            folders
+                .resolve("Documents/a/b/c/d/new.xlsx", false)
+                .unwrap_err()
+                .contains("cannot be made")
+        );
+        // A way up through a folder that is not there never leads out of
+        // the user's own folders.
+        let up = folders.resolve("Documents/Nope/../../../../x/new.xlsx", false);
+        assert!(
+            up.as_ref().is_err() || up.as_ref().unwrap().starts_with(root),
+            "{up:?}"
         );
         assert!(
             folders
                 .resolve("new.xlsx", false)
                 .unwrap_err()
                 .contains("Say which folder")
-        );
-        assert!(
-            folders
-                .resolve("Documents/Nope/new.xlsx", false)
-                .unwrap_err()
-                .contains("does not exist")
         );
         assert!(folders.resolve("  ", true).is_err());
     }

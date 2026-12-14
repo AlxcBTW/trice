@@ -663,6 +663,26 @@ fn text_markdown_and_word_documents_are_written_read_back_and_undone() {
     );
     kept.unwrap().put_back().unwrap();
     assert!(!p.root.join("Documents/n.md").exists());
+    // Folders that are not there are made, named in the report, and taken
+    // back with the file while nothing else went into them.
+    let (said, kept) = run(r#"{"path":"Documents/Trice-Test/2026/w.txt","text":"Week"}"#).unwrap();
+    assert_eq!(
+        said,
+        "Created w.txt: 1 line. Trice made the folders Trice-Test and 2026 for it."
+    );
+    assert_eq!(
+        kept.unwrap().put_back().unwrap(),
+        "Removed w.txt and the folders Trice-Test and 2026, which Trice had made."
+    );
+    assert!(!p.root.join("Documents/Trice-Test").exists());
+    let (_, kept) = run(r#"{"path":"Documents/Trice-Test/w.txt","text":"Week"}"#).unwrap();
+    std::fs::write(p.root.join("Documents/Trice-Test/mine.txt"), "mine").unwrap();
+    let said = kept.unwrap().put_back().unwrap();
+    assert!(
+        said.contains("hold other files now, so they stay"),
+        "{said}"
+    );
+    assert!(p.root.join("Documents/Trice-Test/mine.txt").exists());
     // A file meant to hold only a value holds only that value.
     run(r#"{"path":"Documents/count.txt","text":"22"}"#).unwrap();
     assert_eq!(

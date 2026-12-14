@@ -336,5 +336,6 @@ pub(crate) fn run(
     let before = keep_old(&path, &name, true, ask, keep)?;
     let kept = folders.save(&path, &bytes, before)?;
     let verb = if exists { "Replaced" } else { "Created" };
-    Ok((format!("{verb} {name}: {what}."), Some(kept)))
+    let made = kept.made();
+    Ok((format!("{verb} {name}: {what}.{made}"), Some(kept)))
 }
