@@ -558,8 +558,114 @@ fn formulas_are_not_written_over_and_text_is_never_a_formula() {
     assert!(refused.contains("B1 holds a formula"), "{refused}");
 }
 
+#[test]
+fn a_total_is_a_formula_with_its_value_and_a_fill_moves_it_along() {
+    let p = Profile::new("total");
+    let json = r#"{"path":"Documents/cities.xlsx","new":true,"edits":[
+        {"op":"append-rows","rows":[["City","People","Area"],["Berlin",3685265,891.1],["Hamburg",1869473,755.2],["Munich",1505005,310.7]]},
+        {"op":"set","cell":"A5","value":"Total"},
+        {"op":"formula","cell":"B5","formula":"=sum(b2:b4)"},
+        {"op":"formula","cell":"D2:D4","formula":"=ROUND(B2/C2, 0)"}]}"#;
+    let (said, _) = edit_json(&p, json).unwrap();
+    assert!(
+        said.contains("put =SUM(B2:B4) in B5, which comes to 7059743")
+            && said.contains("put =ROUND(B2/C2,0) in D2 and filled it to D4"),
+        "{said}"
+    );
+    let book = std::fs::read(p.root.join("Documents/cities.xlsx")).unwrap();
+    let sheet = String::from_utf8(parts_of(&book)["xl/worksheets/sheet1.xml"].clone()).unwrap();
+    assert!(
+        sheet.contains(r#"<c r="B5"><f>SUM(B2:B4)</f><v>7059743</v></c>"#),
+        "{sheet}"
+    );
+    let shown = read(&p.folders(), "cities.xlsx", &select(), BUDGET).unwrap();
+    for cell in [
+        "B5=7059743 (=SUM(B2:B4))",
+        "D2=4136 (=ROUND(B2/C2,0))",
+        "D3=2475 (=ROUND(B3/C3,0))",
+        "D4=4844 (=ROUND(B4/C4,0))",
+    ] {
+        assert!(shown.contains(cell), "{cell} in {shown}");
+    }
+
+    // A formula reads what another one came to, and nothing is written
+    // when one cannot be worked out.
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"cities.xlsx","edits":[{"op":"formula","cell":"B6","formula":"B5/3"}]}"#,
+    )
+    .unwrap();
+    assert!(said.contains("which comes to 2353247.6666666665"), "{said}");
+    let before = std::fs::read(p.root.join("Documents/cities.xlsx")).unwrap();
+    for (formula, says) in [
+        (r#""cell":"B5","formula":"=1""#, "B5 holds a formula"),
+        (
+            r#""cell":"B7","formula":"=SUM(B2:B7)""#,
+            "refers to its own cell",
+        ),
+        (r#""cell":"E2","formula":"=A2*2""#, "A2 holds text"),
+        (r#""cell":"E2","formula":"=B2/(C2-C2)""#, "#DIV/0!"),
+        (
+            r#""cell":"E2","formula":"=HYPERLINK(\"http://x\")""#,
+            "holds no text",
+        ),
+    ] {
+        let json = format!(
+            r#"{{"path":"cities.xlsx","edits":[{{"op":"set","cell":"F1","value":"x"}},{{"op":"formula",{formula}}}]}}"#
+        );
+        let refused = edit_json(&p, &json).unwrap_err();
+        assert!(refused.contains(says), "{formula}: {refused}");
+        assert_eq!(
+            std::fs::read(p.root.join("Documents/cities.xlsx")).unwrap(),
+            before
+        );
+    }
+
+    // A formula the user wrote is read by the value the file keeps.
+    std::fs::write(p.root.join("Documents/g.xlsx"), book_with_formula()).unwrap();
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"g.xlsx","edits":[{"op":"formula","cell":"C1","formula":"=B1*10"}]}"#,
+    )
+    .unwrap();
+    assert!(
+        said.contains("put =B1*10 in C1, which comes to 20"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_csv_file_gets_what_a_formula_comes_to() {
+    let p = Profile::new("csv-total");
+    std::fs::write(p.root.join("Documents/t.csv"), "Item,Cost\nA,1.5\nB,2\n").unwrap();
+    let (said, _) = edit_json(
+        &p,
+        r#"{"path":"t.csv","edits":[{"op":"formula","cell":"B4","formula":"=SUM(B2:B3)"}]}"#,
+    )
+    .unwrap();
+    assert!(
+        said.contains("put =SUM(B2:B3) in B4, which comes to 3.5")
+            && said.contains("a CSV file keeps no formulas"),
+        "{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(p.root.join("Documents/t.csv")).unwrap(),
+        "Item,Cost\nA,1.5\nB,2\n,3.5\n"
+    );
+    // A number written another way is not left out of a total.
+    std::fs::write(p.root.join("Documents/d.csv"), "Item;Cost\r\nA;1.234,5\r\n").unwrap();
+    let refused = edit_json(
+        &p,
+        r#"{"path":"d.csv","edits":[{"op":"formula","cell":"B3","formula":"=SUM(B2)"}]}"#,
+    )
+    .unwrap_err();
+    assert!(refused.contains("cannot read as one number"), "{refused}");
+}
+
 fn book_with_formula() -> Vec<u8> {
     zip_of(&[
+        ("[Content_Types].xml", "<Types/>"),
+        ("_rels/.rels", ROOT_RELS),
         (
             "xl/workbook.xml",
             r#"<workbook xmlns="x" xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,

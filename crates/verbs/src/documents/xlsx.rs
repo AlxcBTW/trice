@@ -17,6 +17,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::docx::entry;
 use super::edit::{Color, Done, Grid, Op, Value, apply};
+use super::formula::Input;
 use super::table::{self, Cell};
 use super::xml::{self, Token, attr, escape, local, with_attr, without_attr};
 
@@ -549,6 +550,46 @@ struct SheetGrid {
 }
 
 impl Grid for SheetGrid {
+    fn input(&self, cell: Cell) -> Input {
+        let Some(raw) = self.sheet.cell(cell) else {
+            return Input::Empty;
+        };
+        let toks: Vec<Token> = xml::tokens(&raw.xml).filter_map(Result::ok).collect();
+        let mut kind = None;
+        let mut value = None;
+        for (at, tok) in toks.iter().enumerate() {
+            match tok {
+                Token::Open { name, attrs, .. } if local(name) == "c" => kind = attr(attrs, "t"),
+                Token::Open {
+                    name, empty: false, ..
+                } if local(name) == "v" => {
+                    if let Some(Token::Text { raw, .. }) = toks.get(at + 1) {
+                        value = Some(xml::unescape(raw).trim().to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let value = value.filter(|v| !v.is_empty());
+        let name = cell.name();
+        match (kind.as_deref(), value) {
+            (Some("s" | "inlineStr" | "str"), _) => Input::Text,
+            (_, None) if raw.formula => Input::Unknown(format!(
+                "{name} holds a formula whose value the file does not keep yet; open and save it in the app first."
+            )),
+            (_, None) => Input::Empty,
+            (Some("b"), Some(v)) => Input::Bool(v == "1"),
+            (Some("e"), Some(v)) => Input::Unknown(format!("{name} holds the error {v}.")),
+            (None | Some("n"), Some(v)) => match v.parse::<f64>() {
+                Ok(n) if n.is_finite() => Input::Number(n),
+                _ => Input::Unknown(format!("{name} holds {v:?}, which is not a number.")),
+            },
+            (Some(_), Some(_)) => {
+                Input::Unknown(format!("{name} holds a value Trice cannot count with."))
+            }
+        }
+    }
+
     fn bounds(&self) -> Option<(u32, u32, u32)> {
         let mut found: Option<(u32, u32, u32)> = None;
         for (row, r) in &self.sheet.rows {
@@ -590,15 +631,21 @@ impl Grid for SheetGrid {
             ),
             Value::Number(n) => format!("<c r=\"{name}\"{s}><v>{}</v></c>", number_xml(*n)),
             Value::Bool(b) => format!("<c r=\"{name}\"{s} t=\"b\"><v>{}</v></c>", u8::from(*b)),
+            Value::Formula { text, value } => format!(
+                "<c r=\"{name}\"{s}><f>{}</f><v>{}</v></c>",
+                escape(text),
+                number_xml(*value)
+            ),
         };
         let used = *value != Value::Empty;
+        let formula = matches!(value, Value::Formula { .. });
         self.sheet.row_mut(cell.row).cells.insert(
             cell.column,
             RawCell {
                 xml,
                 style,
                 used,
-                formula: false,
+                formula,
             },
         );
         Ok(())
