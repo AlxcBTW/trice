@@ -394,6 +394,13 @@ fn press(element: &AXUIElement) -> Result<(), String> {
     Err("That control cannot be clicked.".into())
 }
 
+/// Whether the window's app is the frontmost one.
+pub(crate) fn in_front(target: &WindowTarget) -> bool {
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .is_some_and(|app| app.processIdentifier() == target.0)
+}
+
 pub(crate) fn bring_forward(target: &WindowTarget) -> bool {
     let Some(running) = NSRunningApplication::runningApplicationWithProcessIdentifier(target.0)
     else {

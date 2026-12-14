@@ -314,18 +314,18 @@ impl Look {
         self.controls.iter().find(|c| c.state.focused)
     }
 
-    /// Whether the window shows a page with nothing in it: a document that
-    /// takes no text and holds no controls, as a browser, or an app built
-    /// on one, leaves its page while another window covers it.
-    pub fn hollow(&self) -> bool {
-        self.more == 0
-            && self.controls.iter().enumerate().any(|(i, control)| {
+    /// Whether the window shows a page: a document that holds controls or
+    /// takes text. A browser, or an app built on one, shows none while
+    /// another window covers it.
+    pub fn shows_page(&self) -> bool {
+        self.more > 0
+            || self.controls.iter().enumerate().any(|(i, control)| {
                 control.kind == Kind::Document
-                    && !control.state.editable
-                    && self
-                        .controls
-                        .get(i + 1)
-                        .is_none_or(|next| next.depth <= control.depth)
+                    && (control.state.editable
+                        || self
+                            .controls
+                            .get(i + 1)
+                            .is_some_and(|next| next.depth > control.depth))
             })
     }
 
@@ -1222,23 +1222,26 @@ mod tests {
         assert_eq!(press("tab", Some(&field("Message"))), Reach::Own);
     }
     #[test]
-    fn a_page_with_nothing_in_it_is_hollow_and_a_full_or_editable_one_is_not() {
+    fn a_page_shows_when_its_document_holds_controls_or_takes_text() {
         let bar = plain(0, Kind::Field, "Adress- und Suchleiste");
+        let tab = plain(0, Kind::Tab, "Rust (Programmiersprache) – Wikipedia");
+        // A covered browser keeps its frame and tabs but no page at all.
+        assert!(!look_of(vec![bar.clone(), tab.clone()]).shows_page());
         let page = plain(1, Kind::Document, "Zoo Berlin - Google Suche");
-        assert!(look_of(vec![bar.clone(), page.clone()]).hollow());
+        assert!(!look_of(vec![bar.clone(), page.clone()]).shows_page());
         let link = plain(2, Kind::Link, "Öffnungszeiten");
-        assert!(!look_of(vec![bar.clone(), page.clone(), link]).hollow());
+        assert!(look_of(vec![bar.clone(), page.clone(), link]).shows_page());
         // What sits beside the page, not in it, leaves it empty.
         let beside = plain(1, Kind::Button, "Erweiterungen");
-        assert!(look_of(vec![bar.clone(), page.clone(), beside]).hollow());
-        // An empty document that takes text is a new note, not a hidden page.
+        assert!(!look_of(vec![bar.clone(), page.clone(), beside]).shows_page());
+        // An empty document that takes text is a new note, and shows.
         let mut note = page.clone();
         note.state.editable = true;
-        assert!(!look_of(vec![bar.clone(), note]).hollow());
+        assert!(look_of(vec![bar.clone(), note]).shows_page());
         // A look cut short holds more than it shows.
         let mut cut = look_of(vec![bar, page]);
         cut.more = 40;
-        assert!(!cut.hollow());
+        assert!(cut.shows_page());
     }
 
     fn plain(depth: usize, kind: Kind, name: &str) -> Control {

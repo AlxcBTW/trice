@@ -93,7 +93,7 @@ pub(super) fn bring_to_front(window: HWND) -> bool {
 /// Whether `window`, or a window it owns, has the foreground. A window that
 /// owns a visible dialog cannot itself be the foreground window, so its
 /// dialog being in front counts.
-fn in_front(window: HWND) -> bool {
+pub(super) fn in_front(window: HWND) -> bool {
     // SAFETY: no arguments; the handles are only compared.
     unsafe {
         let mut front = GetForegroundWindow();

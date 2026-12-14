@@ -63,6 +63,11 @@ pub(crate) fn describes_late(window: &WindowTarget) -> bool {
     String::from_utf16_lossy(&class[..length.max(0) as usize]).starts_with("Chrome_WidgetWin")
 }
 
+/// Whether the window, or a dialog it owns, has the foreground.
+pub(crate) fn in_front(window: &WindowTarget) -> bool {
+    super::front::in_front(window.0 as HWND)
+}
+
 pub(crate) fn window_at(focus: &Target) -> Option<WindowTarget> {
     let window = focus.0 as HWND;
     // SAFETY: IsWindow accepts any value and rejects stale handles.

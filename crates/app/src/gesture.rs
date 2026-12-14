@@ -2553,7 +2553,7 @@ const MOVED_ON: &str =
 
 /// What Trice says when a window showed an empty page until it came to the
 /// front.
-const UNHIDDEN: &str = "The page was empty while another window covered it, so Trice brought the window to the front and read it again.";
+const UNHIDDEN: &str = "The page did not show while another window covered it, so Trice brought the window to the front and read it again.";
 
 /// What Trice says when it selected a field's old text before typing.
 const REPLACED: &str = "The field kept its old text, so Trice selected it first and typed over it.";
@@ -2687,21 +2687,18 @@ impl Desktop {
             .map(|at| at.elapsed())
     }
 
-    /// `window`, read again until it stops changing while what Trice just
-    /// did may still be changing it, so the model does not look at a page
-    /// that is still loading.
-    /// `window`, read again in front of the others where it showed an
-    /// empty page and Trice may bring it forward: a browser does not paint
-    /// a page another window covers, nor build what a look reads of it.
+    /// `window`, read again in front of the others where a browser's page
+    /// was covered and Trice may bring it forward: a browser does not paint
+    /// a page another window covers, nor describe it.
     fn unhidden(&self, window: Window) -> Window {
-        if !window.look().hollow() || self.input() != Input::Allowed || forward(&window).is_err() {
+        if !window.unpainted() || self.input() != Input::Allowed || forward(&window).is_err() {
             return window;
         }
         let mut window = window;
         let until = Instant::now() + STEADY;
         while let Ok(again) = window.again() {
             window = again;
-            if !window.look().hollow() {
+            if window.look().shows_page() {
                 self.remark(UNHIDDEN);
                 break;
             }
@@ -2713,6 +2710,9 @@ impl Desktop {
         window
     }
 
+    /// `window`, read again until it stops changing while what Trice just
+    /// did may still be changing it, so the model does not look at a page
+    /// that is still loading.
     fn steady(&self, mut window: Window) -> Window {
         if self.since_acted().is_none_or(|since| since > RECENT) {
             return window;
@@ -3019,11 +3019,9 @@ impl trice_verbs::Desktop for Desktop {
                 None => self.theirs()?,
             },
         };
-        // A covered window may not paint: in view, the picture is taken
-        // with it in front, where the user would see it.
-        if self.input() == Input::Allowed {
-            let _ = forward(&window);
-        }
+        // A covered browser does not paint its page: in view, the picture
+        // is taken once the page shows in front.
+        let window = self.unhidden(window);
         let shot = window.see()?;
         let sight = Sight { window, shot };
         let picture = sight.picture();
