@@ -1,13 +1,14 @@
 //! Writing documents: plain text and Markdown as they are, and a Word
-//! document made from simple Markdown. Like a spreadsheet change, a write
-//! keeps what the file held, and the Word file is read back first.
+//! document or a PDF made from simple Markdown. Like a spreadsheet change,
+//! a write keeps what the file held, and a Word file or a PDF is read back
+//! first.
 
 use serde::Deserialize;
 
 use super::edit::keep_old;
 use super::files::{self, Folders, Kept};
 use super::xml::escape;
-use super::{docx, xlsx};
+use super::{docx, typeset, xlsx};
 use crate::Ask;
 
 /// The most characters one document holds.
@@ -23,9 +24,9 @@ struct Request {
     replace: bool,
 }
 
-/// One block of a Word document.
+/// One block of a Word document or a PDF.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Block {
+pub(super) enum Block {
     Heading(usize, String),
     Paragraph(String),
     Bullet(String),
@@ -282,9 +283,12 @@ pub(crate) fn run(
     let path = folders.resolve(&request.path, false)?;
     let name = files::name(&path);
     let extension = files::extension(&path);
-    if !matches!(extension.as_str(), "txt" | "md" | "markdown" | "docx") {
+    if !matches!(
+        extension.as_str(),
+        "txt" | "md" | "markdown" | "docx" | "pdf"
+    ) {
         return Err(format!(
-            "write-document writes .txt, .md and .docx files; {name} is a .{extension} file."
+            "write-document writes .txt, .md, .docx and .pdf files; {name} is a .{extension} file."
         ));
     }
     let exists = path.exists();
@@ -322,6 +326,13 @@ pub(crate) fn run(
                 ));
             }
             (bytes, counts(&blocks))
+        }
+        "pdf" => {
+            let blocks = blocks(&request.text);
+            if blocks.is_empty() {
+                return Err("There is nothing to write.".into());
+            }
+            (typeset::pdf(&blocks, &name)?, counts(&blocks))
         }
         _ => {
             // Exactly the text asked for: "only the number" means no added newline.
