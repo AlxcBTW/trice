@@ -296,9 +296,7 @@ pub(crate) fn operate(
         let found = describe(&element, path.len())?;
         Some((element, found))
     };
-    let same = |found: &Found| {
-        found.control.kind == expected.kind && found.control.name.trim() == expected.name.trim()
-    };
+    let same = |found: &Found| expected.still_is(&found.control);
     front_window(target)?;
     let (element, found, again) = match at(path) {
         Some((element, found)) if same(&found) => (element, found, false),

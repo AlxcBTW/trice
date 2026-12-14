@@ -662,7 +662,8 @@ pub(crate) fn change(
             .ok_or_else(|| {
                 let names: Vec<String> = all.iter().map(|(n, _)| format!("{n:?}")).collect();
                 format!(
-                    "there is no sheet {wanted:?}; the sheets are {}",
+                    "there is no sheet {wanted:?}; the sheets are {}. Trice cannot add a sheet \
+                     to a workbook: add it in the app first",
                     names.join(", ")
                 )
             })?,

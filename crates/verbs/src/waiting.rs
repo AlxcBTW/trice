@@ -53,7 +53,7 @@ impl Run {
             ),
             Ended::TimedOut(now) => {
                 return Err(format!(
-                    "Gave up after {waited}: {} did not happen in {}.{}",
+                    "Gave up after {waited} of waiting until {} in {}.{}",
                     cut(&awaited.words(), 120),
                     start.app,
                     told(&start, Some(now))

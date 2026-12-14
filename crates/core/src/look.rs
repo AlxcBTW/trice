@@ -351,6 +351,25 @@ pub enum Grid {
 }
 
 impl Control {
+    /// Whether `now`, read again where this control was, is still it: the
+    /// same kind and name. A field named for what it holds, such as a name
+    /// box that shows the selected cell, is renamed whenever what it holds
+    /// changes, so for one the kind and that naming are enough.
+    pub fn still_is(&self, now: &Control) -> bool {
+        self.kind == now.kind
+            && (self.name.trim() == now.name.trim()
+                || self.named_for_value() && now.named_for_value())
+    }
+
+    /// Whether the control is a field whose name is what it holds.
+    fn named_for_value(&self) -> bool {
+        self.kind == Kind::Field
+            && self
+                .value
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty() && value.trim() == self.name.trim())
+    }
+
     /// What the control is called, for a sentence: its kind and name, such
     /// as button “Send”, or "an unnamed button".
     pub fn called(&self) -> String {
@@ -917,6 +936,25 @@ mod tests {
         field.state.editable = true;
         field.state.focused = true;
         field
+    }
+
+    #[test]
+    fn a_field_named_for_what_it_holds_is_still_itself_when_that_changes() {
+        let holding = |name: &str, value: &str| {
+            let mut field = field(name);
+            field.value = Some(value.into());
+            field
+        };
+        let name_box = holding("A1", "A1");
+        assert!(name_box.still_is(&holding("O1090", "O1090")));
+        assert!(name_box.still_is(&holding("A1", "A1")));
+        // A field with a label of its own is told by that label.
+        let to = holding("To", "anna@example.com");
+        assert!(!to.still_is(&holding("Subject", "anna@example.com")));
+        assert!(to.still_is(&holding("To", "bo@example.com")));
+        // A button is never renamed into itself.
+        assert!(!control(Kind::Button, "Send").still_is(&control(Kind::Button, "Sending…")));
+        assert!(!name_box.still_is(&control(Kind::Button, "O1090")));
     }
 
     fn found(depth: usize, control: Control) -> Found {
