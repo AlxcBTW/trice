@@ -22,4 +22,4 @@ A CSV file keeps no formulas, so there the cell gets the value, and the edit say
 
 ## Consequences
 
-The functions are a short list on purpose. `IF`, `VLOOKUP`, percentages and dates are still done in the app. When Trice later changes a cell that a formula reads, that formula's saved value is not worked out again. It never was, and an app that works formulas out when it opens the file sets it right.
+The functions are a short list on purpose. `IF`, `VLOOKUP`, percentages and dates are still done in the app. What happens to a formula when Trice later changes a cell it reads is ADR 0046.

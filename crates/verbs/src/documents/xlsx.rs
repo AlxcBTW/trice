@@ -2,13 +2,15 @@
 //! everything else in it as it was, byte for byte.
 //!
 //! A workbook is a zip of XML parts. Changing a cell means changing the
-//! sheet's part, and filling one means adding to the styles part; every
-//! other part, with its charts, macros, tables and formulas, is copied
-//! across without being opened. The sheet and styles parts are changed
-//! where the edit is and nowhere else, then read back before the file is
+//! sheet's part, and filling one means adding to the styles part. A formula
+//! that reads a changed cell gets its value again, on any sheet, and where
+//! Trice cannot work one out, the workbook part is marked for the app to
+//! (ADR 0046). Every other part, with its charts, macros and tables, is
+//! copied across without being opened. The parts are changed where the
+//! edit reaches and nowhere else, then read back before the file is
 //! written.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Cursor, Write};
 use std::ops::Range;
 
@@ -17,7 +19,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::docx::entry;
 use super::edit::{Color, Done, Grid, Op, Value, apply};
-use super::formula::Input;
+use super::formula::{self, Area, Formula, Input};
 use super::table::{self, Cell};
 use super::xml::{self, Token, attr, escape, local, with_attr, without_attr};
 
@@ -344,6 +346,78 @@ impl SheetXml {
         )
     }
 
+    /// What `cell` holds, as a formula reads it.
+    fn input(&self, cell: Cell) -> Input {
+        let Some(raw) = self.cell(cell) else {
+            return Input::Empty;
+        };
+        let toks: Vec<Token> = xml::tokens(&raw.xml).filter_map(Result::ok).collect();
+        let mut kind = None;
+        let mut value = None;
+        for (at, tok) in toks.iter().enumerate() {
+            match tok {
+                Token::Open { name, attrs, .. } if local(name) == "c" => kind = attr(attrs, "t"),
+                Token::Open {
+                    name, empty: false, ..
+                } if local(name) == "v" => {
+                    if let Some(Token::Text { raw, .. }) = toks.get(at + 1) {
+                        value = Some(xml::unescape(raw).trim().to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let value = value.filter(|v| !v.is_empty());
+        let name = cell.name();
+        match (kind.as_deref(), value) {
+            (Some("s" | "inlineStr" | "str"), _) => Input::Text,
+            (_, None) if raw.formula => Input::Unknown(format!(
+                "{name} holds a formula whose value the file does not keep yet; open and save it in the app first."
+            )),
+            (_, None) => Input::Empty,
+            (Some("b"), Some(v)) => Input::Bool(v == "1"),
+            (Some("e"), Some(v)) => Input::Unknown(format!("{name} holds the error {v}.")),
+            (None | Some("n"), Some(v)) => match v.parse::<f64>() {
+                Ok(n) if n.is_finite() => Input::Number(n),
+                _ => Input::Unknown(format!("{name} holds {v:?}, which is not a number.")),
+            },
+            (Some(_), Some(_)) => {
+                Input::Unknown(format!("{name} holds a value Trice cannot count with."))
+            }
+        }
+    }
+
+    /// The first and last row that hold something and the last column.
+    fn bounds(&self) -> Option<(u32, u32, u32)> {
+        let mut found: Option<(u32, u32, u32)> = None;
+        for (row, r) in &self.rows {
+            let Some(last) = r.cells.iter().rev().find(|(_, c)| c.used).map(|(c, _)| *c) else {
+                continue;
+            };
+            found = Some(match found {
+                None => (*row, *row, last),
+                Some((first, _, width)) => (first, *row, width.max(last)),
+            });
+        }
+        found
+    }
+
+    /// Gives the formula in `cell` the value `value`, or none; whether its
+    /// XML changed.
+    fn give(&mut self, cell: Cell, value: Option<f64>) -> bool {
+        let raw = self
+            .rows
+            .get_mut(&cell.row)
+            .and_then(|row| row.cells.get_mut(&cell.column));
+        match raw.and_then(|raw| Some((valued(&raw.xml, value)?, raw))) {
+            Some((xml, raw)) if xml != raw.xml => {
+                raw.xml = xml;
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn cell(&self, cell: Cell) -> Option<&RawCell> {
         self.rows.get(&cell.row)?.cells.get(&cell.column)
     }
@@ -551,57 +625,11 @@ struct SheetGrid {
 
 impl Grid for SheetGrid {
     fn input(&self, cell: Cell) -> Input {
-        let Some(raw) = self.sheet.cell(cell) else {
-            return Input::Empty;
-        };
-        let toks: Vec<Token> = xml::tokens(&raw.xml).filter_map(Result::ok).collect();
-        let mut kind = None;
-        let mut value = None;
-        for (at, tok) in toks.iter().enumerate() {
-            match tok {
-                Token::Open { name, attrs, .. } if local(name) == "c" => kind = attr(attrs, "t"),
-                Token::Open {
-                    name, empty: false, ..
-                } if local(name) == "v" => {
-                    if let Some(Token::Text { raw, .. }) = toks.get(at + 1) {
-                        value = Some(xml::unescape(raw).trim().to_owned());
-                    }
-                }
-                _ => {}
-            }
-        }
-        let value = value.filter(|v| !v.is_empty());
-        let name = cell.name();
-        match (kind.as_deref(), value) {
-            (Some("s" | "inlineStr" | "str"), _) => Input::Text,
-            (_, None) if raw.formula => Input::Unknown(format!(
-                "{name} holds a formula whose value the file does not keep yet; open and save it in the app first."
-            )),
-            (_, None) => Input::Empty,
-            (Some("b"), Some(v)) => Input::Bool(v == "1"),
-            (Some("e"), Some(v)) => Input::Unknown(format!("{name} holds the error {v}.")),
-            (None | Some("n"), Some(v)) => match v.parse::<f64>() {
-                Ok(n) if n.is_finite() => Input::Number(n),
-                _ => Input::Unknown(format!("{name} holds {v:?}, which is not a number.")),
-            },
-            (Some(_), Some(_)) => {
-                Input::Unknown(format!("{name} holds a value Trice cannot count with."))
-            }
-        }
+        self.sheet.input(cell)
     }
 
     fn bounds(&self) -> Option<(u32, u32, u32)> {
-        let mut found: Option<(u32, u32, u32)> = None;
-        for (row, r) in &self.sheet.rows {
-            let Some(last) = r.cells.iter().rev().find(|(_, c)| c.used).map(|(c, _)| *c) else {
-                continue;
-            };
-            found = Some(match found {
-                None => (*row, *row, last),
-                Some((first, _, width)) => (first, *row, width.max(last)),
-            });
-        }
-        found
+        self.sheet.bounds()
     }
 
     fn put(&mut self, cell: Cell, value: &Value) -> Result<(), String> {
@@ -684,6 +712,352 @@ impl Grid for SheetGrid {
     }
 }
 
+/// A formula in one of a workbook's sheets.
+struct Held {
+    sheet: usize,
+    cell: Cell,
+    /// The cells it may read, each on a sheet by its place in the
+    /// workbook; `None` when nothing bounds them.
+    reach: Option<Vec<(usize, Area)>>,
+    /// The formula, where Trice can work it out.
+    formula: Option<Formula>,
+}
+
+/// The `<f>` of a cell: what follows its name, and its text.
+fn formula_of(xml: &str) -> Option<(String, String)> {
+    let toks: Vec<Token> = xml::tokens(xml).filter_map(Result::ok).collect();
+    let at = toks
+        .iter()
+        .position(|t| matches!(t, Token::Open { name, .. } if local(name) == "f"))?;
+    let Token::Open { attrs, empty, .. } = &toks[at] else {
+        return None;
+    };
+    let text = match (empty, toks.get(at + 1)) {
+        (false, Some(Token::Text { raw, .. })) => xml::unescape(raw).into_owned(),
+        _ => String::new(),
+    };
+    Some((attrs.to_string(), text))
+}
+
+/// Every formula in `sheets`, which are called `names`.
+fn formulas(sheets: &[Option<SheetXml>], names: &[String]) -> Vec<Held> {
+    let place = |name: &str| names.iter().position(|n| n.eq_ignore_ascii_case(name));
+    let mut held = Vec::new();
+    for (s, sheet) in sheets.iter().enumerate() {
+        let Some(sheet) = sheet else {
+            continue;
+        };
+        let mut found = Vec::new();
+        let mut groups: HashMap<String, (Cell, String)> = HashMap::new();
+        for (row, r) in &sheet.rows {
+            for (column, raw) in r.cells.iter().filter(|(_, raw)| raw.formula) {
+                let Some((attrs, text)) = formula_of(&raw.xml) else {
+                    continue;
+                };
+                let cell = Cell {
+                    row: *row,
+                    column: *column,
+                };
+                let (kind, group) = (attr(&attrs, "t"), attr(&attrs, "si"));
+                if let (Some("shared"), Some(group), false) =
+                    (kind.as_deref(), &group, text.is_empty())
+                {
+                    groups.insert(group.clone(), (cell, text.clone()));
+                }
+                found.push((cell, kind, group, text));
+            }
+        }
+        for (cell, kind, group, text) in found {
+            // A shared formula is written once, where its group starts, and
+            // moves along from there as a fill does.
+            let (text, moved) = match (kind.as_deref(), text.is_empty()) {
+                (Some("shared"), true) => match group.and_then(|g| groups.get(&g)) {
+                    Some((from, text)) if from.row <= cell.row && from.column <= cell.column => (
+                        text.clone(),
+                        Some((cell.row - from.row, cell.column - from.column)),
+                    ),
+                    _ => (String::new(), None),
+                },
+                _ => (text, Some((0, 0))),
+            };
+            let reach = match (kind.as_deref(), moved) {
+                (Some("dataTable"), _) | (_, None) => None,
+                (_, Some((rows, columns))) => formula::reach(&text).map(|areas| {
+                    areas
+                        .into_iter()
+                        .filter_map(|area| {
+                            let on = match &area.sheet {
+                                None => s,
+                                Some(name) => place(name)?,
+                            };
+                            // Moved along, it may read as far as it moved.
+                            let last = Cell {
+                                row: (area.last.row + rows).min(table::MOST_ROWS),
+                                column: (area.last.column + columns).min(table::MOST_COLUMNS - 1),
+                            };
+                            Some((on, Area { last, ..area }))
+                        })
+                        .collect()
+                }),
+            };
+            let formula = match (kind.as_deref(), moved) {
+                (None | Some("normal" | "shared"), Some((rows, columns))) if !text.is_empty() => {
+                    Formula::parse(&text)
+                        .and_then(|f| f.moved(rows, columns))
+                        .ok()
+                }
+                _ => None,
+            };
+            held.push(Held {
+                sheet: s,
+                cell,
+                reach,
+                formula,
+            });
+        }
+    }
+    held
+}
+
+/// What settling a workbook's formulas did.
+#[derive(Debug, Default)]
+struct Settled {
+    /// The formulas worked out again whose values changed, with their new ones.
+    worked: Vec<(usize, Cell, f64)>,
+    /// The formulas Trice could not work out, whose values it cleared.
+    cleared: Vec<(usize, Cell)>,
+    /// The sheets whose XML changed.
+    sheets: BTreeSet<usize>,
+}
+
+/// The most checks of what formulas read; past them every formula is taken
+/// to read what changed, and none is worked out.
+const MOST_CHECKS: u64 = 20_000_000;
+
+/// Works out again every formula in `sheets` that reads one of the
+/// `changed` cells of the sheet `edited`, directly or through other
+/// formulas, so that no formula keeps a value from before the change. One
+/// that Trice cannot work out loses its value instead, for the app to work
+/// out when it opens the file (ADR 0046).
+fn settle(
+    sheets: &mut [Option<SheetXml>],
+    names: &[String],
+    edited: usize,
+    changed: &[Cell],
+) -> Settled {
+    let held = formulas(sheets, names);
+    let mut hit: HashSet<(usize, Cell)> = changed.iter().map(|c| (edited, *c)).collect();
+    let mut queue: Vec<(usize, Cell)> = hit.iter().copied().collect();
+    let mut affected = vec![false; held.len()];
+    let mut checks = 0u64;
+    while let Some((s, cell)) = queue.pop() {
+        for (k, h) in held.iter().enumerate() {
+            if affected[k] {
+                continue;
+            }
+            checks += 1;
+            let reads = checks > MOST_CHECKS
+                || match &h.reach {
+                    None => true,
+                    Some(areas) => areas.iter().any(|(on, area)| *on == s && area.holds(cell)),
+                };
+            if reads {
+                affected[k] = true;
+                if hit.insert((h.sheet, h.cell)) {
+                    queue.push((h.sheet, h.cell));
+                }
+            }
+        }
+    }
+    let nodes: Vec<&Held> = held
+        .iter()
+        .zip(&affected)
+        .filter(|(_, a)| **a)
+        .map(|(h, _)| h)
+        .collect();
+    let at: HashMap<(usize, Cell), usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(n, h)| ((h.sheet, h.cell), n))
+        .collect();
+    // Each formula is worked out after those it reads.
+    let mut waits = vec![0usize; nodes.len()];
+    let mut readers: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    for (n, h) in nodes.iter().enumerate() {
+        let mut reads = BTreeSet::new();
+        for (on, area) in h.reach.iter().flatten() {
+            let size = u64::from(area.last.row - area.first.row + 1)
+                * u64::from(area.last.column - area.first.column + 1);
+            if size <= nodes.len() as u64 {
+                checks += size;
+                for row in area.first.row..=area.last.row {
+                    for column in area.first.column..=area.last.column {
+                        if let Some(&m) = at.get(&(*on, Cell { row, column })) {
+                            reads.insert(m);
+                        }
+                    }
+                }
+            } else {
+                checks += nodes.len() as u64;
+                for (m, other) in nodes.iter().enumerate() {
+                    if other.sheet == *on && area.holds(other.cell) {
+                        reads.insert(m);
+                    }
+                }
+            }
+        }
+        waits[n] = reads.len();
+        for m in reads {
+            readers[m].push(n);
+        }
+    }
+    if checks > MOST_CHECKS {
+        waits.fill(usize::MAX);
+    }
+    let bounds: Vec<Option<(u32, u32)>> = sheets
+        .iter()
+        .map(|s| s.as_ref()?.bounds().map(|(_, last, width)| (last, width)))
+        .collect();
+    let mut settled = Settled::default();
+    let mut ready: Vec<usize> = (0..nodes.len()).filter(|&n| waits[n] == 0).collect();
+    let mut done = vec![false; nodes.len()];
+    let mut give = |sheets: &mut [Option<SheetXml>], h: &Held, value: Option<f64>| {
+        let Some(sheet) = sheets[h.sheet].as_mut() else {
+            return;
+        };
+        let before = sheet.input(h.cell);
+        if sheet.give(h.cell, value) {
+            settled.sheets.insert(h.sheet);
+        }
+        match value {
+            Some(v) if before != Input::Number(v) => settled.worked.push((h.sheet, h.cell, v)),
+            Some(_) => {}
+            None => settled.cleared.push((h.sheet, h.cell)),
+        }
+    };
+    while let Some(n) = ready.pop() {
+        done[n] = true;
+        let h = nodes[n];
+        let value = match (&h.formula, sheets[h.sheet].as_ref()) {
+            (Some(formula), Some(sheet)) => formula
+                .value(&|cell| sheet.input(cell), bounds[h.sheet])
+                .ok(),
+            _ => None,
+        };
+        give(sheets, h, value);
+        for &m in &readers[n] {
+            waits[m] -= 1;
+            if waits[m] == 0 {
+                ready.push(m);
+            }
+        }
+    }
+    // What is left reads itself, through other formulas or directly.
+    for (n, h) in nodes.iter().enumerate() {
+        if !done[n] {
+            give(sheets, h, None);
+        }
+    }
+    settled
+}
+
+/// The formula cell `xml` with the value `value`, or with none.
+fn valued(xml: &str, value: Option<f64>) -> Option<String> {
+    let toks: Vec<Token> = xml::tokens(xml).collect::<Result<_, _>>().ok()?;
+    let Some(Token::Open {
+        span: open,
+        empty: false,
+        ..
+    }) = toks.first()
+    else {
+        return None;
+    };
+    let mut out = without_attr(&xml[open.clone()], "t");
+    let mut child = |name: &str, part: &str| match name {
+        "v" => {}
+        "f" => {
+            out.push_str(part);
+            if let Some(value) = value {
+                out.push_str(&format!("<v>{}</v>", number_xml(value)));
+            }
+        }
+        _ => out.push_str(part),
+    };
+    let (mut depth, mut start, mut name) = (0usize, 0usize, "");
+    for tok in &toks[1..] {
+        match tok {
+            Token::Open {
+                name: n,
+                empty: true,
+                span,
+                ..
+            } if depth == 0 => child(local(n), &xml[span.clone()]),
+            Token::Open { name: n, span, .. } if depth == 0 => {
+                (depth, start, name) = (1, span.start, local(n));
+            }
+            Token::Open { empty: false, .. } => depth += 1,
+            Token::Close { span, .. } if depth == 1 => {
+                child(name, &xml[start..span.end]);
+                depth = 0;
+            }
+            Token::Close { span, .. } if depth == 0 => {
+                drop(child);
+                out.push_str(&xml[span.clone()]);
+                return Some(out);
+            }
+            Token::Close { .. } => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The workbook part `text`, marked for the app to work out every formula
+/// when it next opens the file.
+fn calculated_on_load(text: &str) -> Option<String> {
+    let toks: Vec<Token> = xml::tokens(text).collect::<Result<_, _>>().ok()?;
+    let calc = toks.iter().find_map(|t| match t {
+        Token::Open { name, span, .. } if local(name) == "calcPr" => Some(span.clone()),
+        _ => None,
+    });
+    if let Some(span) = calc {
+        let tag = with_attr(&text[span.clone()], "fullCalcOnLoad", "1");
+        return Some(format!("{}{tag}{}", &text[..span.start], &text[span.end..]));
+    }
+    // calcPr comes after these, in this order, when they are there.
+    let mut after = None;
+    for tok in &toks {
+        match tok {
+            Token::Open {
+                name,
+                empty: true,
+                span,
+                ..
+            }
+            | Token::Close { name, span }
+                if matches!(
+                    local(name),
+                    "sheets" | "functionGroups" | "externalReferences" | "definedNames"
+                ) =>
+            {
+                let prefix = name.rsplit_once(':').map_or("", |(p, _)| p);
+                after = Some((span.end, prefix));
+            }
+            _ => {}
+        }
+    }
+    let (at, prefix) = after?;
+    let tag = match prefix.is_empty() {
+        true => "calcPr".to_owned(),
+        false => format!("{prefix}:calcPr"),
+    };
+    Some(format!(
+        "{}<{tag} fullCalcOnLoad=\"1\"/>{}",
+        &text[..at],
+        &text[at..]
+    ))
+}
+
 /// Changes the workbook `bytes` by `ops`, in the sheet called `sheet` or
 /// else the first one, and returns the new workbook, what was done and the
 /// sheet's name. The result is read back, and an edit that does not read
@@ -724,11 +1098,71 @@ pub(crate) fn change(
         sheet: SheetXml::parse(&entry(bytes, &path)?)?,
         styles,
     };
-    let done = apply(&mut grid, ops)?;
+    let mut done = apply(&mut grid, ops)?;
+    let SheetGrid { sheet, styles } = grid;
 
+    // Every formula that reads what changed is worked out again, on this
+    // sheet and on the others.
     let mut changes = HashMap::new();
-    changes.insert(path.clone(), grid.sheet.xml().into_bytes());
-    let new_styles = grid.styles.as_ref().map(Styles::xml);
+    let edited = all.iter().position(|(_, p)| *p == path).unwrap_or(0);
+    let names: Vec<String> = all.iter().map(|(name, _)| name.clone()).collect();
+    let mut book: Vec<Option<SheetXml>> = Vec::with_capacity(all.len());
+    let mut unread = false;
+    for (at, (_, part)) in all.iter().enumerate() {
+        if at == edited {
+            book.push(None);
+            continue;
+        }
+        let text = entry(bytes, part).unwrap_or_default();
+        let parsed = SheetXml::parse(&text).ok();
+        // A sheet Trice cannot take apart may hold formulas that read this one.
+        unread |= parsed.is_none() && text.contains("<f");
+        book.push(parsed);
+    }
+    book[edited] = Some(sheet);
+    let changed: Vec<Cell> = done.written.iter().map(|(cell, _)| *cell).collect();
+    let settled = match changed.is_empty() {
+        true => Settled::default(),
+        false => settle(&mut book, &names, edited, &changed),
+    };
+    let place = |s: usize, cell: Cell| match s == edited {
+        true => cell.name(),
+        false => format!("{}!{}", names[s], cell.name()),
+    };
+    for (s, cell, value) in &settled.worked {
+        if *s == edited {
+            for (written, held) in done.written.iter_mut() {
+                if let (true, Value::Formula { value: old, .. }) = (written == cell, held) {
+                    *old = *value;
+                }
+            }
+        }
+        done.worked
+            .push(format!("{} = {}", place(*s, *cell), table::number(*value)));
+    }
+    done.cleared = settled
+        .cleared
+        .iter()
+        .map(|(s, cell)| place(*s, *cell))
+        .collect();
+    for s in settled.sheets.iter().filter(|s| **s != edited) {
+        if let Some(sheet) = &book[*s] {
+            changes.insert(all[*s].1.clone(), sheet.xml().into_bytes());
+        }
+    }
+    if !settled.cleared.is_empty() || (unread && !changed.is_empty()) {
+        let marked = entry(bytes, "xl/workbook.xml")
+            .ok()
+            .and_then(|text| calculated_on_load(&text));
+        if let Some(marked) = marked {
+            changes.insert("xl/workbook.xml".to_owned(), marked.into_bytes());
+        }
+    }
+    let Some(sheet) = book.swap_remove(edited) else {
+        return Err("the sheet was lost while it was changed; nothing was changed".into());
+    };
+    changes.insert(path.clone(), sheet.xml().into_bytes());
+    let new_styles = styles.as_ref().map(Styles::xml);
     if let Some(styles) = &new_styles {
         changes.insert("xl/styles.xml".to_owned(), styles.clone().into_bytes());
     }
@@ -750,6 +1184,12 @@ pub(crate) fn change(
     let mut last: HashMap<Cell, &Value> = HashMap::new();
     for (cell, value) in &done.written {
         last.insert(*cell, value);
+    }
+    // A formula whose value was cleared is the app's to work out.
+    for (s, cell) in &settled.cleared {
+        if *s == edited {
+            last.remove(cell);
+        }
     }
     for (cell, value) in last {
         let there = found.get(&(cell.row, cell.column)).copied();
