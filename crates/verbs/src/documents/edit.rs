@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::Value as Json;
 
 use super::files::{self, Folders, Kept, MOST_BYTES};
+use super::formula::{Formula, Input};
 use super::table::{self, Cell, MOST_COLUMNS, MOST_ROWS};
 use super::{decode, xlsx};
 use crate::{ActionClass, Ask, Consent};
@@ -44,6 +45,8 @@ enum Edit {
     AppendRows { rows: Vec<Vec<Json>> },
     /// One cell.
     Set { cell: String, value: Json },
+    /// A formula in one cell, or filled across a range of them.
+    Formula { cell: String, formula: String },
     /// A column after the last one that holds anything, or at `column`.
     AddColumn {
         header: Option<String>,
@@ -66,6 +69,8 @@ pub(crate) enum Value {
     Number(f64),
     /// Yes or no.
     Bool(bool),
+    /// A formula, without its `=`, and what Trice worked out it comes to.
+    Formula { text: String, value: f64 },
     /// Nothing.
     Empty,
 }
@@ -103,6 +108,8 @@ impl Value {
             Self::Text(text) => text.clone(),
             Self::Number(n) => table::number(*n),
             Self::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
+            // A CSV file keeps no formulas, only what they come to.
+            Self::Formula { value, .. } => table::number(*value),
             Self::Empty => String::new(),
         }
     }
@@ -113,6 +120,7 @@ impl Value {
             Self::Text(text) => Some(text.clone()),
             Self::Number(n) => Some(table::number(*n)),
             Self::Bool(b) => Some(if *b { "TRUE" } else { "FALSE" }.into()),
+            Self::Formula { text, value } => Some(format!("{} (={text})", table::number(*value))),
             Self::Empty => None,
         }
     }
@@ -175,6 +183,12 @@ impl Color {
 pub(crate) enum Op {
     Append(Vec<Vec<Value>>),
     Set(Cell, Value),
+    /// `formula` in `first`, filled to `last`.
+    Formula {
+        first: Cell,
+        last: Cell,
+        formula: Formula,
+    },
     AddColumn {
         header: Option<String>,
         column: Option<u32>,
@@ -188,6 +202,8 @@ pub(crate) trait Grid {
     /// The first and last row that hold something and the last column,
     /// counted from 0; `None` when nothing is held.
     fn bounds(&self) -> Option<(u32, u32, u32)>;
+    /// What `cell` holds, as a formula reads it.
+    fn input(&self, cell: Cell) -> Input;
     /// Puts `value` into `cell`.
     fn put(&mut self, cell: Cell, value: &Value) -> Result<(), String>;
     /// Fills `cell`.
@@ -207,6 +223,8 @@ pub(crate) struct Done {
     pub columns: Vec<String>,
     /// How many cells `set` wrote.
     pub set: usize,
+    /// Each formula written, in words.
+    pub formulas: Vec<String>,
 }
 
 fn parse(request: Request) -> Result<(Request, Vec<Op>), String> {
@@ -236,6 +254,31 @@ fn parse(request: Request) -> Result<(Request, Vec<Op>), String> {
             Edit::Set { cell, value } => {
                 cells += 1;
                 Op::Set(Cell::parse(cell)?, Value::of(value, &at)?)
+            }
+            Edit::Formula { cell, formula } => {
+                let (first, last) = match cell.split_once(':') {
+                    Some((from, to)) => (Cell::parse(from)?, Cell::parse(to)?),
+                    None => (Cell::parse(cell)?, Cell::parse(cell)?),
+                };
+                let (first, last) = (
+                    Cell {
+                        row: first.row.min(last.row),
+                        column: first.column.min(last.column),
+                    },
+                    Cell {
+                        row: first.row.max(last.row),
+                        column: first.column.max(last.column),
+                    },
+                );
+                let filled =
+                    u64::from(last.row - first.row + 1) * u64::from(last.column - first.column + 1);
+                cells = cells.saturating_add(usize::try_from(filled).unwrap_or(usize::MAX));
+                let formula = Formula::parse(formula).map_err(|e| format!("{at}: {e}"))?;
+                Op::Formula {
+                    first,
+                    last,
+                    formula,
+                }
             }
             Edit::AddColumn {
                 header,
@@ -319,6 +362,54 @@ pub(crate) fn apply(grid: &mut dyn Grid, ops: &[Op]) -> Result<Done, String> {
                 write(grid, *cell, value.clone(), &mut done)?;
                 done.set += 1;
             }
+            Op::Formula {
+                first,
+                last,
+                formula,
+            } => {
+                // Cells past what the sheet holds are empty; the formulas
+                // written here are read as they are written.
+                let used = grid
+                    .bounds()
+                    .map_or((last.row, last.column), |(_, row, column)| {
+                        (row.max(last.row), column.max(last.column))
+                    });
+                for row in first.row..=last.row {
+                    for column in first.column..=last.column {
+                        let cell = Cell { row, column };
+                        let moved = formula
+                            .moved(row - first.row, column - first.column)
+                            .map_err(|e| format!("{}: ={} {e}", cell.name(), formula.text()))?;
+                        let text = moved.text();
+                        if moved.reads(cell) {
+                            return Err(format!(
+                                "{}: ={text} refers to its own cell; a total goes below or beside what it adds up.",
+                                cell.name()
+                            ));
+                        }
+                        let value = moved.value(&|at| grid.input(at), Some(used)).map_err(|e| {
+                            format!("{}: ={text} cannot be worked out: {e}", cell.name())
+                        })?;
+                        write(grid, cell, Value::Formula { text, value }, &mut done)?;
+                    }
+                }
+                done.formulas.push(match first == last {
+                    true => match done.written.last() {
+                        Some((_, Value::Formula { text, value })) => format!(
+                            "put ={text} in {}, which comes to {}",
+                            first.name(),
+                            table::number(*value)
+                        ),
+                        _ => format!("put a formula in {}", first.name()),
+                    },
+                    false => format!(
+                        "put ={} in {} and filled it to {}",
+                        formula.text(),
+                        first.name(),
+                        last.name()
+                    ),
+                });
+            }
             Op::AddColumn {
                 header,
                 column,
@@ -367,6 +458,35 @@ struct Csv {
 }
 
 impl Grid for Csv {
+    fn input(&self, cell: Cell) -> Input {
+        let field = self
+            .rows
+            .get(cell.row as usize - 1)
+            .and_then(|row| row.get(cell.column as usize))
+            .map_or("", |field| field.trim());
+        match field {
+            "" => Input::Empty,
+            "TRUE" => Input::Bool(true),
+            "FALSE" => Input::Bool(false),
+            _ => match field.parse::<f64>() {
+                Ok(n) if n.is_finite() => Input::Number(n),
+                // A number written another way, such as 1.234,56, would
+                // be left out of a total without a word: say so instead.
+                _ if field.bytes().any(|b| b.is_ascii_digit())
+                    && field
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || b".,+- ".contains(&b)) =>
+                {
+                    Input::Unknown(format!(
+                        "{} holds {field}, which Trice cannot read as one number for sure; write it as 1234.56.",
+                        cell.name()
+                    ))
+                }
+                _ => Input::Text,
+            },
+        }
+    }
+
     fn bounds(&self) -> Option<(u32, u32, u32)> {
         let used = |row: &Vec<String>| row.iter().any(|f| !f.is_empty());
         let first = self.rows.iter().position(used)?;
@@ -471,6 +591,10 @@ fn said(name: &str, sheet: Option<&str>, created: bool, replaced: bool, done: &D
     for column in &done.columns {
         parts.push(format!("added column {column}"));
     }
+    parts.extend(done.formulas.iter().cloned());
+    if sheet.is_none() && !done.formulas.is_empty() {
+        parts.push("a CSV file keeps no formulas, so the cells hold what they come to".into());
+    }
     if !done.marked.is_empty() {
         let mut colors: Vec<&str> = done.marked.iter().map(|(_, c)| c.name()).collect();
         colors.dedup();
@@ -541,7 +665,7 @@ pub(crate) fn run(
 ) -> Result<(String, Option<Kept>), String> {
     let request: Request = serde_json::from_str(input).map_err(|e| {
         format!(
-            "Expected {{\"path\": ..., \"edits\": [...]}} with edits whose op is append-rows, set, add-column or mark: {e}"
+            "Expected {{\"path\": ..., \"edits\": [...]}} with edits whose op is append-rows, set, formula, add-column or mark: {e}"
         )
     })?;
     let (request, ops) = parse(request)?;

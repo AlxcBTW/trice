@@ -13,6 +13,7 @@ use crate::cut;
 pub(crate) mod docx;
 pub(crate) mod edit;
 pub(crate) mod files;
+pub(crate) mod formula;
 pub(crate) mod pdf;
 pub(crate) mod table;
 pub(crate) mod typeset;
