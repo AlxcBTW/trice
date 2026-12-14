@@ -385,6 +385,13 @@ impl Control {
                 || self.named_for_value() && now.named_for_value())
     }
 
+    /// Whether the control holds the name of a file to save or open, in a
+    /// file dialog.
+    pub fn names_a_file(&self) -> bool {
+        let name = self.name.trim().trim_end_matches(':').trim().to_lowercase();
+        FILE_NAMES.contains(&name.as_str())
+    }
+
     /// Whether the control is a field whose name is what it holds.
     fn named_for_value(&self) -> bool {
         self.kind == Kind::Field
@@ -927,17 +934,6 @@ const FILE_NAMES: &[&str] = &[
     "bestandsnaam",
 ];
 
-/// Whether `field` holds the name of a file to save or open.
-fn names_a_file(field: &Control) -> bool {
-    let name = field
-        .name
-        .trim()
-        .trim_end_matches(':')
-        .trim()
-        .to_lowercase();
-    FILE_NAMES.contains(&name.as_str())
-}
-
 /// How far `operation` may reach beyond the user.
 pub fn reach(operation: Operation<'_>) -> Reach {
     match operation {
@@ -956,7 +952,7 @@ pub fn reach(operation: Operation<'_>) -> Reach {
                     Some(field) if field.state.editable => {
                         if says(field, SEARCHES)
                             || field.kind == Kind::Choice
-                            || names_a_file(field)
+                            || field.names_a_file()
                         {
                             Reach::Own
                         } else {
