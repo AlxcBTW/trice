@@ -14,9 +14,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
     UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
     UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId, UIA_ScrollItemPatternId,
-    UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
-    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
-    UIA_ValueValuePropertyId,
+    UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_SpinnerControlTypeId,
+    UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId,
+    UIA_ValuePatternId, UIA_ValueValuePropertyId,
 };
 use windows::core::BSTR;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -324,7 +324,11 @@ unsafe fn describe(element: &IUIAutomationElement, depth: usize) -> Option<Found
     // SAFETY: calls on a COM object made on this thread, reading what the
     // request cached.
     unsafe {
-        let kind = kind(element.CachedControlType().ok()?)?;
+        let control_type = element.CachedControlType().ok()?;
+        let kind = kind(control_type)?;
+        // A spinner with a value to write is a number field, as a browser
+        // shows <input type=number>; one without is only its arrows.
+        let spinner = control_type == UIA_SpinnerControlTypeId;
         let text =
             |value: windows::core::Result<BSTR>| value.map(|s| s.to_string()).unwrap_or_default();
         let yes =
@@ -386,7 +390,7 @@ unsafe fn describe(element: &IUIAutomationElement, depth: usize) -> Option<Found
                     expanded,
                     selected,
                     editable: editable
-                        && matches!(kind, Kind::Field | Kind::Document | Kind::Choice),
+                        && (spinner || matches!(kind, Kind::Field | Kind::Document | Kind::Choice)),
                     secret,
                     offscreen: false,
                 },
