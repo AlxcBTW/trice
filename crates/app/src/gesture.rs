@@ -2383,9 +2383,6 @@ fn describe(episode: &Episode) -> String {
         episode.held_ms, episode.latency_ms
     );
     match &episode.outcome {
-        Outcome::Inserted(_) if episode.asked => {
-            format!("{timing}: inserted the answer to {}", episode.text)
-        }
         Outcome::Inserted(landed) if *landed != episode.text => {
             format!("{timing}: {} \u{2192} {landed}", episode.text)
         }

@@ -166,12 +166,15 @@ fn watch(shared: &Shared, due: &impl Fn(Reminder)) {
         let ready = waiting.partition_point(|r| r.at_ms <= now);
         if ready > 0 {
             let ready: Vec<Reminder> = waiting.drain(..ready).collect();
-            drop(waiting);
-            ready.into_iter().for_each(due);
-            waiting = shared.lock();
+            // The file says what still waits before anything is handed
+            // over, so a reminder shown once is not shown again after a
+            // restart.
             if let Err(e) = write(&shared.path, &waiting) {
                 eprintln!("trice: the reminders could not be written: {e}");
             }
+            drop(waiting);
+            ready.into_iter().for_each(due);
+            waiting = shared.lock();
             continue;
         }
         let sleep = waiting.first().map_or(GLANCE, |next| {

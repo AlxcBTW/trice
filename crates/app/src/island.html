@@ -783,6 +783,7 @@ const island = {
         this.thinking(false);
         this.setAnswer(box);
         this.closable = true;
+        this.renderCard();
         this.setJob("failed");
         this.say(`${state.text} ${state.key ? "Paste a Claude API key to connect one. " : ""}${fixText(fixHtml)}`);
         if (state.key) $("key").focus();
@@ -875,6 +876,7 @@ const island = {
     $("undo").hidden = true;
     $("ask").setAttribute("aria-describedby", "destination");
     this.renderSend();
+    this.renderCard();
   },
 
   /** What the user asked, in their words, above what Trice says to it. */
@@ -958,6 +960,8 @@ const island = {
     yes.setAttribute("aria-keyshortcuts", MAC ? "Meta+Enter" : "Control+Enter");
     $("choices").dataset.id = state.id;
     $("choices").hidden = false;
+    // The card shows before anything in it takes the keyboard.
+    this.renderCard();
     $("escape").textContent = "cancel";
     this.deciding = steps || true;
     this.guard();
@@ -1047,6 +1051,7 @@ const island = {
     done.id = "done";
     $("answer").replaceChildren(done);
     $("undo").hidden = false;
+    this.renderCard();
     $("ask").setAttribute("aria-describedby", "destination done");
   },
   withdrawUndo() {
