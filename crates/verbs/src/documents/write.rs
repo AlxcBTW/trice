@@ -35,6 +35,45 @@ pub(super) enum Block {
     Table(Vec<Vec<String>>),
 }
 
+/// Which columns of a table hold figures, to be set at the right edge of
+/// their cells so that digits line up: those whose filled cells below the
+/// header all are figures, such as "41,94", "-3", "1.234,56 €" or "12 %".
+/// Dates are not, as they line up already.
+pub(super) fn figures(rows: &[Vec<String>]) -> Vec<bool> {
+    let columns = rows.first().map_or(0, Vec::len);
+    (0..columns)
+        .map(|c| {
+            let mut filled = rows
+                .iter()
+                .skip(1)
+                .filter_map(|row| row.get(c))
+                .map(|cell| cell.trim())
+                .filter(|cell| !cell.is_empty())
+                .peekable();
+            filled.peek().is_some() && filled.all(|cell| figure(cell) && !date(cell))
+        })
+        .collect()
+}
+
+/// Whether `cell` is a number, with the signs, separators and units that
+/// figures carry.
+fn figure(cell: &str) -> bool {
+    cell.chars().any(|c| c.is_ascii_digit())
+        && cell
+            .chars()
+            .all(|c| c.is_ascii_digit() || " .,'+-−%€$£¥()\u{a0}\u{202f}".contains(c))
+}
+
+/// Whether `cell` is a date such as 02.12.2026, 2026-12-14 or 12/2/26.
+fn date(cell: &str) -> bool {
+    let parts: Vec<&str> = cell.split(['.', '-', '/']).collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 4 && p.chars().all(|c| c.is_ascii_digit()))
+        && parts[1].len() <= 2
+}
+
 /// The blocks of `text`, one paragraph a line.
 fn blocks(text: &str) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
@@ -149,6 +188,16 @@ fn paragraph_xml(style: Option<&str>, list: Option<usize>, text: &str, bold: boo
     format!("<w:p>{props}{}</w:p>", run_xml(text, bold))
 }
 
+/// A table cell's paragraph, at the cell's right edge for a figure.
+fn cell_xml(text: &str, bold: bool, right: bool) -> String {
+    let props = if right {
+        "<w:pPr><w:jc w:val=\"right\"/></w:pPr>"
+    } else {
+        ""
+    };
+    format!("<w:p>{props}{}</w:p>", run_xml(text, bold))
+}
+
 /// The Word file for `blocks`.
 fn docx_bytes(blocks: &[Block]) -> Result<Vec<u8>, String> {
     let mut body = String::new();
@@ -180,14 +229,15 @@ fn docx_bytes(blocks: &[Block]) -> Result<Vec<u8>, String> {
             }
             Block::Table(rows) => {
                 let width = rows.first().map_or(1, Vec::len);
+                let right = figures(rows);
                 body.push_str("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid>");
                 body.push_str(&"<w:gridCol w:w=\"2000\"/>".repeat(width));
                 body.push_str("</w:tblGrid>");
                 for (n, row) in rows.iter().enumerate() {
                     body.push_str("<w:tr>");
-                    for cell in row {
+                    for (cell, &right) in row.iter().zip(&right) {
                         body.push_str("<w:tc><w:tcPr><w:tcW w:w=\"0\" w:type=\"auto\"/></w:tcPr>");
-                        body.push_str(&paragraph_xml(None, None, cell, n == 0));
+                        body.push_str(&cell_xml(cell, n == 0, right));
                         body.push_str("</w:tc>");
                     }
                     body.push_str("</w:tr>");

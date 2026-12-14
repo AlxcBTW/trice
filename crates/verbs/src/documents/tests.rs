@@ -652,6 +652,61 @@ fn what_would_be_lost_is_never_overwritten_without_a_yes() {
 }
 
 #[test]
+fn columns_of_figures_are_told_from_text_and_dates() {
+    let rows = |rows: &[&[&str]]| -> Vec<Vec<String>> {
+        rows.iter()
+            .map(|row| row.iter().map(|cell| cell.to_string()).collect())
+            .collect()
+    };
+    let spent = rows(&[
+        &["Datum", "Händler", "Betrag", "Währung", "Euro"],
+        &["02.12.2026", "Blue Bottle", "15,50", "USD", "14,35"],
+        &["2026-12-05", "Sprüngli", "38,00", "CHF", "40,89"],
+        &["Summe", "", "", "", "97,18"],
+    ]);
+    assert_eq!(write::figures(&spent), [false, false, true, false, true]);
+    let kinds = rows(&[
+        &["Preis", "Anteil", "Saldo", "Zeit", "Menge"],
+        &["1.234,56 €", "12 %", "(5)", "13:45", "3"],
+        &["$15.50", "−1,5 %", "-3", "14:00", "2 Stück"],
+    ]);
+    assert_eq!(write::figures(&kinds), [true, true, true, false, false]);
+    // A header alone holds no figures.
+    assert_eq!(write::figures(&rows(&[&["1", "2"]])), [false, false]);
+}
+
+#[test]
+fn figures_sit_at_the_right_edge_of_their_cells() {
+    let p = Profile::new("figures");
+    let text = "| Was | Euro |\n|---|---|\n| Kaffee | 4,50 |\n| Buch | 34,99 |";
+    for name in ["Preise.pdf", "Preise.docx"] {
+        let json = serde_json::json!({"path": format!("Documents/{name}"), "text": text});
+        write::run(&p.folders(), &json.to_string(), &no(), files::MOST_BYTES).unwrap();
+    }
+    // In the PDF the shorter figure starts further right, so both end at
+    // the same edge; the words beside them start at the same place.
+    let pdf = String::from_utf8_lossy(&std::fs::read(p.root.join("Documents/Preise.pdf")).unwrap())
+        .into_owned();
+    let x = |shown: &str| -> f32 {
+        let line = pdf
+            .lines()
+            .find(|line| line.ends_with(&format!("({shown}) Tj ET")))
+            .unwrap_or_else(|| panic!("{shown} in {pdf}"));
+        line.split_whitespace().nth(4).unwrap().parse().unwrap()
+    };
+    assert!(x("4,50") > x("34,99") + 5.0, "{pdf}");
+    assert_eq!(x("Kaffee"), x("Buch"));
+    // In the Word file the figures' paragraphs, and their header's, are
+    // set right, and the words' are not.
+    let docx = parts_of(&std::fs::read(p.root.join("Documents/Preise.docx")).unwrap());
+    let body = String::from_utf8_lossy(&docx["word/document.xml"]).into_owned();
+    let right = "<w:p><w:pPr><w:jc w:val=\"right\"/></w:pPr><w:r>";
+    assert_eq!(body.matches(right).count(), 3, "{body}");
+    assert!(body.contains(&format!("{right}<w:t xml:space=\"preserve\">4,50</w:t>")));
+    assert!(!body.contains(&format!("{right}<w:t xml:space=\"preserve\">Kaffee</w:t>")));
+}
+
+#[test]
 fn a_pdf_is_set_on_pages_read_back_and_undone() {
     let p = Profile::new("pdf");
     let run = |json: &str| write::run(&p.folders(), json, &no(), files::MOST_BYTES);
