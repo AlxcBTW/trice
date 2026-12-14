@@ -13,7 +13,7 @@ Trice's only surface, at the top of the screen. It shows a gesture's progress an
 _Avoid_: widget, overlay, popup, notch, window
 
 **Answer**:
-What Trice says in words for a gesture: what it is about to do, and what came of it or the reply to a question. Words that reply can be inserted into the app the user asked from.
+What Trice says in words for a gesture: what it is about to do, and what came of it or the reply to a question. Words that reply are read in the Island; to put them into an app, the user asks for it as a job.
 _Avoid_: response, reply, completion
 
 **Run**:

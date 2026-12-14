@@ -6,16 +6,23 @@
 <style>
   :root {
     color-scheme: dark;
-    --surface: rgb(22 22 24 / 0.94);
-    --rim: rgb(255 255 255 / 0.09);
-    --ink: rgb(255 255 255 / 0.94);
-    --ink-2: rgb(255 255 255 / 0.62);
-    --ink-3: rgb(255 255 255 / 0.52);
-    --fill: rgb(255 255 255 / 0.08);
+    /* The notch is black, like the edge of the screen it hangs from. A card in it is a step lighter. */
+    --surface: rgb(0 0 0);
+    --card-top: rgb(26 26 30);
+    --card-end: rgb(12 12 14);
+    --rim: rgb(255 255 255 / 0.08);
+    --ink: rgb(255 255 255 / 0.95);
+    --ink-2: rgb(255 255 255 / 0.64);
+    --ink-3: rgb(255 255 255 / 0.5);
+    --on-ink: rgb(12 12 14);
+    --fill: rgb(255 255 255 / 0.07);
+    --fill-2: rgb(255 255 255 / 0.13);
     --problem: rgb(255 184 64);
     /* Reserved for one meaning: Trice is watching. */
     --recording: rgb(255 112 90);
-    --shadow: 0 12px 32px rgb(0 0 0 / 0.32), 0 2px 8px rgb(0 0 0 / 0.22);
+    --shadow: 0 12px 32px rgb(0 0 0 / 0.36), 0 2px 8px rgb(0 0 0 / 0.24);
+    /* How far the notch flares out where it meets the top edge of the screen. */
+    --flare: 14px;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -27,15 +34,31 @@
   .stage { display: flex; justify-content: center; padding: 0 20px 28px; }
   .stage[hidden], [hidden] { display: none !important; }
 
-  /* ---- The pill: listening, working, outcome ---- */
-  .pill {
-    height: 36px; min-width: 112px; box-sizing: border-box; padding: 0 16px;
-    display: flex; align-items: center; justify-content: center; gap: 8px;
-    border-radius: 18px; background: var(--surface); color: var(--ink);
-    box-shadow: inset 0 0 0 1px var(--rim), var(--shadow);
-    white-space: nowrap;
+  /* ---- The notch: everything the Island shows hangs from the top edge of the screen ---- */
+  .notch {
+    position: relative; box-sizing: border-box;
+    background: var(--surface); color: var(--ink); box-shadow: var(--shadow);
   }
+  /* Where it meets the edge it flares out, so it reads as part of the edge, not as a window on it. */
+  .notch::before, .notch::after {
+    content: ""; position: absolute; top: 0; width: var(--flare); height: var(--flare); pointer-events: none;
+  }
+  .notch::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent calc(var(--flare) - 0.5px), var(--surface) var(--flare)); }
+  .notch::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent calc(var(--flare) - 0.5px), var(--surface) var(--flare)); }
+  /* On macOS it sits under the menu bar, so it floats, rounded all round. */
+  .mac .notch::before, .mac .notch::after { display: none; }
+
+  /* ---- The small notch: listening, working, outcome ---- */
+  .pill {
+    min-height: 40px; min-width: 200px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    border-radius: 0 0 20px 20px; white-space: nowrap;
+  }
+  .mac .pill { border-radius: 20px; }
   .pill.leaving { opacity: 0; transform: translateY(-2px); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out); }
+  /* Thinking: the dots on the leading edge, the word on the trailing one. */
+  .pill.thinking { justify-content: space-between; min-width: 240px; }
+  .pill.thinking .label { color: var(--ink-2); }
 
   .bars { display: flex; align-items: center; gap: 3px; height: 18px; }
   .bar {
@@ -46,6 +69,14 @@
   @keyframes wave { 0%, 100% { opacity: 0.28; } 50% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .bars.working .bar { animation: none; opacity: 0.6; } }
 
+  /* Three dots that brighten in turn: Trice is thinking. */
+  .dots { display: inline-flex; align-items: center; gap: 4px; height: 18px; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.3; animation: dot 1000ms ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay: 160ms; }
+  .dots i:nth-child(3) { animation-delay: 320ms; }
+  @keyframes dot { 0%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: 0.7; } }
+
   .mark { display: flex; align-items: center; gap: 8px; font-weight: 500; }
   .mark svg { width: 16px; height: 16px; flex: none; }
   .mark.problem svg { color: var(--problem); }
@@ -53,7 +84,7 @@
   /* Learned: a convention or path did it, without the model. In ink, a word of its own. */
   .mark .took .learned { color: var(--ink); font-weight: 500; }
   /* An outcome with a way forward has two lines: what happened, then what to do. */
-  .pill.advice { height: auto; min-height: 36px; padding: 8px 16px; }
+  .pill.advice { padding: 8px 18px; }
   .mark.advice { align-items: flex-start; }
   .mark.advice svg { margin-top: 1px; }
   .mark .words { display: flex; flex-direction: column; }
@@ -65,7 +96,7 @@
   @media (prefers-reduced-motion: reduce) { .mark .dot { animation: none; } }
   /* A reminder stays until the next gesture, so it says only what and when.
      Several that came due together stack, their words on one edge. */
-  .pill.reminding { height: auto; min-height: 36px; padding: 8px 16px; }
+  .pill.reminding { padding: 8px 18px; }
   .pill.list { flex-direction: column; align-items: stretch; gap: 4px; }
   .reminder { min-height: 20px; }
   /* Nothing can be hovered to read the rest, so a long reminder wraps once before it is cut. */
@@ -78,13 +109,19 @@
   .reminder.more { color: var(--ink-2); font-weight: 400; }
   .reminder.dismiss { color: var(--ink-3); font-weight: 400; font-size: 12px; margin-top: 4px; }
 
-  /* ---- The panel: ask, answer, act ---- */
+  /* ---- The open notch: ask, answer, act ----
+     A row with where it was opened from and how the job goes; the field; what Trice says; and for
+     more than a line, a card with the work and the whole answer, and the way out. */
   .panel {
-    width: 600px; box-sizing: border-box; padding: 8px;
-    border-radius: 16px; background: var(--surface); color: var(--ink);
-    box-shadow: inset 0 0 0 1px var(--rim), var(--shadow);
+    width: 460px; padding: 6px 12px 12px;
+    display: flex; flex-direction: column; gap: 10px;
+    border-radius: 0 0 30px 30px;
   }
-  .field { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 12px; }
+  .panel.wide { width: 580px; }
+  .mac .panel { border-radius: 30px; }
+  .top { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 4px; }
+  .top .hint { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; overflow: hidden; white-space: nowrap; color: var(--ink-3); font-size: 12px; }
+  .top .hint .keys { display: inline-flex; gap: 2px; }
   .context {
     flex: none; max-width: 160px; height: 24px; padding: 0 8px; border-radius: 8px;
     display: flex; align-items: center; background: var(--fill); color: var(--ink-2);
@@ -98,84 +135,126 @@
   }
   .pill .needs { border-radius: 12px; }
   .needs b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+  /* How the job goes, on the trailing edge: a dashed ring with nothing to do, a turning one while
+     Trice works, then a mark for how it ended. */
+  .job { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--ink-2); }
+  .job svg { width: 22px; height: 22px; }
+  .job .spin { width: 18px; height: 18px; margin: 0; }
+  .job.failed { color: var(--problem); }
+  .job.done, .job.waiting { color: var(--ink); }
+
+  .field {
+    display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px 0 12px;
+    border-radius: 20px; background: var(--fill);
+  }
+  /* The field has the keyboard: its rim says so, beside the caret. */
+  .field:focus-within { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.24); }
   input {
     flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; padding: 0;
-    background: transparent; color: var(--ink); font: inherit; font-size: 15px; caret-color: var(--ink);
+    background: transparent; color: var(--ink); font: inherit; font-size: 14px; caret-color: var(--ink);
   }
-  .panel.answered input { color: var(--ink-2); }
   input::placeholder { color: var(--ink-3); }
   .field .bars { color: var(--ink-2); height: 16px; }
   .field .bars .bar { height: 16px; }
+  /* While Trice thinks, the field steps aside for the dots and the word, as in the small notch. */
+  .waiting { display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; color: var(--ink-2); }
 
+  /* What Trice says, or what the user asked until it does. The latest words in the first ink. */
+  .line {
+    max-height: 120px; overflow-y: auto; padding: 0 12px;
+    font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word;
+    user-select: text; cursor: text;
+  }
+  .line:not(:has(> :not([hidden]))) { display: none; }
+  .line p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
+  .line p + p { margin-top: 6px; }
+  .line .said:last-child { color: var(--ink); }
+
+  .teach { padding: 0 12px; }
+  .teach p { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.4; text-wrap: pretty; }
+  .teach .examples { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+
+  /* For more than a line: the work and the whole answer in a card, with the way out at its foot. */
+  .card {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px; border-radius: 18px;
+    background: linear-gradient(to bottom, var(--card-top), var(--card-end));
+    box-shadow: inset 0 0 0 1px var(--rim);
+  }
+  .card.bare { padding: 0; background: none; box-shadow: none; }
   .answer {
-    margin: 4px 0 0; padding: 8px 12px 4px; max-height: 360px; overflow-y: auto;
-    font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word;
+    max-height: 320px; overflow-y: auto; padding: 4px; margin: -4px;
+    font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word;
     user-select: text; cursor: text;
   }
   .answer:empty { display: none; }
   /* What Trice asks about can be long. It gets more room, and while any of it is below the fold the
      edge fades, the footer says how much is left, and yes waits. */
-  .answer.decision { position: relative; max-height: 480px; }
-  .answer.decision:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 8px; }
+  .answer.decision { position: relative; max-height: 360px; }
+  .answer[tabindex]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 8px; }
   .answer.fades { mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
-  .thinking { display: flex; align-items: center; gap: 10px; min-height: 22px; color: var(--ink-2); font-size: 13px; }
-  .thinking .bars { margin: 0; }
-  .teach { margin: 4px 0 0; padding: 4px 12px 0; }
-  .teach p { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.4; text-wrap: pretty; }
-  .teach .examples { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
-  .answer .bars { color: var(--ink-2); height: 14px; margin: 4px 0; }
-  /* A run: Trice's words, and the steps it takes between them. Steps are its work, not its
-     words: smaller and in the second ink, grouped tighter than the words around them. */
-  .run { display: flex; flex-direction: column; gap: 4px; }
-  .run p { margin: 0; }
-  .run .said { text-wrap: pretty; }
-  .run .said + .step, .run .step + .said { margin-top: 4px; }
+
+  /* A run in the card: the work in one line that says how long it took and in how many steps, and
+     opens to the steps; then the whole answer. Steps are its work, not its words: smaller, in the
+     second ink, and closed once the run is over. */
+  .run { display: flex; flex-direction: column; gap: 12px; }
+  .work { display: flex; flex-direction: column; gap: 6px; }
+  button.worked {
+    align-self: flex-start; height: 24px; padding: 0 8px 0 0; gap: 8px; border-radius: 8px;
+    background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums;
+  }
+  button.worked > svg, button.worked > .spin { width: 16px; height: 16px; flex: none; margin: 0; }
+  button.worked.failed > svg:first-child { color: var(--problem); }
+  button.worked .chevron { width: 14px; height: 14px; color: var(--ink-2); transition: transform 160ms var(--ease-out); }
+  button.worked[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+  .work .list { display: flex; flex-direction: column; gap: 4px; }
   .step {
-    display: flex; align-items: flex-start; gap: 8px;
+    display: flex; align-items: flex-start; gap: 8px; margin: 0;
     color: var(--ink-2); font-size: 13px; line-height: 20px; white-space: normal;
   }
-  .step svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
+  .step svg { width: 14px; height: 14px; flex: none; margin: 3px 1px 0; }
   .step.failed svg { color: var(--problem); }
   .step .state { margin-inline-start: 6px; font-weight: 400; }
   /* A step that is running: a ring turning, in the first ink, so it reads at a glance. */
   .spin {
-    width: 14px; height: 14px; flex: none; margin-top: 3px; box-sizing: border-box; border-radius: 50%;
-    border: 2px solid var(--rim); border-top-color: var(--ink); animation: spin 800ms linear infinite;
+    width: 14px; height: 14px; flex: none; margin: 3px 1px 0; box-sizing: border-box; border-radius: 50%;
+    border: 2px solid var(--fill-2); border-top-color: var(--ink); animation: spin 800ms linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  .run .next .bar { width: 2px; height: 12px; }
   /* A row that arrives while the run is on screen. */
-  .run .enter { animation: row-in 160ms var(--ease-out) both; }
+  .enter { animation: row-in 160ms var(--ease-out) both; }
   @keyframes row-in { from { opacity: 0; transform: translateY(4px); } }
   @keyframes row-fade { from { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .run .enter { animation-name: row-fade; } }
-  /* The parts of a request that holds several: a list above the steps, in the first ink, each with
-     how far it came. A part that has not begun is in the second ink; one that failed or waits for
-     the user says so in words, since colour alone is not enough. */
+  @media (prefers-reduced-motion: reduce) { .enter { animation-name: row-fade; } }
+  /* The parts of a request that holds several, each with how far it came. A part that has not begun
+     is in the second ink; one that failed or waits for the user says so in words. */
   .part {
-    display: flex; align-items: flex-start; gap: 8px;
+    display: flex; align-items: flex-start; gap: 8px; margin: 0;
     color: var(--ink); font-size: 13px; font-weight: 500; line-height: 20px; white-space: normal;
   }
-  .part svg { width: 14px; height: 14px; flex: none; margin-top: 3px; }
+  .part svg { width: 14px; height: 14px; flex: none; margin: 3px 1px 0; }
   .part.waiting { color: var(--ink-2); font-weight: 400; }
   .part.failed svg { color: var(--problem); }
   .part .state { margin-inline-start: 6px; color: var(--ink-2); font-weight: 400; }
-  .run .said + .part, .run .step + .part, .run .part + .step, .run .part + .said { margin-top: 4px; }
-  .run .next { height: 14px; gap: 2px; margin: 4px 0 0; }
+  /* The answer itself, set as prose: paragraphs, lists, and words it marked as strong. */
+  .answer .said { margin: 0; color: var(--ink); white-space: normal; text-wrap: pretty; }
+  .said > * { margin: 0; }
+  .said > * + * { margin-top: 10px; }
+  .said p { white-space: pre-line; }
+  .said ol, .said ul { padding-inline-start: 22px; }
+  .said li + li { margin-top: 6px; }
+  .said li::marker { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .said strong { font-weight: 600; }
   /* What the latest action did, offered for undoing: past, so in the second ink. */
   .answer .done { margin: 0; color: var(--ink-2); }
-  .answer .bars .bar { height: 14px; }
-  /* Where the data in an answer came from: part of the answer, so on its edge and close under it. */
-  .credit { margin: 2px 0 0; padding: 0 12px; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
   /* Consent: Trice's own words, what happens and what follows; the button repeats the act. */
   .consent p { margin: 0; }
-  .consent .question { font-weight: 500; }
+  .consent .question { font-weight: 600; text-wrap: balance; }
   .consent .consequence { color: var(--ink-2); text-wrap: pretty; }
-  .consent .question { text-wrap: balance; }
   /* An effect that reaches other people or cannot be undone: the sentence in the first ink, led by the problem mark. */
   .consent .consequence.reach { display: flex; gap: 8px; color: var(--ink); }
-  .consent .consequence.reach svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--problem); }
+  .consent .consequence.reach svg { width: 14px; height: 14px; flex: none; margin-top: 4px; color: var(--problem); }
   .consent .scope { margin-top: 4px; }
   /* What will run, exactly as it runs: set apart in its own box, whole, so nothing in it hides. */
   .consent .exact {
@@ -198,19 +277,17 @@
   }
   textarea.change-text.command { font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace; }
   textarea.change-text:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-  button.small { height: 24px; padding: 0 8px; font-size: 12px; }
   /* A plan: the steps in the order they run, each with its own words; the gap between steps is wider than within one. */
   .consent .steps { margin: 8px 0 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 12px; }
   .consent .steps li::marker { color: var(--ink-2); font-variant-numeric: tabular-nums; }
   .consent .steps .exact { margin: 4px 0; }
-  .choices { display: flex; gap: 12px; }
-  .choices button { padding: 0 12px; }
-  .choices[hidden] { display: none; }
-  button.quiet { background: var(--fill); color: var(--ink); }
-  .problem-text { display: flex; gap: 10px; align-items: flex-start; user-select: text; cursor: text; }
+  .problem-text { display: flex; gap: 10px; align-items: flex-start; white-space: normal; }
   .problem-text > div { flex: 1; min-width: 0; }
+  .problem-text p { margin: 0; }
   .problem-text p:first-child { text-wrap: balance; }
-  .problem-text .fix { text-wrap: pretty; }
+  .problem-text .fix { color: var(--ink-2); text-wrap: pretty; }
+  .problem-text .fix.alt { font-size: 12px; line-height: 1.4; }
+  .problem-text svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--problem); }
   .keyform { margin: 8px 0 12px; }
   .keyform label { display: block; margin-bottom: 8px; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
   .keyrow { display: flex; gap: 12px; }
@@ -219,75 +296,94 @@
     font-size: 13px; cursor: text;
   }
   .keyrow input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-  .keyrow button { cursor: pointer; }
   .keystatus { margin-top: 8px !important; color: var(--problem); font-size: 12px; }
-  .problem-text svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--problem); }
-  .problem-text p { margin: 0; }
-  .problem-text .fix { color: var(--ink-2); }
-  .problem-text .fix.alt { font-size: 12px; line-height: 1.4; }
-  .thinking-words { color: var(--ink-2); }
   code { font: 0.9em ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace; color: var(--ink); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-  .actions { display: flex; align-items: center; gap: 12px; height: 32px; margin-top: 8px; padding: 0 0 0 12px; }
-  .actions .hint { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; white-space: nowrap; color: var(--ink-3); font-size: 12px; }
-  .actions #speak { display: inline-flex; align-items: center; gap: 6px; }
-  .actions .keys { display: inline-flex; gap: 2px; }
+  /* The foot of the card: where the data came from or how much is left to read, then the buttons. */
+  .actions { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+  .actions .hint { flex: 1; min-width: 0; color: var(--ink-3); font-size: 12px; line-height: 1.4; }
+  .actions .hint p { margin: 0; }
+  .choices { display: flex; gap: 12px; }
+  .choices[hidden] { display: none; }
   kbd {
     font: 500 12px/1 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
     display: inline-block; min-width: 18px; box-sizing: border-box; text-align: center;
     padding: 3px 5px; border-radius: 4px; background: var(--fill); color: var(--ink-2);
   }
   button {
-    height: 32px; padding: 0 10px 0 12px; border: 0; border-radius: 8px;
+    height: 32px; padding: 0 14px; border: 0; border-radius: 16px;
     display: inline-flex; align-items: center; gap: 8px;
-    font: inherit; font-weight: 500; cursor: pointer;
-    background: var(--ink); color: rgb(18 18 20);
+    font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap;
+    background: var(--ink); color: var(--on-ink);
     transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
   }
+  button.quiet { background: var(--fill-2); color: var(--ink); }
+  /* The way out: an outline, so it never reads as the thing to do. */
+  button.outline { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.36); }
+  button.small { height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px; }
+  button.example { font-weight: 400; }
   button:disabled { opacity: 0.4; cursor: default; }
   button:disabled:active { transform: none; }
   @media (hover: hover) and (pointer: fine) {
     button:hover:not(:disabled) { background: rgb(255 255 255); }
-    button.quiet:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
+    button.quiet:hover:not(:disabled) { background: rgb(255 255 255 / 0.2); }
+    button.outline:hover:not(:disabled) { background: var(--fill); }
+    button.worked:hover:not(:disabled) { background: var(--fill); }
+    button.send:hover:not(:disabled) { background: rgb(255 255 255); }
   }
-  button kbd { background: rgb(0 0 0 / 0.1); color: rgb(18 18 20 / 0.7); }
-  button.quiet kbd { background: var(--fill); color: var(--ink-2); }
-  button.example { font-weight: 400; padding: 0 12px; }
+  button kbd { background: rgb(0 0 0 / 0.1); color: rgb(12 12 14 / 0.7); }
+  button.quiet kbd, button.outline kbd { background: var(--fill); color: var(--ink-2); }
+  /* Sends what is in the field. It lights up once there is something to send. */
+  button.send { flex: none; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 50%; }
+  button.send svg { width: 16px; height: 16px; }
+  button.send:disabled { opacity: 1; background: var(--fill-2); color: var(--ink-3); }
   button:active { transform: scale(0.96); }
   button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 </style>
 </head>
 <body>
 <div class="stage" id="pill-stage" hidden>
-  <div class="pill" id="pill"></div>
+  <div class="notch pill" id="pill"></div>
 </div>
 
 <div class="stage" id="panel-stage" hidden>
-  <section class="panel" id="panel" role="dialog" aria-label="Trice">
-    <div class="field">
+  <section class="notch panel" id="panel" role="dialog" aria-label="Trice">
+    <div class="top">
       <span class="context" id="context" aria-hidden="true"></span>
-      <input id="ask" aria-label="Ask" aria-describedby="destination" placeholder="Ask anything, or say what to do" autocomplete="off" spellcheck="false">
       <span class="sr" id="destination"></span>
+      <span class="hint">
+        <span><kbd>Esc</kbd> to <span id="escape">close</span></span>
+        <span id="speak" hidden>Hold <span class="keys" id="hotkey"></span> to speak</span>
+      </span>
+      <span class="job" id="job" aria-hidden="true"></span>
+    </div>
+    <div class="field" id="field">
+      <input id="ask" aria-label="Ask" aria-describedby="destination" placeholder="Ask anything, or say what to do" autocomplete="off" spellcheck="false">
       <span class="bars" id="ask-bars" hidden></span>
+      <button class="send" id="send" type="button" aria-label="Send" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M3.75 7.75 8 3.5l4.25 4.25"/></svg></button>
+    </div>
+    <div class="waiting" id="waiting" hidden>
+      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="waiting-words">Thinking</span>
     </div>
     <div class="teach" id="teach" hidden></div>
-    <div class="answer" id="answer"></div>
-    <p class="credit" id="credit" hidden></p>
-    <footer class="actions">
-      <span class="hint">
-        <span id="speak" hidden>Hold <span class="keys" id="hotkey"></span> to speak</span>
-        <span id="more" hidden></span>
-        <span><kbd>Esc</kbd> to <span id="escape">close</span></span>
-        <button class="quiet small" id="place" type="button" aria-label="Works in view. Switch to the background." title="Where Trice works. In view, it may use the mouse and keyboard. In the background, it leaves them to you and asks before a step needs them.">In view</button>
-      </span>
-      <button class="quiet" id="undo" title="Undoes the whole job" aria-describedby="done" hidden>Undo <kbd id="undo-key">Ctrl+Z</kbd></button>
-      <button id="insert" hidden>Insert <kbd>↵</kbd></button>
-      <div class="choices" id="choices" hidden>
-        <button class="quiet" id="decline" aria-describedby="consent-text">Cancel</button>
-        <button id="consent" aria-describedby="consent-text"></button>
-      </div>
-    </footer>
+    <div class="line" id="line" lang=""><p class="asked" id="asked" hidden></p></div>
+    <div class="card" id="card" hidden>
+      <div class="answer" id="answer" lang=""></div>
+      <footer class="actions" id="actions">
+        <span class="hint">
+          <p id="more" hidden></p>
+          <p id="credit" hidden></p>
+        </span>
+        <button class="quiet" id="undo" title="Undoes the whole job" aria-describedby="done" hidden>Undo <kbd id="undo-key" aria-hidden="true">Ctrl+Z</kbd></button>
+        <div class="choices" id="choices" hidden>
+          <button class="quiet" id="decline" aria-describedby="consent-text">Cancel</button>
+          <button id="consent" aria-describedby="consent-text"></button>
+        </div>
+        <button class="outline" id="close" type="button" aria-keyshortcuts="Escape" hidden>Close</button>
+      </footer>
+    </div>
   </section>
 </div>
 
@@ -299,6 +395,8 @@
   <svg data-mark="failed" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75M8 11.1v.15"/></svg>
   <svg data-mark="reminder" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 7a3.75 3.75 0 0 1 7.5 0c0 3 1.25 4.25 1.25 4.25H3S4.25 10 4.25 7z"/><path d="M6.75 13.5a1.4 1.4 0 0 0 2.5 0"/></svg>
   <svg data-mark="pause" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M5.75 4v8M10.25 4v8"/></svg>
+  <svg data-mark="chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.25 3.75 10.5 8l-4.25 4.25"/></svg>
+  <svg data-mark="slot" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-dasharray="2.4 2.4" aria-hidden="true"><circle cx="11" cy="11" r="9.5"/></svg>
   <svg data-mark="muted" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.75 7.5a4.25 4.25 0 0 0 8.5 0M8 11.75v2.25M2.75 2.75l10.5 10.5"/></svg>
 </template>
 
@@ -308,6 +406,7 @@ const $ = (id) => document.getElementById(id);
 const send = (message) => window.ipc.postMessage(JSON.stringify(message));
 const BARS = 9;
 const MAC = /Mac/.test(navigator.platform);
+document.documentElement.classList.toggle("mac", MAC);
 const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 const PROBLEM = new Set(["failed", "muted"]);
@@ -357,6 +456,14 @@ function spinner() {
   return ring;
 }
 
+/** Three dots that brighten in turn: Trice is thinking. */
+function dots() {
+  const row = el("span", "dots");
+  row.setAttribute("aria-hidden", "true");
+  row.append(el("i"), el("i"), el("i"));
+  return row;
+}
+
 /** Room for an icon, so words below one start on its edge. */
 function gap() {
   return el("span", "gap");
@@ -379,15 +486,15 @@ const island = {
   timer: 0,
   /** The question the shown answer belongs to. */
   asked: "",
-  ready: false,
-  /** Whether the model is still answering. */
-  busy: false,
   /** The run on screen, patched row by row as it grows. */
   run: null,
   /** Timers of the thinking words. */
   waits: [],
   /** Whether a question for consent is shown: the number of steps in a plan, or true. */
   deciding: false,
+  /** Words for the screen reader that wait a moment to be said, and their timer. */
+  saying: "",
+  pending: 0,
   /** Whether the empty panel may show examples or what Trice learned. */
   empty: false,
   teaching: false,
@@ -399,6 +506,8 @@ const island = {
   changes: new Map(),
   /** The questions whose changed text is empty or too long, which cannot be said yes to. */
   unfit: new Set(),
+  /** Whether what is shown is over, so the card offers the way out. */
+  closable: false,
   /** Running animations, ended when the next view comes. */
   moving: [],
   /** What a screen reader has yet to hear, said in one breath. */
@@ -409,17 +518,7 @@ const island = {
     this.routineShown = state.kind === "consent" && !!state.routine;
     this.showView(state);
     this.renderNeeds();
-  },
-
-  /** Where Trice works, as the footer says it and lets the user switch it. */
-  place(name) {
-    const background = name === "background";
-    const chip = $("place");
-    const changed = chip.dataset.place !== name;
-    chip.setAttribute("aria-label", background ? "Works in the background. Switch to view." : "Works in view. Switch to the background.");
-    chip.textContent = background ? "In the background" : "In view";
-    chip.dataset.place = name;
-    if (changed && this.view !== "hidden") this.say(background ? "Trice works in the background." : "Trice works in view.");
+    if (this.view === "panel") this.renderCard();
   },
 
   /** Sets how many questions wait for the user, and says so when it grows. */
@@ -446,7 +545,7 @@ const island = {
     chip.title = "Close this to answer";
     chip.append(el("b", "", String(count)), count === 1 ? "needs you" : "need you");
     if (this.view === "panel") {
-      $("ask").closest(".field").append(chip);
+      $("context").after(chip);
     } else if (!$("pill").classList.contains("list")) {
       $("pill").append(chip);
     }
@@ -472,7 +571,8 @@ const island = {
         return;
       case "working":
         this.meter = null;
-        this.pillWith(bars(BARS, true));
+        this.pillWith(dots(), el("span", "label", "Working"));
+        $("pill").classList.add("thinking");
         this.say("Working");
         return;
       case "watching": {
@@ -544,12 +644,14 @@ const island = {
       case "ask":
         this.panel();
         $("context").textContent = state.app || "";
-        $("context").title = state.app ? `Answers go to ${state.app}` : "";
-        $("destination").textContent = state.app ? `Answers go to ${state.app}` : "";
+        $("context").title = state.app ? `Asked from ${state.app}` : "";
+        $("destination").textContent = state.app ? `Asked from ${state.app}` : "";
         $("ask").value = "";
-        this.asked = "";
+        this.showAsked("");
         $("ask").placeholder = PLACEHOLDER;
         this.setAnswer(null);
+        this.thinking(false);
+        this.setJob("idle");
         if (state.undo) this.offerUndo(state.undo);
         this.teach(state);
         $("ask").focus();
@@ -558,6 +660,7 @@ const island = {
         this.panel();
         this.withdrawUndo();
         this.stopTeaching();
+        this.thinking(false);
         this.history.fill(0);
         this.meter = bars(BARS, false);
         $("ask-bars").replaceChildren(...this.meter.children);
@@ -571,9 +674,11 @@ const island = {
         this.stopTeaching();
         this.meter = null;
         $("ask-bars").hidden = true;
-        $("ask").value = state.text;
+        // What was heard is asked at once: it shows as asked, and the field is free for the next.
+        $("ask").value = "";
         $("ask").placeholder = PLACEHOLDER;
-        this.asked = state.text.trim();
+        this.showAsked(state.text.trim());
+        this.renderSend();
         $("ask").focus();
         return;
       case "thinking": {
@@ -581,46 +686,45 @@ const island = {
         this.meter = null;
         $("ask-bars").hidden = true;
         $("ask").placeholder = PLACEHOLDER;
-        const box = el("div", "thinking");
-        const words = el("span", "thinking-words");
-        box.append(bars(5, true), words);
-        this.setAnswer(box);
-        $("answer").setAttribute("aria-busy", "true");
-        // Words come only if the wait is long enough to need them.
-        this.waits = [
-          setTimeout(() => { words.textContent = "Thinking…"; }, 800),
-          setTimeout(() => { words.textContent = "Still working"; this.say("Still working"); }, 8000),
-        ];
-        this.busy = true;
+        this.setAnswer(null);
+        this.thinking(true);
+        this.setJob("running");
+        // A long wait is said to be one.
+        this.waits = [setTimeout(() => { $("waiting-words").textContent = "Still working"; this.say("Still working"); }, 8000)];
         this.say("Thinking");
         return;
       }
       case "answer": {
         this.panel();
+        this.thinking(false);
         const area = $("answer");
         const live = !!this.run && this.run.box.isConnected;
         // Follow the work only if the reader is already at its end.
         const following = !live || area.scrollHeight - area.scrollTop - area.clientHeight < 24;
         if (!live) {
-          const box = el("div", "run");
-          this.setAnswer(box);
-          this.run = { box, rows: [], next: null };
+          const run = newRun();
+          this.setAnswer(run.box);
+          this.run = run;
         }
-        patchRun(this.run, state.lines, state.done, live);
-        if (following) area.scrollTop = area.scrollHeight;
+        patchRun(this.run, state.lines, state.done, live, state.took);
+        if (following) {
+          area.scrollTop = area.scrollHeight;
+          $("line").scrollTop = $("line").scrollHeight;
+        }
         $("credit").textContent = state.credit || "";
         $("credit").hidden = !state.credit;
-        $("panel").classList.add("answered");
         area.setAttribute("aria-busy", String(!state.done));
-        this.busy = !state.done;
+        this.closable = state.done;
+        // A job with a step that failed ends with the problem mark, not the tick.
+        this.setJob(!state.done ? "running" : this.run.mark === "failed" ? "failed" : "done");
         const words = lastWords(state.lines);
-        this.ready = state.done && state.insert && !!words;
-        this.offerInsert();
         if (state.done) this.announce(words || "Done", true);
         return;
       }
       case "consent": {
         this.panel();
+        this.thinking(false);
+        this.setJob("waiting");
         this.meter = null;
         $("ask-bars").hidden = true;
         const box = el("div", "consent");
@@ -633,6 +737,8 @@ const island = {
       }
       case "plan": {
         this.panel();
+        this.thinking(false);
+        this.setJob("waiting");
         this.meter = null;
         $("ask-bars").hidden = true;
         const box = el("div", "consent");
@@ -674,7 +780,11 @@ const island = {
           words.append(fix);
         }
         box.append(icon("failed"), words);
+        this.thinking(false);
         this.setAnswer(box);
+        this.closable = true;
+        this.renderCard();
+        this.setJob("failed");
         this.say(`${state.text} ${state.key ? "Paste a Claude API key to connect one. " : ""}${fixText(fixHtml)}`);
         if (state.key) $("key").focus();
         return;
@@ -701,7 +811,7 @@ const island = {
     const before = this.view;
     this.view = "pill";
     $("panel-stage").hidden = true;
-    $("pill").classList.remove("reminding", "list", "advice");
+    $("pill").classList.remove("reminding", "list", "advice", "thinking");
     $("pill").replaceChildren(...content);
     $("pill-stage").hidden = false;
     if (before !== "hidden") {
@@ -732,9 +842,9 @@ const island = {
     }
     const side = Math.max(0, (box.width - was.width) / 2);
     const below = Math.max(0, box.height - was.height);
-    const from = `inset(0px ${side}px ${below}px ${side}px round 18px)`;
+    const from = `inset(0px ${side}px ${below}px ${side}px round ${corners(20)})`;
     // The far end reaches past the panel, so the shadow is not cut off when the clip ends.
-    const to = "inset(0px -48px -48px -48px round 16px)";
+    const to = `inset(0px -48px -48px -48px round ${corners(30)})`;
     this.moving.push(panel.animate({ clipPath: [from, to] }, { duration: 200, easing: EASE }));
     for (const part of panel.children) {
       this.moving.push(part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay: 60, easing: EASE, fill: "backwards" }));
@@ -756,17 +866,82 @@ const island = {
     this.changes.clear();
     this.unfit.clear();
     this.stopTeaching();
+    this.closable = false;
+    for (const row of $("line").querySelectorAll(".said")) row.remove();
     $("consent").disabled = false;
     $("more").hidden = true;
     $("credit").hidden = true;
     $("choices").hidden = true;
     $("escape").textContent = "close";
-    $("panel").classList.remove("answered");
-    this.ready = false;
-    this.busy = false;
-    $("insert").hidden = true;
     $("undo").hidden = true;
     $("ask").setAttribute("aria-describedby", "destination");
+    this.renderSend();
+    this.renderCard();
+  },
+
+  /** What the user asked, in their words, above what Trice says to it. */
+  showAsked(text) {
+    this.asked = text;
+    $("asked").textContent = text;
+    $("asked").title = text;
+    $("asked").hidden = !text;
+  },
+
+  /** Send works once there is something to send. */
+  renderSend() {
+    $("send").disabled = !$("ask").value.trim();
+  },
+
+  /** While Trice thinks, the field steps aside for the dots and the word; then it comes back with the keyboard. */
+  thinking(on) {
+    const was = !$("waiting").hidden;
+    $("field").hidden = on;
+    $("waiting").hidden = !on;
+    $("waiting-words").textContent = "Thinking";
+    if (was && !on && (!document.activeElement || document.activeElement === document.body)) $("ask").focus();
+  },
+
+  /** How the job goes, on the trailing edge of the top row. */
+  setJob(state) {
+    const job = $("job");
+    if (job.dataset.state === state) return;
+    job.dataset.state = state;
+    job.className = `job ${state}`;
+    job.replaceChildren(state === "running" ? spinner() : icon(JOB_MARKS[state]));
+  },
+
+  /**
+   * The card shows when there is more than a line to show, or a button to press. With only
+   * buttons it is bare. The notch widens for a card with something in it.
+   */
+  renderCard() {
+    $("close").hidden = !$("choices").hidden || !this.closable;
+    const answer = $("answer");
+    const filled = [...answer.children].some((node) => !node.classList.contains("run") || node.hasChildNodes());
+    const footer = ["undo", "choices", "close", "more", "credit"].some((id) => !$(id).hidden);
+    $("card").hidden = !filled && !footer;
+    $("actions").hidden = !footer;
+    $("card").classList.toggle("bare", !filled);
+    // A long answer can be read from the keyboard: the scroller takes Tab after the field.
+    if (filled && !this.deciding) {
+      answer.tabIndex = 0;
+      answer.setAttribute("role", "region");
+      answer.setAttribute("aria-label", "Answer");
+    }
+    this.widen(filled);
+  },
+
+  /** The notch widens out of its narrow self as it opens out of the small one: a reveal, not a resize. */
+  widen(on) {
+    const panel = $("panel");
+    if (panel.classList.contains("wide") === on) return;
+    const was = panel.getBoundingClientRect();
+    panel.classList.toggle("wide", on);
+    if (!on || REDUCED.matches || $("panel-stage").hidden) return;
+    const box = panel.getBoundingClientRect();
+    const side = Math.max(0, (box.width - was.width) / 2);
+    const below = Math.max(0, box.height - was.height);
+    panel.animate({ clipPath: [`inset(0px ${side}px ${below}px ${side}px round ${corners(30)})`, `inset(0px -48px -48px -48px round ${corners(30)})`] }, { duration: 200, easing: EASE });
   },
 
   /** Puts a question for consent in the answer area, with its buttons. `steps` is a plan's length, or 0. */
@@ -785,6 +960,8 @@ const island = {
     yes.setAttribute("aria-keyshortcuts", MAC ? "Meta+Enter" : "Control+Enter");
     $("choices").dataset.id = state.id;
     $("choices").hidden = false;
+    // The card shows before anything in it takes the keyboard.
+    this.renderCard();
     $("escape").textContent = "cancel";
     this.deciding = steps || true;
     this.guard();
@@ -845,6 +1022,7 @@ const island = {
           $("ask").value = text;
           $("ask").focus();
           this.renderTeach();
+          this.renderSend();
         });
         item.append(button);
         list.append(item);
@@ -873,15 +1051,12 @@ const island = {
     done.id = "done";
     $("answer").replaceChildren(done);
     $("undo").hidden = false;
+    this.renderCard();
     $("ask").setAttribute("aria-describedby", "destination done");
   },
   withdrawUndo() {
     if (!$("undo").hidden) this.setAnswer(null);
-  },
-
-  /** Insert is offered while the field still holds the question that was answered. */
-  offerInsert() {
-    $("insert").hidden = !(this.ready && $("ask").value.trim() === this.asked);
+    this.renderCard();
   },
 
   /** Whether the key the page sent was kept. */
@@ -918,21 +1093,33 @@ const island = {
 
   /** Tells a screen reader what changed. The region stays in the page so it is announced reliably. */
   /** The same words twice are announced twice: the region empties first. */
+  /** Says words to a screen reader. Words said within the same moment are said together. */
   say(text) {
+    this.saying = this.pending ? `${this.saying} ${text}` : text;
+    clearTimeout(this.pending);
     $("status").textContent = "";
-    setTimeout(() => { $("status").textContent = text; }, 50);
+    this.pending = setTimeout(() => {
+      $("status").textContent = this.saying;
+      this.pending = 0;
+    }, 50);
   },
 };
 window.island = island;
 
 /** The mark of a part that is not running, and the words that say what holds a part up. */
 const PART_MARKS = { done: "inserted", waiting: "nothing", "needs-you": "pause" };
+const JOB_MARKS = { idle: "slot", done: "inserted", failed: "failed", waiting: "pause" };
+
+/** The radius a clip of the notch takes: under the menu bar it is round all round, from the edge only below. */
+function corners(radius) {
+  return MAC ? `${radius}px` : `0px 0px ${radius}px ${radius}px`;
+}
 const PART_STATES = { waiting: "Waiting", "needs-you": "Needs your yes", failed: "Failed" };
 const STEP_STATES = { failed: "Failed" };
 
 /** One row of a run: Trice's words as text, a step or a part marked with how far it came. */
 function runRow(line, text) {
-  if (line.kind === "said") return el("p", "said", text);
+  if (line.kind === "said") return saidRow(text);
   const part = line.kind === "part";
   const row = el("p", `${part ? "part" : "step"} ${line.state}`);
   const named = line.state === "done" ? "inserted" : "failed";
@@ -953,32 +1140,140 @@ function settled(line, text) {
   else if (line.state === "needs-you") island.announce(`Needs your yes: ${text}`, true);
 }
 
+/** An empty run: its work and long words go into the card, its short words into the line. */
+function newRun() {
+  return { box: el("div", "run"), rows: [], work: null, header: null, list: null, opened: null, mark: "" };
+}
+
+let works = 0;
+
+/** The list a run's steps and parts go into, made on first use with the line that sums them up. */
+function workOf(view) {
+  if (view.list) return view.list;
+  const work = el("div", "work");
+  const header = el("button", "worked");
+  header.type = "button";
+  const list = el("div", "list");
+  list.id = `work-${++works}`;
+  header.setAttribute("aria-controls", list.id);
+  const chevron = icon("chevron");
+  chevron.classList.add("chevron");
+  header.append(spinner(), el("span"), chevron);
+  // The user's choice holds for the rest of the run.
+  header.addEventListener("click", () => {
+    view.opened = header.getAttribute("aria-expanded") !== "true";
+    openWork(view, view.opened);
+  });
+  work.append(header, list);
+  view.box.prepend(work);
+  Object.assign(view, { work, header, list });
+  return list;
+}
+
+function openWork(view, open) {
+  view.header.setAttribute("aria-expanded", String(open));
+  view.list.hidden = !open;
+}
+
+/** What the line over the steps says: while they run, how many so far; after, how long it took. */
+function workLabel(steps, done, took) {
+  if (done && took) return `Worked ${took}`;
+  const count = steps ? ` · ${steps} ${steps === 1 ? "step" : "steps"}` : "";
+  return `${done ? "Worked" : "Working"}${count}`;
+}
+
+/** Words longer than a line or two, or in paragraphs, go into the card; shorter ones stay in the line. */
+const LONG = 200;
+function isLong(text) {
+  return text.length > LONG || text.includes("\n");
+}
+
+/** Trice's words: in the line as they are, in the card set as prose. */
+function saidRow(text) {
+  const node = el(isLong(text) ? "div" : "p", "said");
+  fillSaid(node, text);
+  return node;
+}
+function fillSaid(node, text) {
+  if (isLong(text)) node.replaceChildren(prose(text));
+  else node.textContent = text;
+}
+
 /**
- * What Trice says and does, in order. The rows already on screen stay: one that changed is
- * swapped, one that only grew its words is edited in place, and only new rows are added, so
- * the reader's place, selection and scroll hold. While Trice works between steps, bars say so.
+ * Words set as prose: paragraphs, a list where every line of a paragraph starts with a number or a
+ * dash, and words between double asterisks as strong. Built from text, never from markup.
  */
-function patchRun(view, lines, done, entering) {
+function prose(text) {
+  const out = document.createDocumentFragment();
+  for (const block of text.split(/\n\s*\n/)) {
+    const rows = block.split("\n").filter((row) => row.trim());
+    if (!rows.length) continue;
+    const numbered = rows.every((row) => /^\s*\d+[.)]\s/.test(row));
+    const bulleted = rows.every((row) => /^\s*[-*•]\s/.test(row));
+    if (numbered || bulleted) {
+      const list = el(numbered ? "ol" : "ul");
+      const first = parseInt(rows[0], 10);
+      if (numbered && first > 1) list.start = first;
+      for (const row of rows) {
+        const item = el("li");
+        item.append(...strong(row.replace(/^\s*(\d+[.)]|[-*•])\s+/, "")));
+        list.append(item);
+      }
+      out.append(list);
+    } else {
+      const paragraph = el("p");
+      paragraph.append(...strong(rows.join("\n")));
+      out.append(paragraph);
+    }
+  }
+  return out;
+}
+
+/** Text with the words between double asterisks as strong. */
+function strong(text) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? el("strong", "", part) : document.createTextNode(part)));
+}
+
+/** A row goes where it belongs: work into the card's list, words into the line or the card. */
+function place(view, line, node, text) {
+  if (line.kind !== "said") workOf(view).append(node);
+  else if (isLong(text)) view.box.append(node);
+  else $("line").append(node);
+}
+
+/**
+ * What Trice says and does. The rows already on screen stay: one that changed is swapped, one
+ * that only grew its words is written again where it is, and only new rows are added, so the
+ * reader's place, selection and scroll hold. Words that grow too long for the line move into the
+ * card. The steps stay open while they run and close when the run is over, unless one failed or
+ * waits.
+ */
+function patchRun(view, lines, done, entering, took) {
   const items = lines.map((line) => [line, line.text.trim()]).filter(([, text]) => text);
   const added = [];
   items.forEach(([line, text], i) => {
     const sig = `${line.kind}|${line.state ?? ""}|${text}`;
+    const long = line.kind === "said" && isLong(text);
     const row = view.rows[i];
     if (row && row.sig === sig) return;
-    if (row && row.kind === "said" && line.kind === "said") {
-      row.el.textContent = text;
+    if (row && row.kind === "said" && line.kind === "said" && row.long === long) {
+      fillSaid(row.el, text);
       row.sig = sig;
       return;
     }
     const node = runRow(line, text);
     if (row) {
-      row.el.replaceWith(node);
-      row.el = node;
-      row.kind = line.kind;
-      row.sig = sig;
+      const moves = (row.kind === "said") !== (line.kind === "said") || row.long !== long;
+      if (moves) {
+        row.el.remove();
+        place(view, line, node, text);
+      } else {
+        row.el.replaceWith(node);
+      }
+      Object.assign(row, { el: node, kind: line.kind, sig, long });
     } else {
-      view.box.insertBefore(node, view.next);
-      view.rows[i] = { el: node, kind: line.kind, sig };
+      place(view, line, node, text);
+      view.rows[i] = { el: node, kind: line.kind, sig, long };
       added.push(node);
     }
     settled(line, text);
@@ -990,16 +1285,18 @@ function patchRun(view, lines, done, entering) {
       node.style.animationDelay = `${Math.min(i, 4) * 40}ms`;
     });
   }
-  const last = view.rows[view.rows.length - 1]?.el;
-  const between = !last || ((last.classList.contains("step") || last.classList.contains("part")) && !last.classList.contains("running"));
-  const waiting = !done && between;
-  if (waiting && !view.next) {
-    view.next = bars(5, true);
-    view.next.classList.add("next");
-    view.box.append(view.next);
-  } else if (!waiting && view.next) {
-    view.next.remove();
-    view.next = null;
+  if (view.list) {
+    const steps = view.rows.filter((row) => row.kind === "step").length;
+    const failed = !!view.list.querySelector(".step.failed, .part.failed");
+    const mark = !done ? "running" : failed ? "failed" : "done";
+    if (view.mark !== mark) {
+      view.header.firstChild.replaceWith(mark === "running" ? spinner() : icon(mark === "failed" ? "failed" : "inserted"));
+      view.header.classList.toggle("failed", mark === "failed");
+      view.mark = mark;
+    }
+    view.header.children[1].textContent = workLabel(steps, done, took);
+    const holds = view.list.querySelector(".failed, .needs-you, .waiting");
+    openWork(view, view.opened ?? (!done || !!holds));
   }
 }
 
@@ -1054,24 +1351,30 @@ function keyForm() {
   return form;
 }
 
-// Enter inserts the answer while the field holds its question, and asks otherwise.
-$("ask").addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || event.isComposing) return;
-  event.preventDefault();
+// Enter sends what is in the field. It shows above as asked, and the field is free for the next.
+function submit() {
   const text = $("ask").value.trim();
-  if (!$("insert").hidden) send({ type: "insert" });
-  else if (text && !(island.busy && text === island.asked)) {
-    island.asked = text;
-    send({ type: "submit", text });
-  }
+  if (!text) return;
+  island.showAsked(text);
+  $("ask").value = "";
+  island.renderSend();
+  send({ type: "submit", text });
+}
+$("ask").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  submit();
 });
 $("ask").addEventListener("input", () => {
   island.withdrawUndo();
-  $("panel").classList.remove("answered");
-  island.offerInsert();
+  island.renderSend();
   island.renderTeach();
 });
-$("insert").addEventListener("click", () => send({ type: "insert" }));
+$("send").addEventListener("click", () => {
+  submit();
+  $("ask").focus();
+});
+$("close").addEventListener("click", () => send({ type: "dismiss" }));
 
 // Undo is the platform's own key, taken from the field only while nothing was typed in it.
 $("undo-key").textContent = MAC ? "⌘Z" : "Ctrl+Z";
@@ -1199,13 +1502,11 @@ function consent(given) {
   if (given && $("consent").disabled) return;
   const changes = given ? [...island.changes].map(([at, text]) => ({ at, text })) : [];
   choices.hidden = true;
+  island.renderCard();
   $("escape").textContent = "close";
   $("ask").focus();
   send({ type: "consent", id: Number(choices.dataset.id), given, changes });
 }
-$("place").addEventListener("click", () => {
-  send({ type: "place", place: $("place").dataset.place === "background" ? "view" : "background" });
-});
 $("decline").addEventListener("click", () => consent(false));
 $("consent").addEventListener("click", () => consent(true));
 $("answer").addEventListener("scroll", () => island.guard());

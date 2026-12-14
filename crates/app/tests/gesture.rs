@@ -148,7 +148,7 @@ fn speech_becomes_action_and_an_edit_of_what_was_written_comes_back() {
 
 #[test]
 #[ignore = "presses keys on the desktop; CI runs it with TRICE_E2E_WAV set"]
-fn a_question_is_answered_and_the_answer_goes_into_notepad() {
+fn a_question_is_answered_in_the_island_and_the_app_is_left_as_it_was() {
     let Some(wav) = wav() else { return };
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
     let (address, requests) =
@@ -180,22 +180,31 @@ fn a_question_is_answered_and_the_answer_goes_into_notepad() {
     );
     assert!(request.contains("App: Notepad"), "no context: {request}");
 
-    // Once the answer is shown, Enter sends it where the user came from.
+    // The answer is read in the Island (ADR 0044). Escape closes it and gives
+    // the keyboard back to Notepad, which is left as it was.
     thread::sleep(Duration::from_millis(1_000));
-    keys.key(Key::Return, Direction::Click).unwrap();
-    let answer = ANSWER.concat();
-    wait(Duration::from_secs(10), || {
-        field.text().filter(|text| text.trim() == answer)
+    keys.key(Key::Escape, Direction::Click).unwrap();
+    said(&lines, &["answered:"], Duration::from_secs(10));
+    wait(Duration::from_secs(5), || {
+        Focus::current().filter(|focus| focus.app() == "Notepad")
     })
-    .unwrap_or_else(|| panic!("the answer never showed up in Notepad: {:?}", field.text()));
-    said(&lines, &["inserted the answer"], Duration::from_secs(10));
+    .unwrap_or_else(|| panic!("Escape left the keyboard with {}", holder()));
+    assert_eq!(
+        field.text().unwrap_or_default().trim(),
+        "",
+        "the answer went into Notepad"
+    );
 
+    let answer = ANSWER.concat();
     let episode =
-        last(|e| matches!(e.outcome, Outcome::Inserted(_))).expect("the question was logged");
+        last(|e| matches!(e.outcome, Outcome::Answered(_))).expect("the question was logged");
     assert!(episode.asked);
     assert_eq!(episode.text, QUESTION);
     assert_eq!(episode.app.as_deref(), Some("Notepad"));
-    assert_eq!(episode.outcome, Outcome::Inserted(answer));
+    match &episode.outcome {
+        Outcome::Answered(said) => assert_eq!(said.trim(), answer),
+        other => panic!("expected the answer, got {other:?}"),
+    }
     assert!(requests.try_recv().is_err(), "the question was asked twice");
     drop((trice, notepad));
 }
