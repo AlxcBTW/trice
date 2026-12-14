@@ -2617,6 +2617,12 @@ const LOOK_FIRST: &str = "Look at the app first.";
 /// What click-at and drag say before any picture.
 const SEE_FIRST: &str = "See the app first.";
 
+/// Why reminders and routines cannot be kept from `trice do`: no instance
+/// runs in the background to hand them over. Said so that the model does
+/// not ask again, which fails the same way.
+const NOT_RUNNING: &str = "need Trice running in the background, and it is not running now: \
+`trice start` starts it. Until then, asking again fails the same way.";
+
 impl Desktop {
     /// The desktop, with `reminders` if Trice runs to deliver them, and
     /// `hands` if it runs to type and to know where the user was.
@@ -2855,13 +2861,13 @@ impl Desktop {
     fn routines(&self) -> std::result::Result<&Routines, String> {
         self.routines
             .as_deref()
-            .ok_or_else(|| "Routines need Trice running in the background.".into())
+            .ok_or_else(|| format!("Routines {NOT_RUNNING}"))
     }
 
     fn reminders(&self) -> std::result::Result<&Reminders, String> {
         self.reminders
             .as_deref()
-            .ok_or_else(|| "Reminders need Trice running in the background.".into())
+            .ok_or_else(|| format!("Reminders {NOT_RUNNING}"))
     }
 }
 
