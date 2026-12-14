@@ -314,6 +314,21 @@ impl Look {
         self.controls.iter().find(|c| c.state.focused)
     }
 
+    /// Whether the window shows a page with nothing in it: a document that
+    /// takes no text and holds no controls, as a browser, or an app built
+    /// on one, leaves its page while another window covers it.
+    pub fn hollow(&self) -> bool {
+        self.more == 0
+            && self.controls.iter().enumerate().any(|(i, control)| {
+                control.kind == Kind::Document
+                    && !control.state.editable
+                    && self
+                        .controls
+                        .get(i + 1)
+                        .is_none_or(|next| next.depth <= control.depth)
+            })
+    }
+
     /// What control `number` is of a grid of cells, such as a sheet: the
     /// table itself, or a cell of it, in a row of it or not; none if it is
     /// neither. A field in a table stays a field.
@@ -1206,6 +1221,26 @@ mod tests {
         assert_eq!(press("ctrl+n", None), Reach::Own);
         assert_eq!(press("tab", Some(&field("Message"))), Reach::Own);
     }
+    #[test]
+    fn a_page_with_nothing_in_it_is_hollow_and_a_full_or_editable_one_is_not() {
+        let bar = plain(0, Kind::Field, "Adress- und Suchleiste");
+        let page = plain(1, Kind::Document, "Zoo Berlin - Google Suche");
+        assert!(look_of(vec![bar.clone(), page.clone()]).hollow());
+        let link = plain(2, Kind::Link, "Öffnungszeiten");
+        assert!(!look_of(vec![bar.clone(), page.clone(), link]).hollow());
+        // What sits beside the page, not in it, leaves it empty.
+        let beside = plain(1, Kind::Button, "Erweiterungen");
+        assert!(look_of(vec![bar.clone(), page.clone(), beside]).hollow());
+        // An empty document that takes text is a new note, not a hidden page.
+        let mut note = page.clone();
+        note.state.editable = true;
+        assert!(!look_of(vec![bar.clone(), note]).hollow());
+        // A look cut short holds more than it shows.
+        let mut cut = look_of(vec![bar, page]);
+        cut.more = 40;
+        assert!(!cut.hollow());
+    }
+
     fn plain(depth: usize, kind: Kind, name: &str) -> Control {
         Control {
             depth,
