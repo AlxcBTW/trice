@@ -35,8 +35,14 @@ const CLAUDE_MODEL: &str = "claude-opus-5-5";
 const OPENAI_URL: &str = "https://api.openai.com/v1";
 
 /// How many turns the model may take, acting and seeing what came of it,
-/// before it is stopped: enough for a task across several apps.
+/// before it is stopped: enough for a task across several apps. This is the
+/// run's Budget, and the model is told it.
 const TURNS: usize = 40;
+
+/// What the model hears before its last turn, so that it ends the run in
+/// its own words instead of being stopped mid-task.
+const LAST_TURN: &str = "Trice note: your next turn is your last. Call no tool in it: say \
+plainly what is done, what is left, and what the user would still have to do.";
 
 /// How hard Claude thinks before each step: precision over speed, since
 /// a wrong step costs the user more than a second does.
@@ -339,7 +345,8 @@ impl Provider {
             }
         };
         let user = format!(
-            "<context>\nApp: {}\nWindow: {}\nNow: {now}\n{may}</context>\n\n{selected}{}",
+            "<context>\nApp: {}\nWindow: {}\nNow: {now}\nTurns: {TURNS} at most; one turn may hold \
+             several tool calls\n{may}</context>\n\n{selected}{}",
             plain_line(question.app),
             plain_line(question.title),
             question.text
@@ -480,12 +487,13 @@ impl Provider {
             let told = course.after_turn(actions, before, question.text, &|verb| {
                 verbs.contract(verb).is_none_or(Contract::confirms_itself)
             });
+            let left = budget(turns, actions);
             pace.nudges += u32::from(told.nudge.is_some());
-            pace.notes += u32::from(told.note.is_some());
+            pace.notes += u32::from(told.note.is_some()) + u32::from(left.is_some());
             messages.push(turn.assistant);
             // A nudge or note goes after the results: inside Claude's one
             // message, or as a message of its own for an OpenAI-style service.
-            let told_texts = told.nudge.iter().chain(&told.note);
+            let told_texts = told.nudge.iter().chain(&told.note).chain(&left);
             if let Self::Claude { .. } = self {
                 results.extend(
                     told_texts
@@ -1650,6 +1658,57 @@ impl Course {
         }
         Told { nudge, note }
     }
+}
+
+/// What the model hears of its Budget as the turns run out, written by
+/// Trice from counts alone: at half, when ten and five are left, and before
+/// its last. `turns` is how many it has taken.
+fn budget(turns: usize, actions: &[Action]) -> Option<String> {
+    match TURNS.saturating_sub(turns) {
+        1 => Some(LAST_TURN.to_owned()),
+        left @ (5 | 10) => Some(format!(
+            "Trice note: {left} of {TURNS} turns are left. Finish what matters most to the user \
+             first."
+        )),
+        _ if turns == TURNS / 2 => {
+            let mut note = format!(
+                "Trice note: {turns} of {TURNS} turns are used. One turn may hold several tool \
+                 calls: put the steps the latest look already shows into one turn."
+            );
+            if key_by_key(actions) {
+                note.push_str(
+                    " Typing text one key at a time costs a step for every character: put a \
+                     whole text into its field at once where the field takes it.",
+                );
+            }
+            Some(note)
+        }
+        _ => None,
+    }
+}
+
+/// Whether a run types text key by key: of at least ten steps, more than
+/// three in ten press one character. A batch counts each of its steps.
+fn key_by_key(actions: &[Action]) -> bool {
+    let one_key = |keys: &Value| keys.as_str().is_some_and(|k| k.trim().chars().count() == 1);
+    let (mut steps, mut keys) = (0usize, 0usize);
+    for action in actions {
+        let input: Value = serde_json::from_str(&action.input).unwrap_or_default();
+        match action.verb.as_str() {
+            "do-steps" => {
+                for step in input["steps"].as_array().into_iter().flatten() {
+                    steps += 1;
+                    keys += usize::from(step["do"] == "press-keys" && one_key(&step["keys"]));
+                }
+            }
+            "press-keys" => {
+                steps += 1;
+                keys += usize::from(one_key(&input["keys"]));
+            }
+            _ => steps += 1,
+        }
+    }
+    steps >= 10 && keys * 10 > steps * 3
 }
 
 /// The apps a run opened or looked at, by name.
@@ -3794,7 +3853,67 @@ mod tests {
             format!("the model still wanted to act after {TURNS} turns")
         );
         assert_eq!(reply.actions.len(), TURNS - 1);
-        assert_eq!(sent.try_iter().count(), TURNS);
+        let requests: Vec<String> = sent.try_iter().collect();
+        assert_eq!(requests.len(), TURNS);
+        // The model knew its turns from the start, heard them run out, and
+        // was told its last turn was coming; the history only grew.
+        assert!(
+            messages_of(&requests[0])[1]["content"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("Turns: {TURNS} at most"))
+        );
+        let budget: Vec<(usize, String)> = requests
+            .iter()
+            .enumerate()
+            .map(|(i, request)| (i, last_words(request)))
+            .filter(|(_, said)| said.contains(" turns are ") || said == LAST_TURN)
+            .collect();
+        let at: Vec<usize> = budget.iter().map(|(i, _)| *i).collect();
+        assert_eq!(at, [TURNS / 2, TURNS - 10, TURNS - 5, TURNS - 1]);
+        assert!(
+            budget[0]
+                .1
+                .starts_with("Trice note: 20 of 40 turns are used.")
+        );
+        assert!(
+            budget[2]
+                .1
+                .starts_with("Trice note: 5 of 40 turns are left.")
+        );
+        assert_eq!(budget[3].1, LAST_TURN);
+        assert!(only_grows(&requests));
+    }
+
+    #[test]
+    fn a_run_that_types_key_by_key_is_told_what_that_costs() {
+        let ran = |verb: &str, input: Value| Action {
+            verb: verb.into(),
+            input: input.to_string(),
+            report: String::new(),
+            done: true,
+            changed: false,
+        };
+        let key = |k: &str| ran("press-keys", json!({"keys": k}));
+        let costly = " Typing text one key at a time";
+        // Four of ten steps press one letter.
+        let mut actions: Vec<Action> = ["h", "e", "l", "l"].map(key).into();
+        actions.extend((0..6).map(|_| key("enter")));
+        assert!(budget(TURNS / 2, &actions).unwrap().contains(costly));
+        // A batch counts each of its steps: one letter of ten is not it.
+        let batch = |n: usize| {
+            let steps: Vec<Value> = (0..n)
+                .map(|i| match i {
+                    0 => json!({"do": "press-keys", "keys": "x"}),
+                    _ => json!({"do": "click", "control": i}),
+                })
+                .collect();
+            ran("do-steps", json!({"steps": steps}))
+        };
+        assert!(!budget(TURNS / 2, &[batch(10)]).unwrap().contains(costly));
+        // Too few steps to tell, and no note between the marks.
+        assert!(!budget(TURNS / 2, &actions[..4]).unwrap().contains(costly));
+        assert_eq!(budget(TURNS / 2 + 1, &actions), None);
     }
 
     #[test]

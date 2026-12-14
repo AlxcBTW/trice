@@ -48,8 +48,12 @@ _Avoid_: latency, cost
 Where the time of one request went: the model's calls up to their first words and in all, the verbs, and the check. It is kept with the episode and summarised by `trice report`.
 _Avoid_: latency, performance, profile
 
+**Budget**:
+How many turns one run may take. The model is told it with the request, hears it run out at half and when ten and five are left, and is told before its last turn to say what is done and what is left.
+_Avoid_: limit, quota, cap
+
 **Note**:
-Words Trice itself adds to a run for the model, never in place of what is already there: that it repeats itself or makes no headway, or how a long run stands. It holds no words a verb read from an app or a page.
+Words Trice itself adds to a run for the model, never in place of what is already there: that it repeats itself or makes no headway, how a long run stands, or how much of its Budget is left. It holds no words a verb read from an app or a page.
 _Avoid_: hint, reminder (a Reminder is for the user), summary
 
 ## Capabilities
