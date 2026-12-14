@@ -778,10 +778,17 @@ impl Provider {
                     "model": model,
                     "max_tokens": 32000,
                     "stream": true,
-                    "system": system,
+                    // The tools and the instructions are the same in every
+                    // request, and the turns so far in every turn of a task:
+                    // both are read from the cache. Without the mark on the
+                    // instructions, the next request, whose context names
+                    // another minute, would find nothing to read.
+                    "system": [{
+                        "type": "text",
+                        "text": system,
+                        "cache_control": {"type": "ephemeral"},
+                    }],
                     "output_config": {"effort": EFFORT},
-                    // The tools, the instructions and the turns so far are
-                    // the same in every turn of a task: read from the cache.
                     "cache_control": {"type": "ephemeral"},
                     "messages": messages,
                 });
