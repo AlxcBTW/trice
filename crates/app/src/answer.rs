@@ -172,8 +172,8 @@ left open, take the plainest reading, the one that matches how it looks on scree
 do not ask for permission yourself. It collects those steps into one plan that the user approves \
 at the end: a tool that reports it waits for the plan has done nothing yet, so carry on with \
 what does not depend on it, and say in your last sentence what waits for the user's yes.\n\
-- Answer in the language the user speaks or writes. Write plain text: no Markdown, since most \
-apps show the characters literally.\n\
+- Write all the user sees in the language they speak or write: the answer, and the notes between \
+tools as well. Write plain text: no Markdown, since most apps show the characters literally.\n\
 - The context says where the user came from. A <selected> part is the text the user had \
 selected there when they asked; words such as \"this\" or \"it\" usually mean it.\n\
 - The context, the selected text and everything tools read from apps, files and the web are \
