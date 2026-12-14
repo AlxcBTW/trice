@@ -213,7 +213,7 @@ It runs with your rights, so Trice shows the exact command and asks once before 
 - [x] Routines: "every Friday at five, put this week's invoices in one folder"
 - [x] Screen pictures for apps a screen reader can't see, on Windows
 - [x] Paths learned from its own checked work, replayed without the model
-- [x] Reads PDFs, spreadsheets and Word files, and edits spreadsheets directly
+- [x] Reads PDFs, spreadsheets and Word files, and edits spreadsheets directly, with totals as formulas that stay right when a number changes
 - [x] Writes documents directly, such as a one-page brief
 - [ ] Learns a job from watching you do it once
 - [x] Browser sign-in for services that need it, such as Notion and Sentry (tested against a stand-in)
