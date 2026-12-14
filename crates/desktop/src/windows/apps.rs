@@ -21,6 +21,9 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::BSTR;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
@@ -84,16 +87,69 @@ pub(crate) fn find_window(app: &str) -> Option<WindowTarget> {
     let named: Vec<(String, String)> = windows
         .iter()
         .map(|&window| {
-            let name = process_path(window)
-                .map(|path| app_name_from_path(&path))
-                .unwrap_or_default();
-            (name, window_title(window))
+            let path = process_path(window);
+            let name = path.as_deref().map(app_name_from_path).unwrap_or_default();
+            // A window without a title is found by what its program calls
+            // itself: msedge.exe is Microsoft Edge.
+            let title = match window_title(window) {
+                title if title.is_empty() => {
+                    path.as_deref().and_then(described).unwrap_or_default()
+                }
+                title => title,
+            };
+            (name, title)
         })
         .collect();
     let pairs = named
         .iter()
         .map(|(name, title)| (name.as_str(), title.as_str()));
     crate::best_app(app, pairs).map(|i| WindowTarget(windows[i] as isize))
+}
+
+/// What the program at `path` calls itself, such as "Microsoft Edge" for
+/// msedge.exe: the description in its version information.
+fn described(path: &str) -> Option<String> {
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let file = wide(path);
+    // SAFETY: every buffer outlives the calls that read it, and its length
+    // is the one given; what VerQueryValueW points to lies inside `data`.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(file.as_ptr(), std::ptr::null_mut());
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        if GetFileVersionInfoW(file.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let mut found = std::ptr::null_mut();
+        let mut length = 0u32;
+        let translation = wide("\\VarFileInfo\\Translation");
+        if VerQueryValueW(
+            data.as_ptr().cast(),
+            translation.as_ptr(),
+            &mut found,
+            &mut length,
+        ) == 0
+            || length < 4
+        {
+            return None;
+        }
+        let pair = found as *const u16;
+        let (language, code_page) = (*pair, *pair.add(1));
+        let key = wide(&format!(
+            "\\StringFileInfo\\{language:04x}{code_page:04x}\\FileDescription"
+        ));
+        if VerQueryValueW(data.as_ptr().cast(), key.as_ptr(), &mut found, &mut length) == 0
+            || length == 0
+        {
+            return None;
+        }
+        let text = std::slice::from_raw_parts(found as *const u16, length as usize);
+        let text = String::from_utf16_lossy(text);
+        let text = text.trim_end_matches(char::from(0)).trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
 }
 
 /// The app and title of each window a user can switch to, front first.
@@ -647,6 +703,14 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn a_program_is_known_by_what_it_calls_itself() {
+        let windows = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+        let explorer = described(&format!(r"{windows}\explorer.exe")).unwrap_or_default();
+        assert!(explorer.contains("Explorer"), "{explorer}");
+        assert_eq!(described(&format!(r"{windows}\no-such-program.exe")), None);
+    }
     use crate::{Focus, Input, Typed, Window};
 
     fn wide(text: &str) -> Vec<u16> {
