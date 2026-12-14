@@ -78,8 +78,10 @@ const REQUESTS: u32 = 5;
 /// The most a fetched body may hold.
 const BODY: u64 = 1 << 20;
 
-/// How long one fetch may take, reading the body included.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How long one try of a fetch may take, reading the body included. The
+/// services verbs fetch from answer within a second, so a try that takes
+/// this long has stalled on the way, and a fetch makes a second one.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The longest `mailto:` address mail apps reliably take in full.
 const MAILTO: usize = 2000;
@@ -346,8 +348,8 @@ pub trait Desktop: Send + Sync {
 }
 
 /// Gets `url` from the web as verbs may: https only, no redirects, at
-/// most 1 MiB within 10 seconds. The error says what went wrong in words
-/// the model can pass on.
+/// most 1 MiB, in two tries of 5 seconds at most. The error says what went
+/// wrong in words the model can pass on.
 pub fn fetch(url: &str) -> Result<String, String> {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     let agent = AGENT.get_or_init(|| {
@@ -360,10 +362,12 @@ pub fn fetch(url: &str) -> Result<String, String> {
             .into()
     });
     let host = https_host(url).unwrap_or_default();
-    let mut response = agent
-        .get(url)
-        .call()
-        .map_err(|e| format!("{host} could not be reached: {e}"))?;
+    let unreached = |e: ureq::Error| format!("{host} could not be reached: {e}");
+    let mut response = match agent.get(url).call() {
+        Ok(response) => response,
+        Err(e) if stalled(&e) => agent.get(url).call().map_err(unreached)?,
+        Err(e) => return Err(unreached(e)),
+    };
     let status = response.status();
     if status.is_redirection() {
         return Err(format!(
@@ -382,6 +386,17 @@ pub fn fetch(url: &str) -> Result<String, String> {
         let said: String = body.chars().take(200).collect();
         Err(format!("{host} answered {status}: {said}"))
     }
+}
+
+/// Whether a fetch failed on the way, where a second try usually gets
+/// through: it timed out, or the connection failed or broke off. An answer,
+/// even a refusal, and an address that cannot be fetched are not tried
+/// again.
+fn stalled(error: &ureq::Error) -> bool {
+    matches!(
+        error,
+        ureq::Error::Timeout(_) | ureq::Error::Io(_) | ureq::Error::ConnectionFailed
+    )
 }
 
 /// What Trice asks the user, in its own words, before an effect that
@@ -3410,6 +3425,22 @@ mod tests {
                 "fetch HTTPS://Example.COM"
             ]
         );
+    }
+
+    #[test]
+    fn a_fetch_is_tried_again_only_when_it_failed_on_the_way() {
+        let timed_out = ureq::Error::Timeout(ureq::Timeout::Global);
+        let broke_off = ureq::Error::Io(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+        for again in [timed_out, broke_off, ureq::Error::ConnectionFailed] {
+            assert!(stalled(&again), "{again}");
+        }
+        let refused = ureq::Error::StatusCode(429);
+        let no_such_host = ureq::Error::HostNotFound;
+        let not_https = ureq::Error::RequireHttpsOnly("http://example.com".into());
+        let too_long = ureq::Error::BodyExceedsLimit(BODY);
+        for once in [refused, no_such_host, not_https, too_long] {
+            assert!(!stalled(&once), "{once}");
+        }
     }
 
     #[test]
