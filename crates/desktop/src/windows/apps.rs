@@ -19,15 +19,16 @@ use windows::Win32::UI::Accessibility::{
     UIA_ValueValuePropertyId,
 };
 use windows::core::BSTR;
-use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow,
-    IsWindowVisible, SetCursorPos, WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetCursorPos, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 
 use trice_core::{Control, Found, Kind, State, needs_screen};
@@ -41,6 +42,9 @@ use crate::window::{
 /// How long reading or operating an app may wait for it, in ms: a large
 /// window of a busy app can take seconds to describe itself.
 const PATIENCE_MS: u32 = 5_000;
+/// The least width and height of a window without a title that Trice
+/// counts as one to work in; smaller ones are an app's helpers.
+const UNTITLED_SIDE: i32 = 200;
 /// The most controls read of one window, and how deep.
 const NODES: usize = 4_000;
 const DEPTH: usize = 60;
@@ -106,7 +110,9 @@ pub(crate) fn open_windows() -> Vec<(String, String)> {
 }
 
 /// The windows a user can switch to, front first, without Trice's own. A
-/// dialog its app owns counts: it is where the app waits for the user.
+/// dialog its app owns counts: it is where the app waits for the user. A
+/// window without a title counts when it stands on its own and is large
+/// enough to work in, as a browser's first window after it is installed.
 fn app_windows() -> Vec<HWND> {
     unsafe extern "system" fn each(window: HWND, list: LPARAM) -> i32 {
         // SAFETY: `list` is the vector passed to EnumWindows below, alive
@@ -133,12 +139,22 @@ fn app_windows() -> Vec<HWND> {
                     (&mut cloaked as *mut u32).cast(),
                     size_of::<u32>() as u32,
                 );
-                let tool = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
+                let extended = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+                let tool = extended & WS_EX_TOOLWINDOW != 0;
+                let untitled_app = || {
+                    let mut bounds: RECT = std::mem::zeroed();
+                    let large = GetWindowRect(window, &mut bounds) != 0
+                        && bounds.right - bounds.left >= UNTITLED_SIDE
+                        && bounds.bottom - bounds.top >= UNTITLED_SIDE;
+                    GetWindow(window, GW_OWNER).is_null()
+                        && extended & WS_EX_NOACTIVATE == 0
+                        && large
+                };
                 pid != own
                     && IsWindowVisible(window) != 0
                     && !tool
                     && cloaked == 0
-                    && !window_title(window).is_empty()
+                    && (!window_title(window).is_empty() || untitled_app())
             }
         })
         .collect()
