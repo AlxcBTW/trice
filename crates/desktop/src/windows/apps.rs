@@ -482,7 +482,7 @@ pub(crate) fn operate(
             };
             let typed = match operation {
                 Operation::Click => click(&element, handle, input).map(|()| Typed::Set)?,
-                Operation::Type(text) => type_into(&element, text, input)?,
+                Operation::Type(text) => type_into(&element, text, input, expected.names_a_file())?,
                 Operation::Focus => {
                     if input == Input::Withheld {
                         return Err(needs_screen("a grid of cells takes its text key by key."));
@@ -602,11 +602,14 @@ fn through_msaa(provider: &str) -> bool {
 
 /// Puts `text` into `element`: as its value where it takes one, or by
 /// giving it the keyboard for the caller to type. A field the app would not
-/// hear a value set in gets keys where Trice may type.
+/// hear a value set in gets keys where Trice may type: one reached through
+/// the MSAA proxy, and the file name of a file dialog, which keeps its own
+/// copy of the name and saves under the old one after a value is set.
 unsafe fn type_into(
     element: &IUIAutomationElement,
     text: &str,
     input: Input,
+    file_name: bool,
 ) -> Result<Typed, String> {
     // SAFETY: calls on a COM object made on this thread.
     unsafe {
@@ -618,9 +621,10 @@ unsafe fn type_into(
         }
         let mut held = None;
         let keys = input == Input::Allowed
-            && element
-                .CurrentProviderDescription()
-                .is_ok_and(|provider| through_msaa(&provider.to_string()));
+            && (file_name
+                || element
+                    .CurrentProviderDescription()
+                    .is_ok_and(|provider| through_msaa(&provider.to_string())));
         if let Ok(value) =
             element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
             && !value
