@@ -465,8 +465,9 @@ fn a_request_on_the_command_line_is_done_checked_and_logged() {
         return;
     }
     let _desktop = DESKTOP.lock().unwrap_or_else(|e| e.into_inner());
-    // Asked on the command line, the model names the app to look at, then
-    // types into its field; the check looks again and finds it done.
+    // Asked on the command line, the model names the app to look at, looks
+    // again without naming it, which reads the same app, then types into its
+    // field; the check looks again and finds it done.
     let (address, requests) = model_service(|_, turn, request| {
         let call = |name: &str, input: Value| {
             vec![
@@ -475,14 +476,15 @@ fn a_request_on_the_command_line_is_done_checked_and_logged() {
         };
         match turn {
             0 => call("look-at-app", json!({"app": "Notepad"})),
-            1 => {
+            1 => call("look-at-app", json!({})),
+            2 => {
                 let field = numbered(request, "document")
                     .or_else(|| numbered(request, "field"))
                     .unwrap_or(0);
                 call("type-into", json!({"control": field, "text": NOTE}))
             }
-            2 => vec![said_piece("I wrote the note.")],
-            3 => call("look-at-app", json!({"app": "Notepad"})),
+            3 => vec![said_piece("I wrote the note.")],
+            4 => call("look-at-app", json!({"app": "Notepad"})),
             _ => vec![said_piece("DONE: Notepad holds the note.")],
         }
     });
@@ -500,7 +502,8 @@ fn a_request_on_the_command_line_is_done_checked_and_logged() {
         "trice do failed: {out}{}",
         String::from_utf8_lossy(&done.stderr)
     );
-    assert_eq!(requests.try_iter().count(), 5, "{out}");
+    assert_eq!(requests.try_iter().count(), 6, "{out}");
+    assert!(!out.contains("which app you were working in"), "{out}");
     assert_eq!(field.text().as_deref().map(str::trim), Some(NOTE));
     for line in ["I wrote the note.", "  ✓ Checked: Notepad holds the note."] {
         assert!(
