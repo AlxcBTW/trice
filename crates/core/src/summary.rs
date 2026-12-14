@@ -68,9 +68,12 @@ impl Summary {
             .iter()
             .filter(|e| matches!(e.outcome, Outcome::Inserted(_)))
             .collect();
-        let mut latencies: Vec<u64> = inserted.iter().map(|e| e.latency_ms).collect();
+        // Speed and words count dictation only: an answer the user asked
+        // for and then put into their app counts the time they read it.
+        let dictated: Vec<&&Episode> = inserted.iter().filter(|e| !e.asked).collect();
+        let mut latencies: Vec<u64> = dictated.iter().map(|e| e.latency_ms).collect();
         latencies.sort_unstable();
-        let words: usize = inserted.iter().map(|e| e.words()).sum();
+        let words: usize = dictated.iter().map(|e| e.words()).sum();
         let mut acting: Vec<u64> = episodes
             .iter()
             .filter(|e| e.outcome == Outcome::Acted)
@@ -119,7 +122,7 @@ impl Summary {
             failed: count(|o| matches!(o, Outcome::Failed(_))),
             latency_median_ms: percentile(&latencies, 0.5),
             latency_p90_ms: percentile(&latencies, 0.9),
-            words_per_insert: (!inserted.is_empty()).then(|| words as f64 / inserted.len() as f64),
+            words_per_insert: (!dictated.is_empty()).then(|| words as f64 / dictated.len() as f64),
             accepted: reacted(|r| *r == Reaction::Accepted),
             edited: reacted(|r| matches!(r, Reaction::Edited { .. })),
             undone: reacted(|r| *r == Reaction::Undone),
@@ -168,7 +171,7 @@ impl fmt::Display for Summary {
                 f,
                 "Release to text: median {median} ms, 90th percentile {p90} ms"
             )?,
-            _ => writeln!(f, "Release to text: no inserted episodes yet")?,
+            _ => writeln!(f, "Release to text: no dictation yet")?,
         }
         if let (Some(median), Some(p90)) = (self.acting_median_ms, self.acting_p90_ms) {
             writeln!(
@@ -214,7 +217,7 @@ impl fmt::Display for Summary {
             writeln!(f)?;
         }
         if let Some(words) = self.words_per_insert {
-            writeln!(f, "Words per inserted episode: {words:.1}")?;
+            writeln!(f, "Words per dictation: {words:.1}")?;
         }
         if self.inserted > 0 {
             let unknown = self.inserted - self.accepted - self.edited - self.undone;
@@ -251,6 +254,30 @@ mod tests {
             answer: None,
             trail: crate::Trail::default(),
         }
+    }
+
+    #[test]
+    fn release_to_text_counts_dictation_only() {
+        let dictated = episode(
+            200,
+            "see you at eight",
+            Outcome::Inserted("see you at eight".into()),
+        );
+        // An answer the user read in the panel and then put into their app.
+        let read = Episode {
+            asked: true,
+            held_ms: 0,
+            ..episode(
+                23_000,
+                "how do I say thanks in Dutch",
+                Outcome::Inserted("Dank je wel".into()),
+            )
+        };
+        let summary = Summary::of(&[dictated, read]);
+        assert_eq!(summary.inserted, 2);
+        assert_eq!(summary.latency_median_ms, Some(200));
+        assert_eq!(summary.latency_p90_ms, Some(200));
+        assert_eq!(summary.words_per_insert, Some(4.0));
     }
 
     #[test]
