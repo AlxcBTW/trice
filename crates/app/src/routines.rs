@@ -7,7 +7,7 @@
 //! changes anything.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use trice_verbs::Schedule;
 
-use crate::reminders::{words, write};
+use crate::reminders::{Held, words, write};
 
 /// The longest the thread sleeps before it looks at the clock again, so a
 /// computer that slept past a routine still hands it over soon after.
@@ -225,14 +225,9 @@ impl Routines {
 }
 
 impl Shared {
-    /// What is kept, as the file says now: another process may have
-    /// changed it. What is held stays when the file cannot be read.
-    fn lock(&self) -> MutexGuard<'_, Vec<Routine>> {
-        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(now) = reread(&self.path) {
-            *kept = now;
-        }
-        kept
+    /// What is kept, as the file says now, held until it is written back.
+    fn lock(&self) -> Held<'_, Routine> {
+        Held::new(&self.path, &self.kept, reread)
     }
 }
 
@@ -278,8 +273,8 @@ fn advance(kept: &mut [Routine], now: Timestamp, zone: &TimeZone) -> (Vec<Due>, 
 /// hands them over, so the file, which another process reads, already
 /// counts each run.
 fn watch(shared: &Shared, due: &impl Fn(Due)) {
-    let mut kept = shared.lock();
     loop {
+        let mut kept = shared.lock();
         let now = (shared.clock.now)();
         let zone = (shared.clock.zone)();
         let (ready, moved) = advance(&mut kept, now, &zone);
@@ -289,7 +284,6 @@ fn watch(shared: &Shared, due: &impl Fn(Due)) {
             }
             drop(kept);
             ready.into_iter().for_each(due);
-            kept = shared.lock();
             continue;
         }
         let next = kept.iter().filter_map(|routine| routine.next(&zone)).min();
@@ -297,14 +291,8 @@ fn watch(shared: &Shared, due: &impl Fn(Due)) {
             let ahead = next.as_millisecond() - now.as_millisecond();
             Duration::from_millis(u64::try_from(ahead).unwrap_or(0)).min(GLANCE)
         });
-        kept = shared
-            .changed
-            .wait_timeout(kept, sleep)
-            .unwrap_or_else(|e| e.into_inner())
-            .0;
-        if let Some(now) = reread(&shared.path) {
-            *kept = now;
-        }
+        // The file is read again at the top, after the wait.
+        let _ = shared.changed.wait_timeout(kept.waiting(), sleep);
     }
 }
 
@@ -671,6 +659,31 @@ mod tests {
             weekdays_at("08:00"),
             "2024-03-08T10:00"
         )));
+    }
+
+    #[test]
+    fn a_change_made_while_another_process_holds_the_list_is_not_lost() {
+        let now = Arc::new(AtomicI64::new(berlin_ms("2024-03-08T10:00")));
+        let path = folder();
+        let running = Routines::open(path.clone(), clock(&now));
+        running.add("Calendar", &weekdays_at("08:00")).unwrap();
+        // The running Trice is between reading the list and writing it back
+        // when `trice do` stops a routine.
+        let mut held = running.shared.lock();
+        let asked = Routines::open(path.clone(), clock(&now));
+        let stopping = thread::spawn(move || asked.forget("Calendar").map(|r| r.request));
+        thread::sleep(Duration::from_millis(200));
+        assert!(!stopping.is_finished(), "the stop waits for the list");
+        held.push(routine(
+            "Stretch",
+            Schedule::every(60).unwrap(),
+            "2024-03-08T10:00",
+        ));
+        write(&path, &held).unwrap();
+        drop(held);
+        assert_eq!(stopping.join().unwrap().unwrap(), "Calendar");
+        let requests: Vec<String> = read(&path).into_iter().map(|r| r.request).collect();
+        assert_eq!(requests, ["Stretch"]);
     }
 
     #[test]
