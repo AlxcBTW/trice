@@ -34,7 +34,7 @@ use trice_core::{Control, Found, Kind, State, needs_screen};
 use super::{Target, automation, process_path, window_title};
 use crate::app_name_from_path;
 use crate::window::{
-    Input, Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken,
+    Input, Operated, Operation, Read, Typed, keyboard, moved_on, refound, set_unseen, value_taken,
 };
 
 /// How long reading or operating an app may wait for it, in ms: a large
@@ -532,6 +532,7 @@ unsafe fn type_into(
                 if value_taken(before.as_deref(), after.as_deref(), text) {
                     return Ok(Typed::Set);
                 }
+                held = set_unseen(held, text);
             }
         }
         if input == Input::Withheld {
