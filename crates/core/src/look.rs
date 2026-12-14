@@ -378,11 +378,16 @@ impl Control {
     /// Whether `now`, read again where this control was, is still it: the
     /// same kind and name. A field named for what it holds, such as a name
     /// box that shows the selected cell, is renamed whenever what it holds
-    /// changes, so for one the kind and that naming are enough.
+    /// changes, so for one the kind and that naming are enough. A field
+    /// named by a sentence keeps every word of it when its placeholder fills
+    /// in: Firefox's address bar, "Search or enter address", becomes "Search
+    /// with Google or enter address" once its search engine is known, even
+    /// while Trice types into it.
     pub fn still_is(&self, now: &Control) -> bool {
         self.kind == now.kind
             && (self.name.trim() == now.name.trim()
-                || self.named_for_value() && now.named_for_value())
+                || self.named_for_value() && now.named_for_value()
+                || self.state.editable && now.state.editable && reworded(&self.name, &now.name))
     }
 
     /// Whether the control holds the name of a file to save or open, in a
@@ -934,6 +939,23 @@ const FILE_NAMES: &[&str] = &[
     "bestandsnaam",
 ];
 
+/// Whether one of two names holds every word of the other, a sentence of
+/// at least three words: never a short label such as "Name", which another
+/// field's "Last name" holds too.
+fn reworded(was: &str, now: &str) -> bool {
+    let words = |name: &str| -> Vec<String> {
+        name.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (was, now) = (words(was), words(now));
+    let within = |few: &[String], many: &[String]| {
+        few.len() >= 3 && few.iter().all(|word| many.contains(word))
+    };
+    within(&was, &now) || within(&now, &was)
+}
+
 /// How far `operation` may reach beyond the user.
 pub fn reach(operation: Operation<'_>) -> Reach {
     match operation {
@@ -1035,8 +1057,22 @@ mod tests {
         let to = holding("To", "anna@example.com");
         assert!(!to.still_is(&holding("Subject", "anna@example.com")));
         assert!(to.still_is(&holding("To", "bo@example.com")));
+        // A field named by a sentence keeps its words when its placeholder
+        // fills in; a short label is not reworded into another field's.
+        let address = field("Search or enter address");
+        assert!(address.still_is(&field("Search with Google or enter address")));
+        assert!(field("Search with Google or enter address").still_is(&address));
+        assert!(!address.still_is(&field("Search or enter a name")));
+        assert!(!field("Name").still_is(&field("Last name")));
+        let mut shown = control(Kind::Field, "Search or enter address");
+        shown.state.editable = false;
+        assert!(!shown.still_is(&field("Search with Google or enter address")));
         // A button is never renamed into itself.
         assert!(!control(Kind::Button, "Send").still_is(&control(Kind::Button, "Sending…")));
+        assert!(
+            !control(Kind::Button, "Send the mail now")
+                .still_is(&control(Kind::Button, "Send the mail now or later"))
+        );
         assert!(!name_box.still_is(&control(Kind::Button, "O1090")));
     }
 
