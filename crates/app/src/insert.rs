@@ -70,6 +70,12 @@ impl Inserter {
     /// "ctrl+shift+n": the modifiers are held while the last key goes down.
     pub fn press(&mut self, keys: &str) -> Result<(), String> {
         let (modifiers, key) = chord(keys)?;
+        if let Some(sign) = typed_alone(&modifiers, key) {
+            return self
+                .keyboard
+                .text(&sign.to_string())
+                .map_err(|e| e.to_string());
+        }
         let board = &mut self.keyboard;
         let mut held = Vec::with_capacity(modifiers.len());
         let mut pressed = Ok(());
@@ -205,6 +211,18 @@ fn key(name: &str) -> Option<Key> {
             }
         }
     })
+}
+
+/// The sign that a key pressed with nothing held is typed as, as text. On
+/// Windows a sign that takes Shift or AltGr on the user's layout, such as
+/// @ on a German keyboard (AltGr+Q), would go out as a key code with the
+/// shift state folded into it, which no key has, and nothing arrives. Text
+/// arrives on any layout; letters and digits stay keys, for shortcuts.
+fn typed_alone(modifiers: &[Key], key: Key) -> Option<char> {
+    match key {
+        Key::Unicode(sign) if cfg!(target_os = "windows") && modifiers.is_empty() => Some(sign),
+        _ => None,
+    }
 }
 
 /// The sign a key is named for when it is written out, as keyboard tools
@@ -355,6 +373,15 @@ mod tests {
         assert_eq!(chord("backslash").unwrap().1, Key::Unicode('\\'));
         assert_eq!(chord("ctrl+Minus").unwrap().1, Key::Unicode('-'));
         assert_eq!(chord("shift+comma").unwrap().1, Key::Unicode(','));
+        // A sign alone is typed on Windows, so @ arrives on a German layout.
+        let alone = |keys| {
+            let (held, key) = chord(keys).unwrap();
+            typed_alone(&held, key)
+        };
+        let windows = cfg!(target_os = "windows");
+        assert_eq!(alone("@"), windows.then_some('@'));
+        assert_eq!(alone("ctrl+/"), None);
+        assert_eq!(alone("a"), None);
         #[cfg(target_os = "windows")]
         assert_eq!(chord("shift+insert").unwrap().1, Key::Insert);
         assert!(chord("f13").is_err());
