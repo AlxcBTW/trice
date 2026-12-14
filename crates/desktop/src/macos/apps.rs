@@ -14,7 +14,7 @@ use trice_core::{Control, Found, Kind, State, needs_screen};
 
 use super::{Target, attribute};
 use crate::window::{
-    Input, Operated, Operation, Read, Typed, keyboard, moved_on, refound, value_taken,
+    Input, Operated, Operation, Read, Typed, keyboard, moved_on, refound, set_unseen, value_taken,
 };
 
 /// How long an app may take to answer while Trice reads or operates it, in
@@ -349,6 +349,7 @@ pub(crate) fn operate(
                             refound: again,
                         });
                     }
+                    held = set_unseen(held, text);
                 }
             }
             if input == Input::Withheld {

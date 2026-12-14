@@ -96,6 +96,18 @@ pub(crate) fn refound(expected: &Control, live: &[trice_core::Found]) -> Option<
     same.next().is_none().then_some(only)
 }
 
+/// What a field may hold after the app said it took `text` as its value
+/// and did not show it: Chromium's web fields show it a moment later, so
+/// the text is typed over what the field holds, never after it, which
+/// would leave it there twice. `held` is what it held before.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn set_unseen(held: Option<String>, text: &str) -> Option<String> {
+    match text.is_empty() {
+        true => held,
+        false => Some(text.to_owned()),
+    }
+}
+
 /// Whether a field took `text` as its value, judged by what it held
 /// before and after the app said it had. Electron and Chromium editors
 /// (Discord, Slack) report success and stay as they were; a field that
@@ -495,6 +507,16 @@ mod tests {
     #[test]
     fn an_unreadable_value_is_believed() {
         assert!(value_taken(None, None, "hello"));
+        // A set the app said it took but did not show is typed over, so the
+        // text cannot end up there twice when it shows after all.
+        assert_eq!(
+            keyboard(set_unseen(Some(String::new()), "Tamiflu").as_deref()),
+            Typed::Replace
+        );
+        assert_eq!(
+            keyboard(set_unseen(Some(String::new()), "").as_deref()),
+            Typed::Focused
+        );
         assert!(value_taken(Some(""), None, "hello"));
     }
 }
