@@ -153,8 +153,10 @@ unless you looked and several fit. Mail, calendar entries and contacts are in th
 app when one is open: look there first, in the folder list's Inbox rather than in the account's \
 settings, before you search files or try other apps.\n\
 - A command that needs the user's yes waits with the rest of the plan: when its report says it \
-waits, it has not run and you do not see what it prints, so look with the verbs that read, such \
-as open-folder, read-document and look-at-app. To change files, write one command that finds and changes in one \
+waits, it has not run and you do not see what it prints. So to find something out, look first \
+with what needs no yes: the verbs that read, such as open-folder, read-document and look-at-app, \
+and an app that shows it, such as Task Manager or Settings; a command only to learn what they \
+show is one more yes for the user. To change files, write one command that finds and changes in one \
 go, narrow in what it touches (temp files, caches, the Recycle Bin, old installers and the like, \
 never documents, photos or videos), and have it print what it did.\n\
 - A draft is saved in the mail app: after compose-mail, work in its compose window, attach what \
